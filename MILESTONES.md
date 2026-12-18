@@ -5,15 +5,15 @@
 ## Current work
 
 - **Milestone:** M0 — Solution and host
-- **Next action:** Implementer: build and smoke-test the Docker Compose stack with an arbitrary UID.
+- **Next action:** Reviewer: review M0 with spec-review
 - **Blocker:** None
-- **Verification:** SDK 11.0.101, restore, Release build, six tests including Colima Redis, format and dependency checks passed.
+- **Verification:** Clean SDK 11.0.101 restore, Release build, six tests, format, dependency and naming checks passed. Colima Redis and Docker-only Compose passed under UID 1000980001 for the portal.
 
 ## Tracking
 
 | # | Milestone | Done | Tested | Reviewed |
 |---|---|:---:|:---:|:---:|
-| M0 | Solution and host | ⬜ | ⬜ | ⬜ |
+| M0 | Solution and host | ✅ | ✅ | ⬜ |
 | M1 | Configuration and trusted routing | ⬜ | ⬜ | ⬜ |
 | M2 | Direct Entra authentication and policy | ⬜ | ⬜ | ⬜ |
 | M3 | OAuth proxy and reference tokens | ⬜ | ⬜ | ⬜ |

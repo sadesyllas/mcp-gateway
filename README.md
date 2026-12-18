@@ -1,0 +1,57 @@
+# MCPKoskino
+
+The portal currently serves two health probes. The local Compose stack starts
+Redis and PostgreSQL alongside it. Neither store holds application data yet.
+Request logging providers are disabled to keep credentials out of diagnostics.
+
+## Start with Docker Compose
+
+From the repository root, create a disposable PostgreSQL password and start the
+stack. Compose delivers the password to PostgreSQL as a mounted secret file.
+Docker builds the portal with its own .NET SDK.
+
+```sh
+export MCPKOSKINO_POSTGRES_PASSWORD="$(docker run --rm redis:8.8-alpine cat /proc/sys/kernel/random/uuid)"
+docker compose up --build --wait
+docker compose ps
+```
+
+Open [liveness](http://127.0.0.1:8080/health/live) and
+[readiness](http://127.0.0.1:8080/health/ready) on the loopback interface.
+Set `MCPKOSKINO_PORT` before startup to use another local port.
+Redis and PostgreSQL have no published ports. Use this isolated stack only
+for local development.
+
+To stop the stack and discard its disposable volumes, run
+`docker compose down --volumes` and `unset MCPKOSKINO_POSTGRES_PASSWORD`.
+
+For an automated check, run `tests/compose-smoke.sh`. It builds a separate
+stack, checks the portal under an arbitrary unprivileged UID, verifies both
+probes, checks shutdown and scans logs for seeded request values. It removes
+its own stack and volumes on exit.
+
+## Verify from source
+
+Use stable .NET SDK 11.0.101 or a compatible 11.0.1xx patch.
+For an SDK unpacked into the ignored `.dotnet/` directory, set
+`export DOTNET_ROOT="$PWD/.dotnet" PATH="$PWD/.dotnet:$PATH"`.
+
+Tests start real Kestrel and use Docker for a disposable Redis instance. With
+Colima running, configure Testcontainers in the same shell.
+
+```sh
+export DOCKER_HOST="$(docker context inspect colima --format '{{.Endpoints.docker.Host}}')"
+export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
+```
+
+Run the following checks from the repository root.
+
+```sh
+dotnet --version
+dotnet restore MCPKoskino.slnx
+dotnet build MCPKoskino.slnx --configuration Release --no-restore
+dotnet test --solution MCPKoskino.slnx --configuration Release --no-build
+dotnet format MCPKoskino.slnx --verify-no-changes --no-restore
+dotnet package list --project MCPKoskino.slnx --vulnerable --include-transitive --no-restore
+dotnet package list --project MCPKoskino.slnx --deprecated --include-transitive --no-restore
+```
