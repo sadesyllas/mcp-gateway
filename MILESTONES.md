@@ -4,16 +4,16 @@
 
 ## Current work
 
-- **Milestone:** M0 — Solution and host
-- **Next action:** Reviewer: review M0 with spec-review
+- **Milestone:** M1 — Configuration and trusted routing
+- **Next action:** Use spec-exec to implement and test M1.
 - **Blocker:** None
-- **Verification:** Clean SDK 11.0.101 restore, Release build, six tests, format, dependency and naming checks passed. Colima Redis and Docker-only Compose passed under UID 1000980001 for the portal.
+- **Verification:** M0 passed independent review on SDK 11.0.101. Clean Release build, six tests, formatting, dependency and naming checks, Colima Redis and Docker-only Compose passed, including UID 1000980001.
 
 ## Tracking
 
 | # | Milestone | Done | Tested | Reviewed |
 |---|---|:---:|:---:|:---:|
-| M0 | Solution and host | ✅ | ✅ | ⬜ |
+| M0 | Solution and host | ✅ | ✅ | ✅ |
 | M1 | Configuration and trusted routing | ⬜ | ⬜ | ⬜ |
 | M2 | Direct Entra authentication and policy | ⬜ | ⬜ | ⬜ |
 | M3 | OAuth proxy and reference tokens | ⬜ | ⬜ | ⬜ |
