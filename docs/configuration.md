@@ -72,6 +72,38 @@ the public Host and remove incoming forwarded hosts. Strip all client-supplied
 forwarding fields at ingress. Never trust a shared client network. Untrusted peers
 cannot set the external scheme or select a portal through forwarding headers.
 
+## Direct Entra access
+
+Follow [Microsoft's MCP API registration guidance](https://learn.microsoft.com/en-us/entra/agent-id/secure-mcp-server-with-entra-id).
+Configure **v2 access tokens** on the API. Set the Application ID URI to the
+canonical portal resource, for example `https://east.example.org/mcp`.
+List its application GUID in `apiAudiences`. Use separate registrations when
+the same access token must never work on two portals.
+
+- A delegated client obtains the exposed API scopes from Entra independently.
+  For example, request `https://east.example.org/mcp/mcp.access` for the
+  example's `mcp.access` permission. Configure app roles and group object ID
+  claims if the chosen rule requires them. Omitted groups or group overage
+  cannot satisfy a group filter.
+- A workload uses client credentials with the resource's `/.default` scope.
+  Configure [the optional idtyp access token claim](https://learn.microsoft.com/en-us/entra/identity-platform/optional-claims-reference)
+  on the API and assign the required application role to the service principal.
+  The token must identify an app with `idtyp=app` and an object ID. Workloads
+  cannot own interactive connections.
+- Each request needs one `Authorization: Bearer <access-token>` header.
+  Renew the token with Entra. The API checks the signature using public-cloud
+  Entra discovery and signing keys at `login.microsoftonline.com` over direct
+  HTTPS. The issuer must match a tenant named by this portal's policy.
+  A `clientIds` filter checks the calling application's `azp` GUID.
+  All scopes and at least one member of each configured role or group set
+  must match within a single alternative. Scope and role names are case-sensitive.
+
+A 401 challenge advertises MCPKoskino's `mcp.access` scope. The interactive
+metadata URL in the challenge is reserved for the OAuth proxy and is not
+served yet. Direct clients use the configured Entra permissions. A 403 means
+the verified caller failed policy. A scope hint is included only when
+requesting those scopes could satisfy a delegated alternative.
+
 ## Credentials and relay risk
 
 Use `secret` for a mounted filename containing the complete fixed header value.

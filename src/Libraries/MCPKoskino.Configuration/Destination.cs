@@ -3,7 +3,8 @@ using System.Net.Sockets;
 
 namespace MCPKoskino.Configuration;
 
-internal static class Destination
+/// <summary>Destination restrictions shared by configuration validation and outbound connections.</summary>
+public static class Destination
 {
     internal static Uri Https(Field field, bool origin = false, bool allowPrivate = false)
     {
@@ -28,8 +29,8 @@ internal static class Destination
         return uri;
     }
 
-    // Literal checks at load time never replace checking the actual peer at dial time.
-    private static bool IsForbiddenAddress(IPAddress address, bool allowPrivate)
+    /// <summary>Check every resolved address before connecting, even for an approved hostname.</summary>
+    public static bool IsForbiddenAddress(IPAddress address, bool allowPrivate)
     {
         if (address.IsIPv4MappedToIPv6)
             address = address.MapToIPv4();

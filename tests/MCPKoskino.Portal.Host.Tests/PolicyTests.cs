@@ -31,7 +31,9 @@ public sealed class PolicyTests
         Assert.True(Evaluate(User with
         {
             Identity = User.Identity with { TenantId = OtherTenant },
-            Groups = [], Roles = ["Auditor"], Scopes = ["read"]
+            Groups = [],
+            Roles = ["Auditor"],
+            Scopes = ["read"]
         }).Allowed);
 
         foreach (var caller in new[]

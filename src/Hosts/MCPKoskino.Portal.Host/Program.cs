@@ -1,5 +1,8 @@
 using MCPKoskino.Configuration;
 using MCPKoskino.Core;
+using MCPKoskino.Identity;
+using ModelContextProtocol.AspNetCore;
+using ModelContextProtocol.Protocol;
 using Microsoft.AspNetCore.HttpOverrides;
 
 namespace MCPKoskino.Portal.Host;
@@ -59,11 +62,26 @@ public static class Program
         var builder = CreateBuilder(args);
         var graph = Load(builder.Configuration, out var failure);
         if (graph is not null)
+        {
             builder.Services.AddSingleton(graph);
+            builder.Services.AddDirectEntra(graph);
+            builder.Services.AddMcpServer(options => options.ServerInfo = new Implementation
+            {
+                Name = Product.Name,
+                Version = typeof(Program).Assembly.GetName().Version!.ToString()
+            }).WithHttpTransport(options => options.SessionMode = HttpServerSessionMode.Stateless)
+              .WithListToolsHandler((_, _) => ValueTask.FromResult(new ListToolsResult { Tools = [] }));
+        }
 
         var app = builder.Build();
         app.UseRouting();
         app.Use((context, next) => PortalRouting.InvokeAsync(context, graph, next));
+        if (graph is not null)
+        {
+            app.UseAuthentication();
+            app.UseAuthorization();
+            app.MapMcp("/mcp").RequireAuthorization(DirectEntra.Policy);
+        }
         app.MapGet("/health/live", () => Results.Text($"{Product.Name} live")).WithMetadata(new Probe());
         app.MapGet("/health/ready", (IHostApplicationLifetime lifetime) =>
             failure is not null || lifetime.ApplicationStopping.IsCancellationRequested

@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M2 — Direct Entra authentication and policy
-- **Next action:** Protect the empty MCP endpoint with Entra JWT validation.
+- **Next action:** Reviewer: review M2 with spec-review.
 - **Blocker:** None
-- **Verification:** M2 Release build and three policy tests passed. Endpoint checks pending.
+- **Verification:** SDK 11.0.101 restore, Release build, 110 tests including Kestrel with controlled Entra and Colima Redis, format and package checks passed.
 
 ## Tracking
 
@@ -15,7 +15,7 @@
 |---|---|:---:|:---:|:---:|
 | M0 | Solution and host | ✅ | ✅ | ✅ |
 | M1 | Configuration and trusted routing | ✅ | ✅ | ✅ |
-| M2 | Direct Entra authentication and policy | ⬜ | ⬜ | ⬜ |
+| M2 | Direct Entra authentication and policy | ✅ | ✅ | ⬜ |
 | M3 | OAuth proxy and reference tokens | ⬜ | ⬜ | ⬜ |
 | M4 | Revocation and client compatibility | ⬜ | ⬜ | ⬜ |
 | M5 | Telemetry and credential protection | ⬜ | ⬜ | ⬜ |

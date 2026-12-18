@@ -1,8 +1,9 @@
 # MCPKoskino
 
-The portal validates its configuration, selects a portal by HTTPS authority and
-serves two health probes. See the [configuration guide](docs/configuration.md)
-for the schema, validation command, secrets and ingress trust rules.
+The portal selects a portal by HTTPS authority and serves a stateless, empty
+MCP tool list at `/mcp` to authorized callers with direct Entra access tokens.
+See the [configuration guide](docs/configuration.md) for validation, secrets,
+ingress trust and [direct authentication](docs/configuration.md#direct-entra-access).
 The local Compose stack starts
 Redis and PostgreSQL alongside it. Neither store holds application data yet.
 Request logging providers are disabled to keep credentials out of diagnostics.
