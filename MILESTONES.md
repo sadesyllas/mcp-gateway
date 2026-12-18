@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M3 — OAuth proxy and reference tokens
-- **Next action:** Reviewer: review M3 with spec-review
-- **Blocker:** None
-- **Verification:** Restore, Release build, 137 tests, EF model, format, package checks and Compose smoke passed.
+- **Next action:** Have spec-exec fix [R10 and R11](REVIEW.md), then request M3 re-review.
+- **Blocker:** [Open M3 findings](REVIEW.md)
+- **Verification:** Solution checks, 137 tests, EF model and Compose passed. Browser submission and concurrent redemption checks failed.
 
 ## Tracking
 
