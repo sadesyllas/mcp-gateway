@@ -5,7 +5,7 @@
 ## Current work
 
 - **Milestone:** M1 — Configuration and trusted routing
-- **Next action:** Use spec-exec to implement and test M1.
+- **Next action:** Implement the M1 graph loader, then exercise ingress on Kestrel.
 - **Blocker:** None
 - **Verification:** M0 passed independent review on SDK 11.0.101. Clean Release build, six tests, formatting, dependency and naming checks, Colima Redis and Docker-only Compose passed, including UID 1000980001.
 
