@@ -9,5 +9,6 @@
     <PackageReference Include="xunit.v3" />
     <ProjectReference Include="../../src/Hosts/MCPKoskino.Portal.Host/MCPKoskino.Portal.Host.csproj" />
     <PackageReference Include="Testcontainers.PostgreSql" />
+    <PackageReference Include="Microsoft.Playwright" />
   </ItemGroup>
 </Project>

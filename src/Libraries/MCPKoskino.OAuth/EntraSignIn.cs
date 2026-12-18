@@ -162,6 +162,9 @@ internal static class EntraSignIn
             SameSite = SameSiteMode.Strict,
             Expires = pending.Deadline
         });
+        // A no-referrer document posts Origin: null. Keep the same-origin form verifiable
+        // without ever sending the callback path, authorization code or state as a referrer.
+        http.Response.Headers["Referrer-Policy"] = "strict-origin";
         http.Response.ContentType = "text/html; charset=utf-8";
         await http.Response.WriteAsync($"""
             <!doctype html>

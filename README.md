@@ -44,8 +44,11 @@ Use stable .NET SDK 11.0.101 or a compatible 11.0.1xx patch.
 For an SDK unpacked into the ignored `.dotnet/` directory, set
 `export DOTNET_ROOT="$PWD/.dotnet" PATH="$PWD/.dotnet:$PATH"`.
 
-Tests start real Kestrel and use Docker for disposable Redis and PostgreSQL instances. With
-Colima running, configure Testcontainers in the same shell.
+Tests start real Kestrel and use Docker for disposable Redis and PostgreSQL instances.
+The browser test runs installed Google Chrome headlessly via Playwright. To use
+Playwright's installed Chromium instead, set `MCPKOSKINO_BROWSER_CHANNEL=chromium`.
+The browser uses an isolated profile and maps the test HTTPS domains to loopback.
+With Colima running, configure Testcontainers in the same shell.
 
 ```sh
 export DOCKER_HOST="$(docker context inspect colima --format '{{.Endpoints.docker.Host}}')"

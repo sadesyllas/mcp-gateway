@@ -9,6 +9,9 @@ using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Playwright;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http;
@@ -72,6 +75,7 @@ public sealed class OAuthTests(OAuthDatabase database) : IClassFixture<OAuthData
     private const string Authority = "https://login.microsoftonline.com/" + Tenant;
     private const string Issuer = Authority + "/v2.0";
     private const string Document = "https://client.example.org/oauth.json";
+    private const string WebRedirect = "https://client.example.org/return";
     private const string Redirect = "http://127.0.0.1:38081/return";
     private const string Client = "cli";
     private const string State = "seeded-client-state";
@@ -187,7 +191,7 @@ public sealed class OAuthTests(OAuthDatabase database) : IClassFixture<OAuthData
             scopes = new[] { "mcp.access" },
             clients = new[]
             {
-                new { id = Client, registration = "preRegistered", redirectUris = new[] { Redirect } },
+                new { id = Client, registration = "preRegistered", redirectUris = new[] { Redirect, WebRedirect } },
                 new { id = Document, registration = "clientMetadata", redirectUris = new[] { Redirect } }
             }
         }));
@@ -202,9 +206,10 @@ public sealed class OAuthTests(OAuthDatabase database) : IClassFixture<OAuthData
         }
     }
 
-    private static async Task<WebApplication> StartAsync(ExampleGraph graph, Provider provider)
+    private static async Task<WebApplication> StartAsync(ExampleGraph graph, Provider provider, bool https = false)
     {
-        var app = Program.CreateApplication(["--urls", "http://127.0.0.1:0", .. graph.Arguments]);
+        var app = Program.CreateApplication(["--urls", https ? "https://127.0.0.1:0" : "http://127.0.0.1:0",
+            "--Kestrel:Certificates:Default:Path", Path.Combine(graph.Secrets, "oauth_signing.pfx"), .. graph.Arguments]);
         Assert.Empty(app.Services.GetServices<ILoggerProvider>());
         var config = new StaticConfigurationManager<OpenIdConnectConfiguration>(provider.Configuration());
         app.Services.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>().Get("DirectEntra:east").ConfigurationManager = config;
@@ -266,13 +271,16 @@ public sealed class OAuthTests(OAuthDatabase database) : IClassFixture<OAuthData
     }
 
     private static async Task<HttpResponseMessage> Send(HttpClient http, string path, string cookies,
-        Dictionary<string, string>? form = null)
+        Dictionary<string, string>? form = null, string? origin = null)
     {
         using var request = new HttpRequestMessage(form is null ? HttpMethod.Get : HttpMethod.Post, path);
         if (cookies.Length > 0)
             request.Headers.Add("Cookie", cookies);
         if (form is not null)
+        {
+            request.Headers.Add("Origin", origin ?? Origin.TrimEnd('/'));
             request.Content = new FormUrlEncodedContent(form);
+        }
         return await http.SendAsync(request, Ct);
     }
 
@@ -288,12 +296,76 @@ public sealed class OAuthTests(OAuthDatabase database) : IClassFixture<OAuthData
         Assert.DoesNotContain(provider.AccessToken!, html);
         var csrf = Regex.Match(html, "name=\"csrf\" value=\"([^\"]+)\"").Groups[1].Value;
         Assert.True(wizard.Headers.CacheControl!.NoStore);
-        Assert.Equal("no-referrer", Assert.Single(wizard.Headers.GetValues("Referrer-Policy")));
+        Assert.Equal("strict-origin", Assert.Single(wizard.Headers.GetValues("Referrer-Policy")));
         return (csrf, Cookies(wizard));
     }
 
     private Task<HttpResponseMessage> Finish((string Csrf, string Cookie) wizard, string action = "finish") =>
         Send(first, "/finish", wizard.Cookie, new() { ["action"] = action, ["csrf"] = wizard.Csrf });
+
+    [Fact]
+    public async Task BrowserPostsCanonicalOriginWithoutDisclosingSignInParameters()
+    {
+        await using var portal = await StartAsync(graph, provider, https: true);
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0,
+            listen => listen.UseHttps(Path.Combine(graph.Secrets, "oauth_signing.pfx"))));
+        await using var endpoints = builder.Build();
+        endpoints.MapGet("/" + Tenant + "/oauth2/v2.0/authorize", (HttpRequest request) =>
+        {
+            provider.Nonce = request.Query["nonce"];
+            provider.Challenge = request.Query["code_challenge"];
+            return Results.Redirect(QueryHelpers.AddQueryString(Callback + "?code=seeded-entra-code", "state",
+                request.Query["state"].ToString()));
+        });
+        endpoints.MapGet("/return", () => Results.Text("Client received the result"));
+        await endpoints.StartAsync(Ct);
+
+        // Route all three HTTPS origins to loopback while retaining browser-generated
+        // cookies, Origin and Referer headers throughout the real redirect chain.
+        var appPort = new Uri(Assert.Single(portal.Urls)).Port;
+        var testPort = new Uri(Assert.Single(endpoints.Urls)).Port;
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await playwright.Chromium.LaunchAsync(new()
+        {
+            Channel = Environment.GetEnvironmentVariable("MCPKOSKINO_BROWSER_CHANNEL") ?? "chrome",
+            Args = ["--no-proxy-server", $"--host-resolver-rules=MAP east.example.org 127.0.0.1:{appPort}, " +
+                $"MAP login.microsoftonline.com 127.0.0.1:{testPort}, MAP client.example.org 127.0.0.1:{testPort}, MAP * ~NOTFOUND"]
+        });
+        var page = await browser.NewPageAsync(new() { IgnoreHTTPSErrors = true });
+        page.SetDefaultTimeout(10000);
+        foreach (var action in new[] { "Finish", "Cancel" })
+        {
+            var parameters = Request();
+            parameters["redirect_uri"] = WebRedirect;
+            var response = await page.GotoAsync(QueryHelpers.AddQueryString(Origin + "authorize", parameters));
+            Assert.Equal(200, response!.Status);
+            Assert.StartsWith(Callback, page.Url);
+            var submission = await page.RunAndWaitForRequestAsync(
+                () => page.GetByRole(AriaRole.Button, new() { Name = action }).ClickAsync(), Origin + "finish");
+            Assert.Equal(Origin.TrimEnd('/'), await submission.HeaderValueAsync("origin"));
+            Assert.Equal(Origin, await submission.HeaderValueAsync("referer"));
+            await page.WaitForURLAsync(WebRedirect + "?*");
+            var callback = await submission.RedirectedTo!.HeaderValueAsync("referer");
+            Assert.Null(callback);
+
+            var query = QueryHelpers.ParseQuery(new Uri(page.Url).Query);
+            Assert.Equal(State, query["state"].ToString());
+            Assert.Equal(Origin, query["iss"].ToString());
+            if (action == "Finish")
+            {
+                Assert.False(query.ContainsKey("error"));
+                Assert.NotEmpty(Assert.Single(query["code"])!);
+            }
+            else
+            {
+                Assert.False(query.ContainsKey("code"));
+                Assert.Equal("access_denied", query["error"].ToString());
+            }
+        }
+        Assert.Equal(1L, await Sql("""SELECT count(*) FROM "OpenIddictTokens" """));
+    }
 
     private async Task<string> Code(string client = Client)
     {
@@ -494,6 +566,12 @@ public sealed class OAuthTests(OAuthDatabase database) : IClassFixture<OAuthData
         var other = await Wizard();
         using var mixed = await Finish((tab.Csrf, other.Cookie));
         Assert.Equal(HttpStatusCode.BadRequest, mixed.StatusCode);
+        foreach (var origin in new[] { "null", "https://foreign.example.org" })
+        {
+            using var invalid = await Send(first, "/finish", tab.Cookie,
+                new() { ["action"] = "finish", ["csrf"] = tab.Csrf }, origin);
+            Assert.Equal(HttpStatusCode.Forbidden, invalid.StatusCode);
+        }
         using var cancelled = await Finish(tab, "cancel");
         Assert.Equal(HttpStatusCode.Redirect, cancelled.StatusCode);
         var response = QueryHelpers.ParseQuery(cancelled.Headers.Location!.Query);

@@ -22,5 +22,6 @@
     <PackageVersion Include="OpenIddict.Validation.AspNetCore" Version="7.10.1" />
     <PackageVersion Include="OpenIddict.Validation.ServerIntegration" Version="7.10.1" />
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.17.0" />
+    <PackageVersion Include="Microsoft.Playwright" Version="1.66.1" />
   </ItemGroup>
 </Project>
