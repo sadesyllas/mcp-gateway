@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M4 — Revocation and client compatibility
-- **Next action:** Add empty-catalog handoff, session logout and client checks.
-- **Blocker:** Live Entra test tenant configuration unavailable ([B001](DECISIONS.md)).
-- **Verification:** 16 OAuth tests passed including revocation, expiry, policy cutover and store loss.
+- **Next action:** Implementer: run the [live client checks](docs/client-verification.md) with the approved tenant.
+- **Blocker:** Missing approved Entra test identities, registrations and mounted live configuration ([B001](DECISIONS.md)).
+- **Verification:** Release checks and 158 tests passed. Claude Code, Codex and Python MCP passed with controlled identity only.
 
 ## Tracking
 
@@ -17,7 +17,7 @@
 | M1 | Configuration and trusted routing | ✅ | ✅ | ✅ |
 | M2 | Direct Entra authentication and policy | ✅ | ✅ | ✅ |
 | M3 | OAuth proxy and reference tokens | ✅ | ✅ | ✅ |
-| M4 | Revocation and client compatibility | ⬜ | ⬜ | ⬜ |
+| M4 | Revocation and client compatibility | ✅ | ⬜ | ⬜ |
 | M5 | Telemetry and credential protection | ⬜ | ⬜ | ⬜ |
 | M6 | Single backend and explicit headers | ⬜ | ⬜ | ⬜ |
 | M7 | Aggregation and tool policy | ⬜ | ⬜ | ⬜ |

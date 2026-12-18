@@ -3,7 +3,8 @@
 The portal selects a portal by HTTPS authority and serves a stateless, empty
 MCP tool list at `/mcp` to authorized callers with direct Entra access tokens
 or [interactive reference tokens](docs/interactive.md).
-See the [configuration guide](docs/configuration.md) for validation, secrets,
+Use [client setup and verification](docs/client-verification.md) for login,
+empty-catalog connections and logout. The [configuration guide](docs/configuration.md) covers validation, secrets,
 ingress trust and [direct authentication](docs/configuration.md#direct-entra-access).
 The local Compose stack starts
 Redis and PostgreSQL alongside it. The sample configuration is direct-only.

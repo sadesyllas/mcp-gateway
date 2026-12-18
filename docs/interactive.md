@@ -62,7 +62,8 @@ a pre-registered client can also use an exact `http://localhost:37841/callback`
 with its own explicitly configured non-default port. This depends on reliable
 local name resolution. See [RFC 8252 §8.3](https://www.rfc-editor.org/rfc/rfc8252.html#section-8.3).
 No other port or path matches that registration. The client must repeat
-the actual redirect exactly when redeeming its code. Metadata clients need a pinned HTTPS document URL with a path,
+the actual redirect exactly when redeeming its code. Metadata clients need a pinned HTTPS
+document URL with a path,
 at most 100 characters. Requests to this public URL have a five-second
 timeout, a 32 KiB response limit and no redirects. The JSON must include
 a matching `client_id`, a nonempty `client_name`, the callback in
@@ -119,3 +120,24 @@ Preserve revocations while a dependent credential could still be presented.
 After data loss or a stale restore, keep traffic closed. Invalidate affected
 sessions, tokens and transactions before reopening, or provision an empty
 authorization database with new keys and require all clients to sign in again.
+
+## Empty catalog and sign-out
+
+On an interactive portal, open `/connections` in the same browser and sign
+in with Entra. Each completed login can be signed out separately. This
+revokes its authorization and tokens in a single transaction on the shared
+primary. A failed operation can be retried. Direct JWTs retain their own
+Entra lifecycle. The browser cookie alone never authenticates an MCP call.
+
+For direct delegated access, first discover or list tools. Use the canonical
+connections link in the server instructions. A pending request lasts at most
+ten minutes or until the direct token expires, whichever comes first.
+Sign in as that user, select the verified Entra application ID and confirm it.
+Listing again after confirmation starts another request. A manual visit
+cannot supply an arbitrary application ID. If pending requests are unavailable,
+retry listing after the store recovers. No backends are connected at this
+stage. Direct-only deployments need the interactive setup above to enable
+this page. Workloads do not use it.
+
+See [client setup and verification](client-verification.md) for the tested
+versions, required registrations and live test procedure.

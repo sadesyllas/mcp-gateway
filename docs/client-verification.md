@@ -1,0 +1,163 @@
+# Client verification with an empty catalog
+
+## Controlled evidence on 2026-12-18
+
+These checks used the installed CLIs in disposable profiles and Python in a
+temporary virtual environment. HTTPS terminated on an isolated loopback test
+proxy with a private test CA. The Kestrel portal, PostgreSQL, client discovery,
+PKCE and code redemption were real. The Entra exchanges and the client
+metadata document used the controlled provider from the OAuth tests.
+A test driver completed the authorization URL from each CLI with that
+provider, submitted Finish and returned the callback to the CLI in
+`--no-browser` mode. Separate Playwright tests exercise the real browser.
+The **live Entra tenant run is pending**.
+
+| Client | Registration and verification | Observed MCP version |
+| --- | --- | --- |
+| Claude Code 2.1.332 | Public pre-registration with fixed localhost callback. Login, authenticated discovery and empty list, independent direct delegated JWT, logout posting to `/revoke`. | 2026-07-28 |
+| Codex CLI 0.172.0 | Public pre-registration with numeric loopback. Login and app-server `mcpServerStatus/list` showed OAuth and zero tools. A second entry used a direct delegated JWT. | 2025-06-18 initialize |
+| Python `mcp` 2.3.0 on CPython 3.14.6 | `OAuthClientProvider` logged in with both public pre-registration and a pinned Client ID Metadata Document. `ClientSession` discovered MCPKoskino and listed zero tools with both portal references and direct delegated JWTs. | 2026-07-28 discover and 2025-11-25 initialize |
+
+Codex's default metadata client ID requires its own approved document and
+redirects. Use an explicit registration for the setup below. With this
+Codex version, setting `oauth_resource` in addition to discovery produced
+duplicate resource parameters. The portal rejects ambiguous parameters.
+Claude Code's random localhost port does not match an exact registration.
+No client needs dynamic registration, a shared client secret, URL elicitation
+or a tool to complete this flow.
+
+## Prepare a live run
+
+Use an approved test tenant, disposable browser and client profiles, and a
+dedicated database. Keep everything below outside the checkout. The paths
+are examples of deployment mounts. Never send tokens, codes or secret values
+in chat or put them in command arguments, screenshots or logs.
+
+1. Choose a DNS name under the tenant's verified domain with trusted HTTPS.
+   Below, replace `east.example.org` throughout. Route the origin to two
+   replicas without affinity. Trust only the ingress IP and strip or overwrite
+   forwarding headers per the [routing guide](configuration.md).
+2. Follow [direct API setup](configuration.md#direct-entra-access) for a v2
+   API registration, delegated scope `mcp.access`, application role `Mcp.Invoke`
+   and the `idtyp` claim. Provide a permitted user and a separate authorized
+   native Entra application for independent delegated acquisition. Grant a
+   test service principal the application role for the headless check.
+   Keep the workload credential only in the client's test secret store.
+3. Register the [Entra proxy web application](interactive.md#entra-setup)
+   with callback `https://east.example.org/signin-entra/east` and grant consent
+   for the API scope. Allow the proxy and test native Entra client in the
+   delegated policy, and the workload in the application policy. Check the
+   user's group and role assignments if those filters are enabled.
+4. Copy `config/examples` into a private `/app/config` mount. Keep
+   `defaults.json`, `portals/east.json`, `policies/engineering.json` and
+   the referenced `backends/search.json` and `backends/issues.json`.
+   Exclude unrelated portals and policies. In the retained files replace
+   illustrative hostnames, tenant, API and application IDs, roles and groups.
+   Update `hosts`, `origin`, `apiAudiences` and the
+   [interactive settings](interactive.md). Use these public client entries
+   in `oauth.clients` with different IDs for each application.
+
+   ```json
+   [
+     { "id": "claude", "registration": "preRegistered", "redirectUris": ["http://localhost:37841/callback"] },
+     { "id": "codex", "registration": "preRegistered", "redirectUris": ["http://127.0.0.1/callback"] },
+     { "id": "python", "registration": "preRegistered", "redirectUris": ["http://127.0.0.1:38081/return"] }
+   ]
+   ```
+
+5. Mount `/run/secrets/east_proxy_secret` (the `clientSecret` filename),
+   `oauth_database`, `oauth_signing.pfx`, `oauth_encryption.pfx` and
+   `search_token` as described in [shared state](interactive.md#shared-state-and-rollout).
+   Use an inert test value for the sample search backend. This milestone
+   performs no backend calls. Configure `ConfigDirectory=/app/config` and
+   `SecretDirectory=/run/secrets`. Run the [validation command](configuration.md#validate-a-deployment)
+   with those same mounts. Bring up one replica to migrate, then the second
+   against the same primary, certificates and configuration. Check readiness.
+
+## Exercise each client
+
+Use a fresh private working directory per CLI. Set `CLAUDE_CONFIG_DIR` and
+`CODEX_HOME` to separate empty private directories before running commands.
+Use a fresh browser profile. Check the callback URL and select Finish in
+the wizard. If the client times out, cancel and repeat login. Abandoned
+codes expire within a minute. Transactions expire after ten minutes.
+
+### Claude Code
+
+```sh
+claude mcp add --transport http --client-id claude --callback-port 37841 koskino https://east.example.org/mcp
+claude mcp login koskino
+claude mcp get koskino
+```
+
+Expect Connected and an empty tool list. For a separate direct JWT entry,
+supply a delegated token through a test-only environment variable and keep
+the reference literal when configuring the header.
+
+```sh
+claude mcp add --transport http --header 'Authorization: Bearer ${M4_BEARER}' -- direct https://east.example.org/mcp
+claude mcp get direct
+```
+
+### Codex
+
+Put the following in the isolated `$CODEX_HOME/config.toml`. Populate
+`M4_BEARER` in that process only for the second entry.
+
+```toml
+mcp_oauth_credentials_store = "file"
+
+[mcp_servers.koskino]
+url = "https://east.example.org/mcp"
+
+[mcp_servers.koskino.oauth]
+client_id = "codex"
+callback_url = "http://127.0.0.1/callback"
+
+[mcp_servers.direct]
+url = "https://east.example.org/mcp"
+bearer_token_env_var = "M4_BEARER"
+```
+
+Run `codex mcp login koskino --scopes mcp.access`. Check the MCP server
+list using `/mcp` in Codex or the app-server's `mcpServerStatus/list` after
+initialization. Expect authenticated entries and zero tools.
+
+### Independent Python client
+
+Use a disposable virtual environment with `mcp==2.3.0`. Use the SDK's
+`OAuthClientProvider` with the server URL, an in-memory token store, and
+`OAuthClientInformationFull` with the pre-registered ID `python`, issuer
+`https://east.example.org/`, scope `mcp.access`, the registered numeric
+redirect, `token_endpoint_auth_method="none"` and `grant_types=["authorization_code"]`.
+Have the redirect handler open the browser and the callback handler listen
+only on the registered loopback address, returning `AuthorizationCodeResult`
+with the original code, state and issuer. Supply the provider as the
+`httpx2.AsyncClient` authentication handler for `streamable_http_client`.
+
+Run separate `ClientSession` instances over that transport. Run
+`await session.discover()` in one and `await session.initialize()` in the
+other. Check `session.server_info.name == "MCPKoskino"`, the protocol
+version and `(await session.list_tools()).tools == []`. Repeat using direct
+Bearer headers without an OAuth handler. Use independently acquired
+delegated and client-credentials tokens. The workload requests
+`https://east.example.org/mcp/.default` through the tenant's client-credentials
+grant and should see no wizard instructions.
+
+## Verify the handoff and revoke
+
+- After direct delegated discovery or listing, follow the server instructions
+  to `https://east.example.org/connections`. Authenticate with the same user.
+  Select and confirm the verified application GUID. Another user must not
+  see that request. Expect an empty summary and guidance to list again.
+- In the same browser used for each interactive login, visit `/connections`
+  and sign out that client. Verify the next request with the old reference
+  fails on each replica with 401. The direct JWT remains usable through its
+  own expiry if policy still allows it. Repeat login and check that Entra
+  authorizes again, with SSO when available. Verify the same behavior on
+  expiry. A 503 indicates temporary unavailability. Retry later.
+- Record client versions, registration paths, negotiated protocols, server
+  identity and outcomes, including failures, without request data. Clear
+  temporary credentials with `claude mcp logout koskino` and
+  `codex mcp logout koskino`, unset `M4_BEARER` and discard only the
+  disposable profiles, mounts and test database.
