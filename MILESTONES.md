@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M1 — Configuration and trusted routing
-- **Next action:** Reviewer: review M1 with spec-review
+- **Next action:** Use spec-exec to fix [M1 findings R1–R5](REVIEW.md), then request re-review.
 - **Blocker:** None
-- **Verification:** SDK 11.0.101 restore, Release build, 62 tests, format, package checks, schema examples and Colima Compose smoke passed.
+- **Verification:** Release build, 62 tests, format, package checks, schema examples and Colima Compose passed. Additional loader and Kestrel checks reproduced the [findings](REVIEW.md).
 
 ## Tracking
 
