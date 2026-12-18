@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M2 — Direct Entra authentication and policy
-- **Next action:** Reviewer: review M2 with spec-review.
+- **Next action:** Ask spec-exec to fix [R6–R9](REVIEW.md), then request M2 re-review.
 - **Blocker:** None
-- **Verification:** SDK 11.0.101 restore, Release build, 110 tests including Kestrel with controlled Entra and Colima Redis, format and package checks passed.
+- **Verification:** Restore, Release build, all 110 tests, format and package checks passed. Additional Kestrel checks reproduced [R6–R9](REVIEW.md).
 
 ## Tracking
 
