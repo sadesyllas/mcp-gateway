@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M3a — Entra Application ID URI and local HTTPS
-- **Next action:** Have spec-exec fix [R12–R14](REVIEW.md) and request M3a re-review.
+- **Next action:** Implementer to fix interrupted trust setup and stale tunnel recovery for [R13–R14](REVIEW.md).
 - **Blocker:** M3a [review findings](REVIEW.md). M4 [live client checks](docs/client-verification.md) remain blocked on [B001](DECISIONS.md).
-- **Verification:** Release build, 177 tests, format, package checks and both Compose checks passed. Additional isolated checks reproduced [R12–R14](REVIEW.md).
+- **Verification:** R12–R14 verification needs rerunning after fixes.
 
 ## Tracking
 
@@ -17,7 +17,7 @@
 | M1 | Configuration and trusted routing | ✅ | ✅ | ✅ |
 | M2 | Direct Entra authentication and policy | ✅ | ✅ | ✅ |
 | M3 | OAuth proxy and reference tokens | ✅ | ✅ | ✅ |
-| M3a | Entra Application ID URI and local HTTPS | ✅ | ✅ | ⬜ |
+| M3a | Entra Application ID URI and local HTTPS | ⬜ | ⬜ | ⬜ |
 | M4 | Revocation and client compatibility | ✅ | ⬜ | ⬜ |
 | M5 | Telemetry and credential protection | ⬜ | ⬜ | ⬜ |
 | M6 | Single backend and explicit headers | ⬜ | ⬜ | ⬜ |

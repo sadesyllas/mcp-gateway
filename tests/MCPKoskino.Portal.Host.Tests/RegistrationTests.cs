@@ -5,6 +5,8 @@ namespace MCPKoskino.Portal.Host.Tests;
 
 public sealed class RegistrationTests
 {
+    private const string Label63 = "seeded-" + "12345678901234567890123456789012345678901234567890123456";
+
     [Theory]
     [InlineData("clientSecret", "missing")]
     [InlineData("audience", "66666666-6666-4666-8666-666666666666")]
@@ -18,6 +20,10 @@ public sealed class RegistrationTests
     [InlineData("applicationIdUri", "")]
     [InlineData("applicationIdUri", "api://66666666-6666-4666-8666-666666666666")]
     [InlineData("applicationIdUri", "api://55555555-5555-4555-8555-555555555555/")]
+    [InlineData("applicationIdUri", "https://seeded-api-.example.org")]
+    [InlineData("applicationIdUri", "https://seeded-api.example.org-")]
+    [InlineData("applicationIdUri", "https://" + Label63 + "a.example.org")]
+    [InlineData("applicationIdUri", "https://" + Label63 + "." + Label63 + "." + Label63 + "." + Label63)]
     [InlineData("applicationIdUri", "http://api.example.org")]
     [InlineData("applicationIdUri", "https://user@api.example.org")]
     [InlineData("applicationIdUri", "https://api.example.org/")]
@@ -51,6 +57,6 @@ public sealed class RegistrationTests
             target[key] = key is "scopes" or "redirectUris" ? new JsonArray(value) : JsonValue.Create(value);
             portal["oauth"] = oauth;
         });
-        graph.Invalid(".oauth");
+        graph.Invalid(key == "applicationIdUri" ? ".oauth.applicationIdUri" : ".oauth");
     }
 }

@@ -87,7 +87,8 @@ public sealed record InteractiveAuthorization(Guid ClientId, BackendAuthenticati
 
         // Never resolve the identifier or normalize a different scope into the requested one.
         var uri = Destination.Https(field);
-        if (uri.HostNameType != UriHostNameType.Dns || uri.Host.Contains('_') ||
+        if (uri.HostNameType != UriHostNameType.Dns || uri.Host.Contains('_') || uri.Host.Length > 253 ||
+            uri.Host.Split('.').Any(label => label.Length is 0 or > 63 || label.StartsWith('-') || label.EndsWith('-')) ||
             value != uri.AbsoluteUri.TrimEnd('/') || uri.AbsolutePath.Contains("//", StringComparison.Ordinal) ||
             uri.AbsolutePath.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('/' or '.' or '-' or '_' or '~')))
             throw field.Error("expected a canonical HTTPS identifier or api:// followed by the audience GUID");

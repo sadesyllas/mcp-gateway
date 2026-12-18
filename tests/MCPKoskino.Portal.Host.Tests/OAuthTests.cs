@@ -473,7 +473,7 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
     [Theory]
     [InlineData(null)]
     [InlineData("https://api.example.org")]
-    [InlineData("https://api.example.org/portal/v2")]
+    [InlineData("https://api-v2.example.org/portal/v2")]
     public async Task EntraScopePrefixDefaultsToResourceAndAppliesToBothBrowserFlows(string? prefix)
     {
         graph.Edit("portals/atlassian-mcp", portal =>
