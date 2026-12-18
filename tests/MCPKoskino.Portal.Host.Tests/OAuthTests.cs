@@ -94,7 +94,7 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
         internal string IdIssuer = Issuer;
         internal int Lifetime = 600;
         internal string Scope = "mcp.access";
-        private const string UserId = "99999999-9999-4999-8999-999999999999";
+        internal string UserId = "99999999-9999-4999-8999-999999999999";
 
         internal OpenIdConnectConfiguration Configuration()
         {
@@ -137,12 +137,6 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
             Assert.Equal(Authority + "/oauth2/v2.0/token", request.RequestUri.AbsoluteUri);
             Assert.Equal(HttpMethod.Post, request.Method);
             var body = QueryHelpers.ParseQuery(await request.Content!.ReadAsStringAsync(ct));
-            Assert.Equal("seeded-entra-code", body["code"].ToString());
-            Assert.Equal(Proxy, body["client_id"].ToString());
-            Assert.Equal("seeded-entra-secret", body["client_secret"].ToString());
-            Assert.Equal(Callback, body["redirect_uri"].ToString());
-            Assert.Equal(Challenge, Pkce(body["code_verifier"].ToString()));
-            Exchanges++;
             var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             var common = new JsonObject
             {
@@ -156,6 +150,31 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
                 ["exp"] = now + 600,
                 ["ver"] = "2.0"
             };
+            var credentials = new SigningCredentials(new RsaSecurityKey(key) { KeyId = "test" }, SecurityAlgorithms.RsaSha256);
+            if (body["grant_type"] == "client_credentials")
+            {
+                Assert.Equal(Proxy, body["client_id"].ToString());
+                Assert.Equal("seeded-workload-secret", body["client_secret"].ToString());
+                Assert.Equal(Resource + "/.default", body["scope"].ToString());
+                common["idtyp"] = "app";
+                common["azp"] = Proxy;
+                common["roles"] = new JsonArray("Mcp.Invoke");
+                return new(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(new
+                    {
+                        access_token = new JsonWebTokenHandler().CreateToken(common.ToJsonString(), credentials),
+                        token_type = "Bearer",
+                        expires_in = 600
+                    })
+                };
+            }
+            Assert.Equal("seeded-entra-code", body["code"].ToString());
+            Assert.Equal(Proxy, body["client_id"].ToString());
+            Assert.Equal("seeded-entra-secret", body["client_secret"].ToString());
+            Assert.Equal(Callback, body["redirect_uri"].ToString());
+            Assert.Equal(Challenge, Pkce(body["code_verifier"].ToString()));
+            Exchanges++;
             var user = common.DeepClone();
             user["iss"] = IdIssuer;
             user["aud"] = Proxy;
@@ -165,7 +184,6 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
             common["scp"] = Scope;
             common["roles"] = new JsonArray("Operator");
             common["groups"] = new JsonArray("22222222-2222-4222-8222-222222222222");
-            var credentials = new SigningCredentials(new RsaSecurityKey(key) { KeyId = "test" }, SecurityAlgorithms.RsaSha256);
             AccessToken = new JsonWebTokenHandler().CreateToken(common.ToJsonString(), credentials);
             IdToken = new JsonWebTokenHandler().CreateToken(user.ToJsonString(), credentials);
             return new(HttpStatusCode.OK)
@@ -377,6 +395,11 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
             }
         }
         Assert.Equal(1L, await Sql("""SELECT count(*) FROM "OpenIddictTokens" """));
+        await page.GotoAsync(Origin + "connections");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Sign out cli" }).ClickAsync();
+        await page.GetByText("Signed out of this portal session.", new() { Exact = false }).WaitForAsync();
+        Assert.Equal("revoked", await Sql("""SELECT "Status" FROM "OpenIddictAuthorizations" """));
+        Assert.Equal("revoked", await Sql("""SELECT "Status" FROM "OpenIddictTokens" """));
     }
 
     private async Task<string> Code(string client = Client)

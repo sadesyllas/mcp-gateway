@@ -43,7 +43,7 @@ public static class OAuthEndpoints
         }
 
         var path = request.Path.Value!;
-        var oauth = path.TrimEnd('/').ToLowerInvariant() is "/authorize" or "/finish" or "/token" or "/revoke"
+        var oauth = path.TrimEnd('/').ToLowerInvariant() is "/authorize" or "/finish" or "/token" or "/revoke" or "/connections"
             || request.Path.StartsWithSegments("/signin-entra") || request.Path.StartsWithSegments("/.well-known");
         if (!oauth && ReferenceBearer.Select(http) is null)
         {
@@ -66,6 +66,19 @@ public static class OAuthEndpoints
                 {
                     await http.Response.WriteAsJsonAsync(metadata, http.RequestAborted);
                     return;
+                }
+                if (path == "/connections" && !request.QueryString.HasValue && !request.Headers.ContainsKey("Authorization"))
+                {
+                    if (HttpMethods.IsGet(request.Method))
+                    {
+                        await EntraSignIn.StartAsync(http, portal, null);
+                        return;
+                    }
+                    if (await FormAsync(http) is { } selection)
+                    {
+                        await http.RequestServices.GetRequiredService<ConnectionsPage>().SubmitAsync(http, portal, selection);
+                        return;
+                    }
                 }
                 if (request.Headers.ContainsKey("Authorization") || !await ValidRequestAsync(http, portal))
                 {
@@ -141,14 +154,9 @@ public static class OAuthEndpoints
         };
     }
 
-    private static async Task<bool> ValidRequestAsync(HttpContext http, PortalDefinition portal)
+    private static async Task<IFormCollection?> FormAsync(HttpContext http)
     {
         var request = http.Request;
-        var config = portal.OAuth!;
-        if (request.Path.Value == EntraSignIn.Callback(portal))
-            return HttpMethods.IsGet(request.Method) && request.Query.All(pair => pair.Value.Count == 1) &&
-                request.Query.ContainsKey("state") && request.Query.ContainsKey("code") != request.Query.ContainsKey("error");
-
         if (HttpMethods.IsPost(request.Method) && !request.QueryString.HasValue &&
             request.ContentType?.Split(';')[0].Trim() == "application/x-www-form-urlencoded")
         {
@@ -158,8 +166,21 @@ public static class OAuthEndpoints
                 ValueCountLimit = 16,
                 ValueLengthLimit = 4096
             }, http.RequestAborted);
-            if (form.Any(pair => pair.Value.Count != 1))
-                return false;
+            return form.Any(pair => pair.Value.Count != 1) ? null : form;
+        }
+        return null;
+    }
+
+    private static async Task<bool> ValidRequestAsync(HttpContext http, PortalDefinition portal)
+    {
+        var request = http.Request;
+        var config = portal.OAuth!;
+        if (request.Path.Value == EntraSignIn.Callback(portal))
+            return HttpMethods.IsGet(request.Method) && request.Query.All(pair => pair.Value.Count == 1) &&
+                request.Query.ContainsKey("state") && request.Query.ContainsKey("code") != request.Query.ContainsKey("error");
+
+        if (await FormAsync(http) is { } form)
+        {
             if (request.Path.Value == "/finish")
             {
                 if (!await ResumeAsync(http, portal, form))
@@ -201,15 +222,13 @@ public static class OAuthEndpoints
 
     private static async Task<bool> ResumeAsync(HttpContext http, PortalDefinition portal, IFormCollection form)
     {
-        if (form.Count != 2 || form["action"] is not ["finish" or "cancel"] ||
-            form["csrf"] is not [string csrf] || csrf.Length != 43 ||
-            http.Request.Cookies["__Host-finish." + csrf] is not { Length: 43 } browser)
+        if (form.Count != 2 || form["action"] is not ["finish" or "cancel"])
             return false;
         var pending = await http.RequestServices.GetRequiredService<InteractionStore>()
-            .TakeAsync(portal, "wizard", csrf + browser, http.RequestAborted);
+            .TakeFormAsync(http, portal, "wizard", form);
         if (pending?.Caller is null)
             return false;
-        http.Response.Cookies.Delete("__Host-finish." + csrf, new CookieOptions { Path = "/", Secure = true });
+        InteractionStore.ClearForm(http, "wizard", form);
         http.Features.Set(pending);
         // Re-run the entire authorization request through OpenIddict with server-held parameters.
         http.Request.Path = "/authorize";
@@ -245,7 +264,10 @@ public static class OAuthEndpoints
                 await http.ForbidAsync(Server);
                 return;
             }
-            await http.SignInAsync(Server, PortalSession.Create(owner, portal));
+            var session = PortalSession.Create(owner, portal);
+            http.RequestServices.GetRequiredService<ConnectionsPage>().Remember(http, portal, owner,
+                session.GetClaim(OpenIddictConstants.Claims.Subject)!);
+            await http.SignInAsync(Server, session);
             return;
         }
 

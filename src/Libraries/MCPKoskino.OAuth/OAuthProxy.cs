@@ -27,6 +27,8 @@ public static class OAuthProxy
             return;
         var portals = graph.Portals.Values.DistinctBy(p => p.Id).Where(p => p.OAuth is not null).ToArray();
         services.AddScoped<InteractionStore>();
+        services.AddScoped<DirectRequests>();
+        services.AddScoped<ConnectionsPage>();
         services.AddScoped<ClientMetadata>();
         services.AddHttpClient(nameof(ClientMetadata), client =>
         {

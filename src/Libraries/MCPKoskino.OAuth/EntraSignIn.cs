@@ -126,7 +126,7 @@ internal static class EntraSignIn
     private static bool SameId(string? value, Guid expected) =>
         string.Equals(value, expected.ToString(), StringComparison.OrdinalIgnoreCase);
 
-    internal static async Task StartAsync(HttpContext http, PortalDefinition portal, string clientId)
+    internal static async Task StartAsync(HttpContext http, PortalDefinition portal, string? clientId)
     {
         var key = InteractionStore.RandomValue();
         var deadline = http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow() + OAuthProxy.InteractionLifetime;
@@ -134,7 +134,7 @@ internal static class EntraSignIn
             new(http.Request.QueryString.Value!, clientId, deadline), http.RequestAborted);
         await http.ChallengeAsync(Scheme(portal), new AuthenticationProperties
         {
-            RedirectUri = "/finish",
+            RedirectUri = clientId is null ? "/connections" : "/finish",
             Items = { ["interaction"] = key }
         });
     }
@@ -144,24 +144,20 @@ internal static class EntraSignIn
         var pending = http.Features.GetRequiredFeature<InteractionStore.Pending>();
         var now = http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
         if (pending.Deadline <= now || pending.Caller is not { } caller ||
-            !PortalSession.Matches(caller, portal, now) || !PortalAccess.Evaluate(portal, caller).Allowed)
+            caller.OAuthClientId != pending.ClientId || !PortalSession.MatchesBrowser(caller, portal, now) ||
+            !PortalAccess.Evaluate(portal, caller).Allowed)
         {
             http.Response.StatusCode = StatusCodes.Status403Forbidden;
             return;
         }
 
-        var csrf = InteractionStore.RandomValue();
-        var browser = InteractionStore.RandomValue();
-        await http.RequestServices.GetRequiredService<InteractionStore>().SaveAsync(portal, "wizard",
-            csrf + browser, pending, http.RequestAborted);
-        http.Response.Cookies.Append("__Host-finish." + csrf, browser, new CookieOptions
+        if (pending.ClientId is null)
         {
-            Path = "/",
-            Secure = true,
-            HttpOnly = true,
-            SameSite = SameSiteMode.Strict,
-            Expires = pending.Deadline
-        });
+            await http.RequestServices.GetRequiredService<ConnectionsPage>().ShowAsync(http, portal, pending);
+            return;
+        }
+        var csrf = await http.RequestServices.GetRequiredService<InteractionStore>()
+            .IssueFormAsync(http, portal, "wizard", pending);
         // A no-referrer document posts Origin: null. Keep the same-origin form verifiable
         // without ever sending the callback path, authorization code or state as a referrer.
         http.Response.Headers["Referrer-Policy"] = "strict-origin";
@@ -173,6 +169,8 @@ internal static class EntraSignIn
             <main><h1>Authorize MCPKoskino</h1>
             <p>Allow <strong>{HtmlEncoder.Default.Encode(pending.ClientId)}</strong> to access this portal?</p>
             <p>No backends will be connected. Return to your client after finishing.</p>
+            <p>If your client stopped waiting, cancel and restart login in the client.
+            You can manage this session later at <a href="/connections">Connections</a>.</p>
             <form method="post" action="/finish">
             <input type="hidden" name="csrf" value="{csrf}">
             <button name="action" value="finish">Finish</button>

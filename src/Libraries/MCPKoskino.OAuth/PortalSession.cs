@@ -38,8 +38,11 @@ internal static class PortalSession
         return caller is not null && Matches(caller, portal, now) ? caller : null;
     }
 
-    internal static bool Matches(CallerContext caller, PortalDefinition portal, DateTimeOffset now) =>
+    internal static bool MatchesBrowser(CallerContext caller, PortalDefinition portal, DateTimeOffset now) =>
         caller.InteractivePrincipal is not null && caller.ExpiresAt > now && portal.OAuth is { } config &&
         caller.ApiAudience == config.Audience && caller.EntraApplicationId == config.ClientId &&
-        caller.OAuthClientId is { } client && config.Clients.ContainsKey(client);
+        (caller.OAuthClientId is null || config.Clients.ContainsKey(caller.OAuthClientId));
+
+    internal static bool Matches(CallerContext caller, PortalDefinition portal, DateTimeOffset now) =>
+        caller.OAuthClientId is not null && MatchesBrowser(caller, portal, now);
 }

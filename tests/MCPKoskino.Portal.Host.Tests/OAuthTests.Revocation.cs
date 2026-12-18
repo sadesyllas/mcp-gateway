@@ -130,7 +130,9 @@ public sealed partial class OAuthTests
         await Both(token, HttpStatusCode.Unauthorized);
         using var refresh = await Send(first, "/token", "", new()
         {
-            ["client_id"] = Client, ["grant_type"] = "refresh_token", ["refresh_token"] = token
+            ["client_id"] = Client,
+            ["grant_type"] = "refresh_token",
+            ["refresh_token"] = token
         });
         Assert.Equal(HttpStatusCode.BadRequest, refresh.StatusCode);
         provider.Lifetime = 600;

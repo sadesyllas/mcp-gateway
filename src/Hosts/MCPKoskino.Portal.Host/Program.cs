@@ -70,11 +70,26 @@ public static class Program
         {
             builder.Services.AddSingleton(graph);
             builder.Services.AddPortalAuthentication(graph, credentials);
+            builder.Services.AddHttpContextAccessor();
             builder.Services.AddMcpServer(options => options.ServerInfo = new Implementation
             {
                 Name = Product.Name,
                 Version = typeof(Program).Assembly.GetName().Version!.ToString()
-            }).WithHttpTransport(options => options.SessionMode = HttpServerSessionMode.Stateless)
+            }).WithHttpTransport(options =>
+            {
+                options.SessionMode = HttpServerSessionMode.Stateless;
+                options.ConfigureSessionOptions = (http, server, _) =>
+                {
+                    server.ServerInstructions = ConnectionRequests.Instructions(http);
+                    return Task.CompletedTask;
+                };
+            }).WithMessageFilters(filters => filters.AddIncomingFilter(next => async (message, ct) =>
+            {
+                if (message.JsonRpcMessage is JsonRpcRequest { Method: "server/discover" or "initialize" or "tools/list" } &&
+                    message.Services?.GetRequiredService<IHttpContextAccessor>().HttpContext is { } http)
+                    await ConnectionRequests.RecordAsync(http, ct);
+                await next(message, ct);
+            }))
               .WithListToolsHandler((_, _) => ValueTask.FromResult(new ListToolsResult { Tools = [] }));
         }
 

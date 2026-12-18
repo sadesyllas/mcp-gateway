@@ -5,15 +5,50 @@ using MCPKoskino.Configuration;
 using MCPKoskino.Core;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 
 namespace MCPKoskino.OAuth;
 
 internal sealed class InteractionStore(OAuthStore store, IDataProtectionProvider protection, TimeProvider time)
 {
-    internal sealed record Pending(string Query, string ClientId, DateTimeOffset Deadline, CallerContext? Caller = null);
+    internal sealed record Pending(string Query, string? ClientId, DateTimeOffset Deadline, CallerContext? Caller = null,
+        string? Session = null);
 
     internal static string RandomValue() => WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+
+    // Bind each one-use POST to both the hidden value on that form and its own
+    // secure browser cookie. Tabs may complete in any order, including across replicas.
+    internal async Task<string> IssueFormAsync(HttpContext http, PortalDefinition portal, string stage, Pending pending)
+    {
+        var csrf = RandomValue();
+        var browser = RandomValue();
+        await SaveAsync(portal, stage, csrf + browser, pending, http.RequestAborted);
+        http.Response.Cookies.Append(FormCookie(stage, csrf), browser, new CookieOptions
+        {
+            Path = "/",
+            Secure = true,
+            HttpOnly = true,
+            SameSite = SameSiteMode.Strict,
+            Expires = pending.Deadline
+        });
+        return csrf;
+    }
+
+    internal async Task<Pending?> TakeFormAsync(HttpContext http, PortalDefinition portal, string stage,
+        IFormCollection form)
+    {
+        if (form["csrf"] is not [string csrf] || csrf.Length != 43 ||
+            http.Request.Cookies[FormCookie(stage, csrf)] is not { Length: 43 } browser)
+            return null;
+        return await TakeAsync(portal, stage, csrf + browser, http.RequestAborted);
+    }
+
+    internal static void ClearForm(HttpContext http, string stage, IFormCollection form) =>
+        http.Response.Cookies.Delete(FormCookie(stage, form["csrf"].ToString()), new CookieOptions { Secure = true, Path = "/" });
+
+    private static string FormCookie(string stage, string csrf) =>
+        (stage == "wizard" ? "__Host-finish." : "__Host-connections.") + csrf;
 
     // The database sees neither the lookup credential nor the transaction contents. Bind both
     // stages to the routed portal, its current proxy registration, the stage and the row ID.
