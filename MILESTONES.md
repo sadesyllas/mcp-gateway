@@ -4,10 +4,10 @@
 
 ## Current work
 
-- **Milestone:** M4 — Revocation and client compatibility
-- **Next action:** Implementer: run the [live client checks](docs/client-verification.md) with the approved tenant.
-- **Blocker:** Missing approved Entra test identities, registrations and mounted live configuration ([B001](DECISIONS.md)).
-- **Verification:** Release checks and 158 tests passed. Claude Code, Codex and Python MCP passed with controlled identity only.
+- **Milestone:** M3a — Entra Application ID URI and local HTTPS
+- **Next action:** Implementer (`spec-exec`) to add and validate the optional Entra scope prefix.
+- **Blocker:** None for M3a. M4 [live client checks](docs/client-verification.md) remain blocked on [B001](DECISIONS.md).
+- **Verification:** Not run for M3a.
 
 ## Tracking
 
@@ -17,6 +17,7 @@
 | M1 | Configuration and trusted routing | ✅ | ✅ | ✅ |
 | M2 | Direct Entra authentication and policy | ✅ | ✅ | ✅ |
 | M3 | OAuth proxy and reference tokens | ✅ | ✅ | ✅ |
+| M3a | Entra Application ID URI and local HTTPS | ⬜ | ⬜ | ⬜ |
 | M4 | Revocation and client compatibility | ✅ | ⬜ | ⬜ |
 | M5 | Telemetry and credential protection | ⬜ | ⬜ | ⬜ |
 | M6 | Single backend and explicit headers | ⬜ | ⬜ | ⬜ |
@@ -68,6 +69,18 @@ Each milestone runs the applicable [solution checks](SPEC.md#verification) and t
 **Acceptance criteria.** Interactive discovery points to MCPKoskino. The browser completes Entra authorization and finishes the wizard before the client receives a one-use code. Redemption returns an opaque reference access token. The same endpoint accepts direct Entra access JWTs under the same policy. The MCP client never receives Entra or backend credentials. Diagnostics contain no credentials.
 
 **Required tests.** Check both RFC 9728 paths, RFC 8414 metadata, both registration methods, registered redirects, resource binding, separate state and S256 exchanges, callback issuer, cancellation and expired transactions. Reject code replay, wrong verifier, changed client or resource, invalid references, credential type confusion and fallback after failed validation. Verify protected persistence across restart, schema setup and a callback completed on another replica.
+
+## M3a — Entra Application ID URI and local HTTPS
+
+**Scope.** Make the [Entra Application ID URI](SPEC.md#interactive-authorization-and-reference-tokens) configurable per interactive portal. Update the schema, validation, examples and guidance for proxy and direct clients. Provide a repeatable [local HTTPS setup](SPEC.md#deployment) with Docker Compose on Colima. Use controlled fixtures for this milestone. Live tenant and client acceptance stays in M4.
+
+**Acceptance criteria.** The proxy requests `api://<API-app-guid>/mcp.access` for the local API and retains the canonical MCP resource prefix when the setting is omitted. JWT audience checks still require trusted API GUIDs. Discovery, MCP authorization and redemption use `https://atlassian-mcp.mcpkoskino.test/mcp` for portal `atlassian-mcp`. The Entra web callback is `https://atlassian-mcp.mcpkoskino.test/signin-entra/atlassian-mcp`. The documented setup provides loopback resolution, trusted development TLS and an empty catalog without public exposure. Keep tenant data, private keys and secrets outside the checkout. Setup and teardown preserve unrelated host entries, trust settings and services.
+
+**Required tests.**
+
+- Exercise validation and startup with an omitted, valid and malformed identifier. Capture the delegated scopes and callback for sign-in and `/connections` with a controlled provider. Complete the flow and reject an incorrect audience, insufficient permission and substitution of the Entra identifier for the MCP resource.
+- Start the local stack on Colima with synthetic settings and mounted secrets. Validate the graph and make real HTTPS requests to the named host with certificate chain and hostname verification enabled. Check readiness, the MCP 401 challenge, both protected resource metadata paths, issuer discovery and the initial authorization redirect. Verify host, Origin and forwarding protections and loopback-only exposure.
+- Repeat setup and teardown, checking for unintended changes and leaked fixture credentials in logs or tracked files. Confirm the original Compose smoke test still passes.
 
 ## M4 — Revocation and client compatibility
 
