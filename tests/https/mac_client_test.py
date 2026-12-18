@@ -4,6 +4,7 @@
 import hashlib
 from pathlib import Path
 import ssl
+import socket
 import subprocess
 import sys
 import tempfile
@@ -13,6 +14,7 @@ from unittest.mock import patch
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import mac_client
+import local_https
 from local_https import HOST, certificate, create_project
 
 
@@ -48,6 +50,25 @@ class MacClientTests(unittest.TestCase):
             self.hosts.write_text(f"192.0.2.1 {HOST}\n")
             with self.assertRaises(SystemExit):
                 mac_client.mapping(self.folder, True)
+
+    def test_failed_ssh_exit_never_unlinks_a_live_listener(self):
+        path = self.folder / "tunnel.sock"
+        with socket.socket(socket.AF_UNIX) as listener:
+            listener.bind(str(path))
+            listener.listen()
+            with patch.object(local_https, "run", side_effect=subprocess.CalledProcessError(255, "ssh")):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    local_https.down(self.folder)
+            self.assertTrue(path.is_socket())
+
+    def test_control_path_cannot_redirect_cleanup_to_another_project(self):
+        other = self.folder / "unrelated.sock"
+        with socket.socket(socket.AF_UNIX) as control:
+            control.bind(str(other))
+        (self.folder / "tunnel.sock").symlink_to(other)
+        with self.assertRaises(SystemExit):
+            local_https.down(self.folder)
+        self.assertTrue(other.is_socket())
 
     def simulate_keychain(self):
         certificate(self.folder, "portal")

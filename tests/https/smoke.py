@@ -111,11 +111,18 @@ def check(folder):
     print("Validated loopback HTTPS, routing, discovery, sign-in redirects, empty catalog and credential isolation.")
 
 
+def leave_stale_socket(folder):
+    with socket.socket(socket.AF_UNIX) as control:
+        control.bind(str(folder / "tunnel.sock"))
+
+
 def smoke():
     hosts = Path("/etc/hosts").read_bytes()
     with tempfile.TemporaryDirectory(dir=Path.home()) as private:
         folder = Path(private) / "fixture"
-        for _ in range(2):
+        for cycle in range(2):
+            if cycle:
+                leave_stale_socket(folder)
             try:
                 up(folder)
                 check(folder)
@@ -124,6 +131,9 @@ def smoke():
             assert not (folder / "tunnel.sock").exists()
             assert not compose(folder, "ps", "-aq", stdout=subprocess.PIPE).stdout
             assert Path("/etc/hosts").read_bytes() == hosts
+        leave_stale_socket(folder)
+        down(folder)
+        assert not (folder / "tunnel.sock").exists()
 
 
 if __name__ == "__main__":

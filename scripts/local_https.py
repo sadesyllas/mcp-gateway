@@ -8,6 +8,8 @@ from pathlib import Path
 import re
 import secrets
 import shutil
+import socket
+import stat
 import subprocess
 import tempfile
 
@@ -79,8 +81,26 @@ def compose(folder, *args, **kwargs):
 
 def stop_forward(folder):
     control = folder / "tunnel.sock"
-    if control.exists():
-        run("ssh", "-F", "/dev/null", "-S", control, "-O", "exit", "colima")
+    try:
+        original = control.lstat()
+    except FileNotFoundError:
+        return
+    if not stat.S_ISSOCK(original.st_mode) or original.st_uid != os.getuid():
+        raise SystemExit("Unexpected tunnel control path. Check the local project directory.")
+    try:
+        run("ssh", "-F", "/dev/null", "-S", control, "-O", "exit", "colima", timeout=5)
+    except subprocess.CalledProcessError:
+        # SSH also fails for live masters that refused shutdown. Only remove the
+        # same socket after the kernel confirms there is no listener behind it.
+        with socket.socket(socket.AF_UNIX) as probe:
+            probe.settimeout(1)
+            try:
+                probe.connect(str(control))
+            except ConnectionRefusedError:
+                if os.path.samestat(original, control.lstat()):
+                    control.unlink()
+                    return
+        raise
 
 
 def forward(folder):
