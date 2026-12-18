@@ -4,10 +4,10 @@
 
 ## Current work
 
-- **Milestone:** M2 — Direct Entra authentication and policy
-- **Next action:** Reviewer: review M2 with spec-review and verify [R6–R9](REVIEW.md).
+- **Milestone:** M3 — OAuth proxy and reference tokens
+- **Next action:** Ask spec-exec to implement and test M3.
 - **Blocker:** None
-- **Verification:** SDK 11.0.101 restore, Release build, 120 tests including 23 controlled Entra cases, format and package checks passed.
+- **Verification:** M2 restore, Release build, all 120 tests, format and package checks passed. Independent Kestrel checks passed with RSA and certificate-backed keys.
 
 ## Tracking
 
@@ -15,7 +15,7 @@
 |---|---|:---:|:---:|:---:|
 | M0 | Solution and host | ✅ | ✅ | ✅ |
 | M1 | Configuration and trusted routing | ✅ | ✅ | ✅ |
-| M2 | Direct Entra authentication and policy | ✅ | ✅ | ⬜ |
+| M2 | Direct Entra authentication and policy | ✅ | ✅ | ✅ |
 | M3 | OAuth proxy and reference tokens | ⬜ | ⬜ | ⬜ |
 | M4 | Revocation and client compatibility | ⬜ | ⬜ | ⬜ |
 | M5 | Telemetry and credential protection | ⬜ | ⬜ | ⬜ |
