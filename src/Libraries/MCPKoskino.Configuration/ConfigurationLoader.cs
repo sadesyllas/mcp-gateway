@@ -1,0 +1,187 @@
+using System.Collections.Frozen;
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Net;
+using System.Text.Json;
+
+namespace MCPKoskino.Configuration;
+
+/// <summary>Reads version 1 JSON and mounted secret files into a validated startup snapshot.</summary>
+public static class ConfigurationLoader
+{
+    /// <summary>Loads the whole graph or throws a sanitized <see cref="ConfigurationException"/>. No files are watched.</summary>
+    public static PortalConfiguration Load(string directory, string secretDirectory)
+    {
+        var defaults = Document(Path.Combine(directory, "defaults.json"), "defaults");
+        defaults.Object("version", "trustedProxies", "settings");
+        var proxies = defaults["trustedProxies"].List(field =>
+        {
+            if (!IPAddress.TryParse(field.Token(), out var address) ||
+                address.Equals(IPAddress.Any) || address.Equals(IPAddress.IPv6Any))
+                throw field.Error();
+            return address.MapToIPv6().ToString();
+        }, optional: true, allowEmpty: true);
+
+        var shared = defaults["settings"];
+        ValidateSettings(shared);
+        // Validate even settings overridden by every backend.
+        _ = Settings(shared, shared);
+
+        var policies = Definitions(directory, "policies", ReadPolicy);
+        var codes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var credentials = new AuthenticationReader(secretDirectory);
+        var backends = Definitions(directory, "backends", (root, id) =>
+        {
+            root.Object("version", "id", "code", "endpoint", "allowPrivate", "auth", "settings");
+            var code = root["code"].Identifier();
+            if (code.Contains("__", StringComparison.Ordinal) || code.EndsWith('_') || !codes.Add(code))
+                throw root["code"].Error("ambiguous tool code");
+            var allowPrivate = !root["allowPrivate"].Missing && root["allowPrivate"].Boolean();
+            var endpoint = Destination.Https(root["endpoint"], allowPrivate: allowPrivate);
+            var settings = root["settings"];
+            ValidateSettings(settings);
+            return new BackendDefinition(id, code, endpoint, allowPrivate, credentials.Read(root["auth"]), Settings(settings, shared));
+        });
+
+        var warnings = ImmutableArray.CreateBuilder<string>();
+        var lookup = new Dictionary<string, PortalDefinition>(StringComparer.OrdinalIgnoreCase);
+        Definitions(directory, "portals", (root, id) =>
+        {
+            root.Object("version", "id", "hosts", "origin", "apiAudiences", "policy", "backends");
+            var origin = Destination.Https(root["origin"], origin: true);
+            var hosts = root["hosts"].List(Destination.Authority);
+            if (!hosts.Contains(origin.Authority))
+                throw root["origin"].Error("canonical authority must be listed in hosts");
+            var audiences = root["apiAudiences"].Guids();
+            var policy = Resolve(policies, root["policy"]);
+            if (policy.AnyOf.Any(rule => rule.Audiences.Any(a => !audiences.Contains(a))))
+                throw root["policy"].Error("audience filter exceeds trusted registrations");
+            var ordered = root["backends"].List(item => Resolve(backends, item), allowEmpty: true);
+            var sources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var backend in ordered)
+            {
+                if (backend.Auth is not BackendAuthentication.Headers { Mappings.Length: > 0 } relay)
+                    continue;
+                if (relay.Mappings.Any(mapping => !sources.Add(mapping.From)))
+                    throw root["backends"].Error("relay source reused across backends");
+                warnings.Add($"Warning: {id}/{backend.Id} enables nonstandard opaqueHeaderRelay");
+            }
+
+            var portal = new PortalDefinition(id, origin, hosts, audiences, policy, ordered);
+            foreach (var host in hosts)
+                if (!lookup.TryAdd(host, portal))
+                    throw root["hosts"].Error("duplicate authority");
+            return portal;
+        });
+        if (lookup.Count == 0)
+            throw new ConfigurationException("portals", "at least one portal is required");
+        return new(proxies.ToFrozenSet(), lookup.ToFrozenDictionary(lookup.Comparer), warnings.ToImmutable());
+    }
+
+    private static T Resolve<T>(Dictionary<string, T> definitions, Field field) =>
+        definitions.TryGetValue(field.Identifier(), out var value) ? value : throw field.Error("unresolved reference");
+
+    private static Dictionary<string, T> Definitions<T>(string directory, string kind, Func<Field, string, T> read)
+    {
+        var definitions = new Dictionary<string, T>(StringComparer.Ordinal);
+        string[] paths;
+        try
+        {
+            paths = Directory.GetFiles(Path.Combine(directory, kind), "*.json");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new ConfigurationException(kind, "cannot enumerate directory");
+        }
+
+        foreach (var path in paths.Order(StringComparer.Ordinal))
+        {
+            var root = Document(path, $"{kind}[{definitions.Count}]");
+            var id = root["id"].Identifier();
+            if (Path.GetFileNameWithoutExtension(path) != id || definitions.ContainsKey(id))
+                throw root["id"].Error("duplicate ID or filename mismatch");
+            definitions.Add(id, read(root, id));
+        }
+        return definitions;
+    }
+
+    private static Field Document(string path, string location)
+    {
+        try
+        {
+            using var stream = File.OpenRead(path);
+            using var document = JsonDocument.Parse(stream);
+            var root = new Field(document.RootElement.Clone(), location);
+            if (root.Element.ValueKind != JsonValueKind.Object)
+                throw root.Error("expected an object");
+            var version = root["version"];
+            if (version.Element.ValueKind != JsonValueKind.Number || !version.Element.TryGetInt32(out var number) || number != 1)
+                throw version.Error("expected version 1");
+            return root;
+        }
+        catch (JsonException ex)
+        {
+            throw new ConfigurationException(location, $"malformed JSON at line {ex.LineNumber + 1}, byte {ex.BytePositionInLine}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            throw new ConfigurationException(location, "cannot read JSON");
+        }
+    }
+
+    private static AccessPolicy ReadPolicy(Field root, string id)
+    {
+        root.Object("version", "id", "anyOf");
+        return new(id, root["anyOf"].List(rule =>
+        {
+            rule.Object("kind", "tenants", "audiences", "clientIds", "requiredScopes", "anyRole", "anyGroup");
+            var application = rule["kind"].Token() switch
+            {
+                "delegated" => false,
+                "application" => true,
+                _ => throw rule["kind"].Error()
+            };
+            if (application && !rule["requiredScopes"].Missing)
+                throw rule["requiredScopes"].Error("applications cannot require delegated scopes");
+            return new AccessPolicy.Alternative(application, rule["tenants"].Guids(), rule["audiences"].Guids(true),
+                rule["clientIds"].Guids(true), rule["requiredScopes"].List(f => f.Token(), optional: application),
+                rule["anyRole"].List(f => f.Token(), optional: !application), rule["anyGroup"].Guids(true));
+        }));
+    }
+
+    private static void ValidateSettings(Field settings)
+    {
+        if (!settings.Missing)
+            settings.Object("maxSessionTime", "storageTtl", "timeout", "maxPages", "maxBytes", "maxTools", "allowAll", "allow", "deny");
+    }
+
+    private static BackendDefinition.Settings Settings(Field settings, Field shared)
+    {
+        Field Effective(string name) => settings[name].Missing ? shared[name] : settings[name];
+
+        TimeSpan Duration(string name, TimeSpan fallback)
+        {
+            var field = Effective(name);
+            if (field.Missing)
+                return fallback;
+            return TimeSpan.TryParseExact(field.Token(), "c", CultureInfo.InvariantCulture, out var value) && value > TimeSpan.Zero
+                ? value : throw field.Error("expected a positive duration");
+        }
+
+        int Limit(string name, int fallback)
+        {
+            var field = Effective(name);
+            if (field.Missing)
+                return fallback;
+            return field.Element.ValueKind == JsonValueKind.Number && field.Element.TryGetInt32(out var value) && value > 0
+                ? value : throw field.Error("expected a positive integer");
+        }
+
+        var cap = Duration("maxSessionTime", TimeSpan.FromDays(1));
+        var all = Effective("allowAll");
+        return new(cap, Duration("storageTtl", cap), Duration("timeout", TimeSpan.FromSeconds(30)),
+            Limit("maxPages", 20), Limit("maxBytes", 4194304), Limit("maxTools", 1000), !all.Missing && all.Boolean(),
+            Effective("allow").List(f => f.Token(), optional: true, allowEmpty: true),
+            Effective("deny").List(f => f.Token(), optional: true, allowEmpty: true));
+    }
+}

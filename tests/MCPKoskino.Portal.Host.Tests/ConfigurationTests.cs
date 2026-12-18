@@ -1,0 +1,199 @@
+using System.Text.Json.Nodes;
+using MCPKoskino.Configuration;
+using Xunit;
+
+namespace MCPKoskino.Portal.Host.Tests;
+
+public sealed class ConfigurationTests : IDisposable
+{
+    private readonly ExampleGraph graph = new();
+    public void Dispose() => graph.Dispose();
+
+    [Fact]
+    public void ExamplesShareDefinitionsButKeepPortalIdentityAndOrder()
+    {
+        var snapshot = graph.Load();
+        Assert.Empty(snapshot.Warnings);
+        Assert.Empty(snapshot.TrustedProxies);
+        var east = snapshot.Portals["EAST.example.org"];
+        var west = snapshot.Portals["west.example.org"];
+        Assert.Same(east, snapshot.Portals["alias.example.org"]);
+        Assert.NotEqual(east.Id, west.Id);
+        Assert.Equal("https://east.example.org/mcp", east.Resource.AbsoluteUri);
+        Assert.Same(east.Policy, west.Policy);
+        Assert.False(east.Policy.AnyOf[0].IsApplication);
+        Assert.True(east.Policy.AnyOf[1].IsApplication);
+        Assert.Equal(2, east.Policy.AnyOf[1].Tenants.Length);
+        Assert.Equal(["search", "issues"], east.Backends.Select(b => b.Id));
+        var search = Assert.Single(west.Backends);
+        Assert.Same(search, east.Backends[0]);
+        Assert.Equal(TimeSpan.FromDays(1), search.Options.MaxSessionTime);
+        Assert.Equal(TimeSpan.FromDays(1), search.Options.StorageTtl);
+        Assert.Equal(TimeSpan.FromSeconds(5), search.Options.Timeout);
+        Assert.Equal(TimeSpan.FromSeconds(20), east.Backends[1].Options.Timeout);
+        Assert.Equal(TimeSpan.FromHours(8), east.Backends[1].Options.StorageTtl);
+        var credentials = Assert.IsType<BackendAuthentication.Headers>(search.Auth);
+        Assert.Equal("Bearer seeded-credential", credentials.Fixed[0].Value.Reveal());
+        Assert.DoesNotContain("seeded-", credentials.Fixed[0].ToString());
+    }
+
+    [Fact]
+    public void ListOverridesReplaceDefaultsAndExplicitEmptyClearsThem()
+    {
+        graph.Edit("defaults", f =>
+        {
+            f["settings"]!["allow"] = new JsonArray("not_in_backend");
+            f["settings"]!["storageTtl"] = "00:15:00";
+        });
+        graph.Edit("backends/search", f => f["settings"]!["deny"] = new JsonArray());
+        var backends = graph.Load().Portals["east.example.org"].Backends;
+        Assert.Equal(["search", "read"], backends[0].Options.Allow);
+        Assert.Empty(backends[0].Options.Deny);
+        Assert.Equal(["delete"], backends[1].Options.Deny);
+        Assert.Equal(TimeSpan.FromMinutes(15), backends[1].Options.StorageTtl);
+    }
+
+    [Theory]
+    [InlineData("{\"version\":1,\"seeded-field\":}", "line 1")]
+    [InlineData("{\"version\":1,\"version\":1}", "version")]
+    [InlineData("{\"version\":2}", "version")]
+    [InlineData("{\"version\":1,\"seeded-key\":true}", "unknown")]
+    [InlineData("{\"version\":1,\"settings\":null}", "settings")]
+    [InlineData("{\"version\":1,\"settings\":{\"timeout\":\"00:00:00\"}}", "timeout")]
+    [InlineData("{\"version\":1,\"settings\":{\"maxPages\":-1}}", "maxPages")]
+    [InlineData("{\"version\":1,\"trustedProxies\":[\"*\"]}", "trustedProxies")]
+    public void RejectsMalformedOrAmbiguousInput(string json, string location)
+    {
+        File.WriteAllText(Path.Combine(graph.Root, "defaults.json"), json);
+        graph.Invalid(location);
+    }
+
+    [Theory]
+    [InlineData("backends/issues", "id", "\"search\"")]
+    [InlineData("backends/issues", "code", "\"FIND\"")]
+    [InlineData("backends/issues", "code", "\"a__b\"")]
+    [InlineData("portals/east", "policy", "\"seeded-missing\"")]
+    [InlineData("portals/east", "hosts", "[\"east.example.org\",\"WEST.example.org\"]")]
+    [InlineData("portals/east", "hosts", "[\"*.example.org\"]")]
+    [InlineData("portals/east", "backends", "[\"search\",\"search\"]")]
+    [InlineData("portals/east", "backends", "[\"unknown\"]")]
+    [InlineData("portals/east", "apiAudiences", "[]")]
+    [InlineData("portals/east", "origin", "\"https://east.example.org/path\"")]
+    [InlineData("policies/internal", "anyOf", "[]")]
+    public void RejectsInvalidGraph(string file, string field, string json)
+    {
+        graph.Edit(file, f => f[field] = JsonNode.Parse(json));
+        graph.Invalid(field);
+    }
+
+    [Theory]
+    [InlineData("kind", "\"application\"")]
+    [InlineData("requiredScopes", "[]")]
+    [InlineData("anyRole", "[]")]
+    [InlineData("tenants", "[]")]
+    [InlineData("clientIds", "[\"invalid\"]")]
+    [InlineData("audiences", "[\"55555555-5555-4555-8555-555555555555\"]")]
+    public void PolicyCannotWidenAccess(string field, string json)
+    {
+        graph.Edit("policies/internal", f => f["anyOf"]![0]![field] = JsonNode.Parse(json));
+        graph.Invalid(field == "audiences" ? "policy" : "anyOf");
+    }
+
+    [Theory]
+    [InlineData("http://search.example.org")]
+    [InlineData("https://seeded-user@search.example.org")]
+    [InlineData("https://search.example.org/#secret")]
+    [InlineData("https://search.example.org/?token=seeded-value")]
+    [InlineData("https://search.example.org/a/../b")]
+    [InlineData("https://127.0.0.1/mcp")]
+    [InlineData("https://[::1]/mcp")]
+    [InlineData("https://10.1.1.1/mcp")]
+    [InlineData("https://169.254.169.254/mcp")]
+    public void RejectsIllegalEndpoints(string endpoint)
+    {
+        graph.Edit("backends/search", f => f["endpoint"] = endpoint);
+        graph.Invalid("endpoint");
+    }
+
+    [Fact]
+    public void PrivateOptInDoesNotEnableMetadata()
+    {
+        graph.Edit("backends/search", f =>
+        {
+            f["endpoint"] = "https://10.1.1.1/mcp";
+            f["allowPrivate"] = true;
+        });
+        Assert.True(graph.Load().Portals["east.example.org"].Backends[0].AllowPrivate);
+        graph.Edit("backends/search", f => f["endpoint"] = "https://169.254.169.254/mcp");
+        graph.Invalid("endpoint");
+    }
+
+    [Fact]
+    public void MissingUnsafeAndTraversingSecretsFailWithoutEcho()
+    {
+        File.Delete(graph.Token);
+        graph.Invalid("secret");
+        File.WriteAllText(graph.Token, "seeded-value\r\nInjected: true");
+        graph.Invalid("secret");
+        graph.Edit("backends/search", f => f["auth"]!["headers"]![0]!["secret"] = "../seeded-file");
+        graph.Invalid("secret");
+    }
+
+    private static JsonNode Relay() => JsonNode.Parse("""
+        {
+          "mode": "opaqueHeaderRelay",
+          "headers": [{"name": "X-Workspace", "value": "seeded-constant"}],
+          "mappings": [{"from":"X-External","to":"Authorization","prefix":"Bearer ","required":true}]
+        }
+        """)!;
+
+    [Fact]
+    public void RelayWarnsByRouteAndRejectsCredentialReuse()
+    {
+        graph.Edit("backends/search", f => f["auth"] = Relay());
+        var snapshot = graph.Load();
+        Assert.Equal(2, snapshot.Warnings.Length);
+        Assert.All(snapshot.Warnings, warning =>
+        {
+            Assert.Contains("search", warning);
+            Assert.Contains("opaqueHeaderRelay", warning);
+            Assert.DoesNotContain("seeded-", warning);
+        });
+        graph.Edit("backends/issues", f => f["auth"] = Relay());
+        graph.Invalid("backends");
+    }
+
+    [Theory]
+    [InlineData("from", "authorization")]
+    [InlineData("from", "Cookie")]
+    [InlineData("from", "x-forwarded-host")]
+    [InlineData("from", "Not A Name")]
+    [InlineData("to", "HOST")]
+    [InlineData("to", "mcp-session-id")]
+    [InlineData("to", "Transfer-Encoding")]
+    [InlineData("to", "TraceParent")]
+    [InlineData("to", "X-workspace")]
+    [InlineData("prefix", "seeded-\r\n")]
+    public void RejectsUnsafeHeaderMappings(string key, string value)
+    {
+        graph.Edit("backends/search", f =>
+        {
+            f["auth"] = Relay();
+            f["auth"]!["mappings"]![0]![key] = value;
+        });
+        graph.Invalid("auth");
+    }
+
+    [Fact]
+    public void NeverMergesCredentialsOrAcceptsLiteralAuthorization()
+    {
+        graph.Edit("backends/search", f => f["auth"]!["mode"] = "interactiveOAuth");
+        graph.Invalid("auth");
+        graph.Edit("backends/search", f =>
+        {
+            f["auth"]!["mode"] = "fixedHeaders";
+            f["auth"]!["headers"]![0] = JsonNode.Parse("""{"name":"Authorization","value":"seeded-value"}""");
+        });
+        graph.Invalid("value");
+    }
+}

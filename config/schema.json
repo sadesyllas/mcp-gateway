@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MCPKoskino version 1 configuration file",
+  "description": "Use the validation command for cross-file and semantic checks, including header safety, secrets and ingress authorities.",
+  "oneOf": [
+    { "$ref": "#/$defs/defaults" },
+    { "$ref": "#/$defs/backend" },
+    { "$ref": "#/$defs/policy" },
+    { "$ref": "#/$defs/portal" }
+  ],
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$" },
+    "token": { "type": "string", "pattern": "^\\S+$" },
+    "tokens": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/token" } },
+    "nonempty": { "$ref": "#/$defs/tokens", "minItems": 1 },
+    "ids": {
+      "type": "array", "uniqueItems": true, "minItems": 1,
+      "items": { "type": "string", "format": "uuid" }
+    },
+    "url": { "type": "string", "format": "uri", "pattern": "^https://[^?#\\s]+$" },
+    "limit": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
+    "duration": { "type": "string", "pattern": "^([0-9]+\\.)?[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,7})?$" },
+    "settings": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "maxSessionTime": { "$ref": "#/$defs/duration", "default": "1.00:00:00" },
+        "storageTtl": { "$ref": "#/$defs/duration", "description": "Defaults to the effective session cap." },
+        "timeout": { "$ref": "#/$defs/duration", "default": "00:00:30" },
+        "maxPages": { "$ref": "#/$defs/limit", "default": 20 },
+        "maxBytes": { "$ref": "#/$defs/limit", "default": 4194304 },
+        "maxTools": { "$ref": "#/$defs/limit", "default": 1000 },
+        "allowAll": { "type": "boolean", "default": false },
+        "allow": { "$ref": "#/$defs/tokens" },
+        "deny": { "$ref": "#/$defs/tokens" }
+      }
+    },
+    "defaults": {
+      "type": "object", "additionalProperties": false, "required": ["version"],
+      "properties": {
+        "version": { "const": 1 },
+        "trustedProxies": { "$ref": "#/$defs/tokens", "description": "Exact IP addresses of trusted immediate ingress proxies." },
+        "settings": { "$ref": "#/$defs/settings" }
+      }
+    },
+    "headers": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["name"],
+        "oneOf": [{ "required": ["value"] }, { "required": ["secret"] }],
+        "properties": {
+          "name": { "$ref": "#/$defs/token" },
+          "value": { "type": "string", "minLength": 1, "maxLength": 8192, "description": "Nonsecret literals only." },
+          "secret": { "$ref": "#/$defs/id", "description": "Filename in the secret mount containing the complete value." }
+        }
+      }
+    },
+    "fixed": {
+      "type": "object", "additionalProperties": false, "required": ["mode", "headers"],
+      "properties": { "mode": { "const": "fixedHeaders" }, "headers": { "$ref": "#/$defs/headers" } }
+    },
+    "relay": {
+      "description": "Opt-in, nonstandard relay can expose client credentials to the configured endpoint and cannot detect a duplicated bearer. Prefer interactive OAuth.",
+      "type": "object", "additionalProperties": false, "required": ["mode", "mappings"],
+      "properties": {
+        "mode": { "const": "opaqueHeaderRelay" },
+        "headers": { "$ref": "#/$defs/headers" },
+        "mappings": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["from", "to", "required"],
+            "properties": {
+              "from": { "$ref": "#/$defs/token" },
+              "to": { "$ref": "#/$defs/token" },
+              "prefix": { "type": "string", "minLength": 1, "maxLength": 8192 },
+              "required": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    "oauth": {
+      "type": "object", "additionalProperties": false, "required": ["mode", "issuer", "registration"],
+      "properties": {
+        "mode": { "const": "interactiveOAuth" },
+        "issuer": { "$ref": "#/$defs/url" },
+        "registration": { "enum": ["dynamic", "preRegistered", "clientMetadata"] },
+        "scopes": { "$ref": "#/$defs/nonempty" },
+        "clientId": { "$ref": "#/$defs/token" },
+        "clientSecret": { "$ref": "#/$defs/id" }
+      },
+      "oneOf": [
+        { "properties": { "registration": { "const": "dynamic" }, "clientId": false, "clientSecret": false } },
+        { "properties": { "registration": { "const": "preRegistered" } }, "required": ["clientId"] },
+        { "properties": { "registration": { "const": "clientMetadata" }, "clientId": { "$ref": "#/$defs/url" }, "clientSecret": false }, "required": ["clientId"] }
+      ]
+    },
+    "backend": {
+      "type": "object", "additionalProperties": false, "required": ["version", "id", "code", "endpoint", "auth"],
+      "properties": {
+        "version": { "const": 1 },
+        "id": { "$ref": "#/$defs/id" },
+        "code": { "$ref": "#/$defs/id", "pattern": "^(?!.*__)(?!.*_$).+$" },
+        "endpoint": { "$ref": "#/$defs/url" },
+        "allowPrivate": { "type": "boolean", "default": false },
+        "auth": { "oneOf": [{ "$ref": "#/$defs/fixed" }, { "$ref": "#/$defs/relay" }, { "$ref": "#/$defs/oauth" }] },
+        "settings": { "$ref": "#/$defs/settings" }
+      }
+    },
+    "policy": {
+      "type": "object", "additionalProperties": false, "required": ["version", "id", "anyOf"],
+      "properties": {
+        "version": { "const": 1 },
+        "id": { "$ref": "#/$defs/id" },
+        "anyOf": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["kind", "tenants"],
+            "properties": {
+              "kind": { "enum": ["delegated", "application"] },
+              "tenants": { "$ref": "#/$defs/ids" },
+              "audiences": { "$ref": "#/$defs/ids" },
+              "clientIds": { "$ref": "#/$defs/ids" },
+              "requiredScopes": { "$ref": "#/$defs/nonempty" },
+              "anyRole": { "$ref": "#/$defs/nonempty" },
+              "anyGroup": { "$ref": "#/$defs/ids" }
+            },
+            "if": { "properties": { "kind": { "const": "application" } } },
+            "then": { "required": ["anyRole"], "properties": { "requiredScopes": false } },
+            "else": { "required": ["requiredScopes"] }
+          }
+        }
+      }
+    },
+    "portal": {
+      "type": "object", "additionalProperties": false,
+      "required": ["version", "id", "hosts", "origin", "apiAudiences", "policy", "backends"],
+      "properties": {
+        "version": { "const": 1 },
+        "id": { "$ref": "#/$defs/id" },
+        "hosts": { "$ref": "#/$defs/nonempty" },
+        "origin": { "$ref": "#/$defs/url" },
+        "apiAudiences": { "$ref": "#/$defs/ids" },
+        "policy": { "$ref": "#/$defs/id" },
+        "backends": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/id" } }
+      }
+    }
+  }
+}

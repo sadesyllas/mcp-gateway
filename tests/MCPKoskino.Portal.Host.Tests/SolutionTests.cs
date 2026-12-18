@@ -1,4 +1,5 @@
 using System.Reflection;
+using MCPKoskino.Configuration;
 using MCPKoskino.Core;
 using Xunit;
 
@@ -8,6 +9,7 @@ public sealed class SolutionTests
 {
     [Theory]
     [InlineData(typeof(Product), "MCPKoskino.Core")]
+    [InlineData(typeof(PortalConfiguration), "MCPKoskino.Configuration")]
     [InlineData(typeof(Program), "MCPKoskino.Portal.Host")]
     [InlineData(typeof(SolutionTests), "MCPKoskino.Portal.Host.Tests")]
     public void AssembliesAndNamespacesUseTheProductName(Type representative, string project)

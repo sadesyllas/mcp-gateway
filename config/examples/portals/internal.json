@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "id": "internal",
+  "hosts": ["internal.example.org"],
+  "origin": "https://internal.example.org",
+  "apiAudiences": ["77777777-7777-4777-8777-777777777777"],
+  "policy": "internal",
+  "backends": ["issues"]
+}

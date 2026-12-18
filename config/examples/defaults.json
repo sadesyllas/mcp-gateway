@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "trustedProxies": [],
+  "settings": {
+    "timeout": "00:00:20",
+    "maxPages": 10,
+    "maxBytes": 4194304,
+    "maxTools": 500,
+    "deny": ["delete"]
+  }
+}

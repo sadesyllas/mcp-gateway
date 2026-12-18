@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "id": "search",
+  "code": "find",
+  "endpoint": "https://search.example.org/mcp",
+  "auth": {
+    "mode": "fixedHeaders",
+    "headers": [
+      { "name": "Authorization", "secret": "search_token" },
+      { "name": "X-Workspace", "value": "public" }
+    ]
+  },
+  "settings": { "allow": ["search", "read"], "timeout": "00:00:05" }
+}
