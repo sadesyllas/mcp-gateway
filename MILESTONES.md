@@ -4,17 +4,17 @@
 
 ## Current work
 
-- **Milestone:** M1 — Configuration and trusted routing
-- **Next action:** Reviewer: review M1 with spec-review and verify [R1–R5](REVIEW.md).
+- **Milestone:** M2 — Direct Entra authentication and policy
+- **Next action:** Use spec-exec to implement and test M2.
 - **Blocker:** None
-- **Verification:** Release build, 93 tests, formatting, package checks, schema examples and Colima Compose smoke passed after R1–R5 fixes.
+- **Verification:** M1 passed independent review. SDK 11.0.101 restore, Release build, 93 tests, format, package checks, schema examples, Colima Compose and targeted loader and Kestrel checks passed.
 
 ## Tracking
 
 | # | Milestone | Done | Tested | Reviewed |
 |---|---|:---:|:---:|:---:|
 | M0 | Solution and host | ✅ | ✅ | ✅ |
-| M1 | Configuration and trusted routing | ✅ | ✅ | ⬜ |
+| M1 | Configuration and trusted routing | ✅ | ✅ | ✅ |
 | M2 | Direct Entra authentication and policy | ⬜ | ⬜ | ⬜ |
 | M3 | OAuth proxy and reference tokens | ⬜ | ⬜ | ⬜ |
 | M4 | Revocation and client compatibility | ⬜ | ⬜ | ⬜ |
