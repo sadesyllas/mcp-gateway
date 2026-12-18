@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M3 — OAuth proxy and reference tokens
-- **Next action:** Document interactive deployment and hand off M3.
+- **Next action:** Reviewer: review M3 with spec-review
 - **Blocker:** None
-- **Verification:** Restore, Release build, all 137 tests, schema, format and package checks passed.
+- **Verification:** Restore, Release build, 137 tests, EF model, format, package checks and Compose smoke passed.
 
 ## Tracking
 
@@ -16,7 +16,7 @@
 | M0 | Solution and host | ✅ | ✅ | ✅ |
 | M1 | Configuration and trusted routing | ✅ | ✅ | ✅ |
 | M2 | Direct Entra authentication and policy | ✅ | ✅ | ✅ |
-| M3 | OAuth proxy and reference tokens | ⬜ | ⬜ | ⬜ |
+| M3 | OAuth proxy and reference tokens | ✅ | ✅ | ⬜ |
 | M4 | Revocation and client compatibility | ⬜ | ⬜ | ⬜ |
 | M5 | Telemetry and credential protection | ⬜ | ⬜ | ⬜ |
 | M6 | Single backend and explicit headers | ⬜ | ⬜ | ⬜ |

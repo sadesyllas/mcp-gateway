@@ -98,9 +98,8 @@ the same access token must never work on two portals.
   All scopes and at least one member of each configured role or group set
   must match within a single alternative. Scope and role names are case-sensitive.
 
-A 401 challenge advertises MCPKoskino's `mcp.access` scope. The interactive
-metadata URL in the challenge is reserved for the OAuth proxy and is not
-served yet. Direct clients use the configured Entra permissions. A 403 means
+A 401 challenge advertises MCPKoskino's `mcp.access` scope. The metadata URL in the
+challenge is available on portals configured for [interactive sign-in](interactive.md). Direct clients use the configured Entra permissions. A 403 means
 the verified caller failed policy. A scope hint is included only when
 requesting those scopes could satisfy a delegated alternative.
 

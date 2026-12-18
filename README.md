@@ -1,11 +1,13 @@
 # MCPKoskino
 
 The portal selects a portal by HTTPS authority and serves a stateless, empty
-MCP tool list at `/mcp` to authorized callers with direct Entra access tokens.
+MCP tool list at `/mcp` to authorized callers with direct Entra access tokens
+or [interactive reference tokens](docs/interactive.md).
 See the [configuration guide](docs/configuration.md) for validation, secrets,
 ingress trust and [direct authentication](docs/configuration.md#direct-entra-access).
 The local Compose stack starts
-Redis and PostgreSQL alongside it. Neither store holds application data yet.
+Redis and PostgreSQL alongside it. The sample configuration is direct-only.
+Interactive portals use PostgreSQL to share OAuth state.
 Request logging providers are disabled to keep credentials out of diagnostics.
 
 ## Start with Docker Compose
@@ -42,7 +44,7 @@ Use stable .NET SDK 11.0.101 or a compatible 11.0.1xx patch.
 For an SDK unpacked into the ignored `.dotnet/` directory, set
 `export DOTNET_ROOT="$PWD/.dotnet" PATH="$PWD/.dotnet:$PATH"`.
 
-Tests start real Kestrel and use Docker for a disposable Redis instance. With
+Tests start real Kestrel and use Docker for disposable Redis and PostgreSQL instances. With
 Colima running, configure Testcontainers in the same shell.
 
 ```sh
