@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
+    <PackageReference Include="Microsoft.Identity.Web" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+    <ProjectReference Include="../MCPKoskino.Core/MCPKoskino.Core.csproj" />
+    <ProjectReference Include="../MCPKoskino.Configuration/MCPKoskino.Configuration.csproj" />
+  </ItemGroup>
+</Project>

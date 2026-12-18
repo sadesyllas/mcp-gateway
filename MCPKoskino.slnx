@@ -5,6 +5,7 @@
   <Folder Name="/src/Libraries/">
     <Project Path="src/Libraries/MCPKoskino.Core/MCPKoskino.Core.csproj" />
     <Project Path="src/Libraries/MCPKoskino.Configuration/MCPKoskino.Configuration.csproj" />
+    <Project Path="src/Libraries/MCPKoskino.Identity/MCPKoskino.Identity.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/MCPKoskino.Portal.Host.Tests/MCPKoskino.Portal.Host.Tests.csproj" />

@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M2 — Direct Entra authentication and policy
-- **Next action:** Use spec-exec to implement and test M2.
+- **Next action:** Protect the empty MCP endpoint with Entra JWT validation.
 - **Blocker:** None
-- **Verification:** M1 passed independent review. SDK 11.0.101 restore, Release build, 93 tests, format, package checks, schema examples, Colima Compose and targeted loader and Kestrel checks passed.
+- **Verification:** M2 Release build and three policy tests passed. Endpoint checks pending.
 
 ## Tracking
 
