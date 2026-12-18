@@ -42,19 +42,39 @@ def trust(folder, install):
     cert = folder / "portal.crt"
     marker = folder / "trusted"
     digest = hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert.read_text())).hexdigest().upper()
-    if marker.exists() and marker.read_text() != digest:
+    owned = marker.exists()
+    if owned and marker.read_text() != digest:
         raise SystemExit("Certificate changed. Preserve the original fingerprint for cleanup.")
-    if install:
-        if not marker.exists():
-            existing = run("security", "find-certificate", "-a", "-Z", KEYCHAIN, stdout=subprocess.PIPE)
-            if digest.encode() in existing.stdout:
-                raise SystemExit("This certificate already exists outside our managed trust settings.")
-            run("security", "add-trusted-cert", "-r", "trustRoot", "-p", "ssl", "-s", HOST, "-k", KEYCHAIN, cert)
-            marker.write_text(digest)
-        run("security", "verify-cert", "-q", "-L", "-p", "ssl", "-n", HOST, "-c", cert)
-    elif marker.exists():
-        run("security", "delete-certificate", "-Z", digest, "-t", KEYCHAIN)
+    if not owned and not install:
+        return
+
+    def present():
+        result = run("security", "find-certificate", "-a", "-Z", KEYCHAIN, stdout=subprocess.PIPE)
+        return digest.encode() in result.stdout.upper()
+
+    exists = present()
+    if not install:
+        if exists:
+            run("security", "delete-certificate", "-Z", digest, "-t", KEYCHAIN)
         marker.unlink()
+        return
+
+    if exists and not owned:
+        raise SystemExit("This certificate already exists outside our managed trust settings.")
+    if not exists:
+        # Record intent atomically before asking Keychain to change trust. After a
+        # crash the exact fingerprint and actual keychain state allow either retry or undo.
+        if not owned:
+            pending = folder / "trusted.pending"
+            pending.write_text(digest)
+            pending.replace(marker)
+        try:
+            run("security", "add-trusted-cert", "-r", "trustRoot", "-p", "ssl", "-s", HOST, "-k", KEYCHAIN, cert)
+        except subprocess.CalledProcessError:
+            if not present():
+                marker.unlink()
+            raise
+    run("security", "verify-cert", "-q", "-L", "-p", "ssl", "-n", HOST, "-c", cert)
 
 
 if __name__ == "__main__":

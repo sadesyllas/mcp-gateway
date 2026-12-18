@@ -49,23 +49,67 @@ class MacClientTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 mac_client.mapping(self.folder, True)
 
-    def test_trust_and_deletion_use_only_this_leaf(self):
+    def simulate_keychain(self):
         certificate(self.folder, "portal")
-        cert = self.folder / "portal.crt"
-        digest = hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert.read_text())).hexdigest().upper()
-        with patch.object(mac_client, "run") as command:
-            command.return_value.stdout = b""
-            for install in (True, True, False, False):
-                mac_client.trust(self.folder, install)
-            changes = [call.args for call in command.call_args_list if call.args[1] in
-                       ("add-trusted-cert", "delete-certificate")]
-            self.assertEqual(changes, [
-                ("security", "add-trusted-cert", "-r", "trustRoot", "-p", "ssl", "-s", HOST, "-k", mac_client.KEYCHAIN, cert),
-                ("security", "delete-certificate", "-Z", digest, "-t", mac_client.KEYCHAIN)
-            ])
-            command.return_value.stdout = digest.encode()
-            with self.assertRaises(SystemExit):
-                mac_client.trust(self.folder, True)
+        self.cert = self.folder / "portal.crt"
+        self.digest = hashlib.sha256(ssl.PEM_cert_to_DER_cert(self.cert.read_text())).hexdigest().upper()
+        self.other = "F" * 64
+        self.entries = {self.other}
+        self.failure = None
+
+        def security(tool, action, *args, **kwargs):
+            self.assertEqual(tool, "security")
+            if action == "find-certificate":
+                return subprocess.CompletedProcess(args, 0, stdout="\n".join(self.entries).encode())
+            if action == "add-trusted-cert":
+                self.assertEqual(args, ("-r", "trustRoot", "-p", "ssl", "-s", HOST, "-k", mac_client.KEYCHAIN, self.cert))
+                self.assertNotIn(self.digest, self.entries)
+                if self.failure == "before":
+                    raise subprocess.CalledProcessError(1, args)
+                self.entries.add(self.digest)
+                if self.failure == "after":
+                    raise KeyboardInterrupt
+            elif action == "delete-certificate":
+                self.assertEqual(args, ("-Z", self.digest, "-t", mac_client.KEYCHAIN))
+                self.entries.remove(self.digest)
+            elif action == "verify-cert":
+                self.assertIn(self.digest, self.entries)
+            else:
+                self.fail(action)
+
+        mock = patch.object(mac_client, "run", security)
+        mock.start()
+        self.addCleanup(mock.stop)
+
+    def test_interrupted_add_can_be_removed_then_reinstalled(self):
+        self.simulate_keychain()
+        self.failure = "after"
+        with self.assertRaises(KeyboardInterrupt):
+            mac_client.trust(self.folder, True)
+        self.assertIn(self.digest, self.entries)
+        self.failure = None
+        for install in (False, False, True, True, False):
+            mac_client.trust(self.folder, install)
+            self.assertEqual(self.entries, {self.other, self.digest} if install else {self.other})
+
+    def test_failed_add_without_certificate_preserves_later_unmanaged_entry(self):
+        self.simulate_keychain()
+        self.failure = "before"
+        with self.assertRaises(subprocess.CalledProcessError):
+            mac_client.trust(self.folder, True)
+        self.entries.add(self.digest)
+        with self.assertRaises(SystemExit):
+            mac_client.trust(self.folder, True)
+        mac_client.trust(self.folder, False)
+        self.assertEqual(self.entries, {self.other, self.digest})
+
+    def test_interrupted_removal_tolerates_already_absent_leaf(self):
+        self.simulate_keychain()
+        mac_client.trust(self.folder, True)
+        self.entries.remove(self.digest)
+        mac_client.trust(self.folder, False)
+        self.assertFalse((self.folder / "trusted").exists())
+        self.assertEqual(self.entries, {self.other})
 
 
 if __name__ == "__main__":

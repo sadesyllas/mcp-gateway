@@ -101,8 +101,10 @@ for the next `up`. No shared Colima or Docker service needs restarting.
 To undo Mac integration, run `scripts/mac_client.py remove` before moving any
 files. This removes only the exact tagged line and the recorded SHA-256
 certificate from the login keychain with its trust entry. Existing matching
-hosts entries stay in place. If setup is interrupted, run the same removal
-command and check the mapping and keychain. Keep the original certificate
+hosts entries stay in place. The installer records the fingerprint before
+requesting trust. If setup is interrupted, run the same removal command.
+It checks whether that certificate reached the keychain before deleting it.
+Retry installation after cleanup. Keep the original certificate
 and marker until removal succeeds. To renew or discard the fixture, stop
 both profiles, remove Mac integration and move the private synthetic folder
 aside. The next `up` creates fresh files. Repeat installation for the new leaf.
