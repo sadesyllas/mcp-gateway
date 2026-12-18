@@ -208,7 +208,7 @@ public sealed class OAuthTests(OAuthDatabase database) : IClassFixture<OAuthData
 
     private static async Task<WebApplication> StartAsync(ExampleGraph graph, Provider provider, bool https = false)
     {
-        var app = Program.CreateApplication(["--urls", https ? "https://127.0.0.1:0" : "http://127.0.0.1:0",
+        var app = Program.CreateApplication(["--environment", "Development", "--urls", https ? "https://127.0.0.1:0" : "http://127.0.0.1:0",
             "--Kestrel:Certificates:Default:Path", Path.Combine(graph.Secrets, "oauth_signing.pfx"), .. graph.Arguments]);
         Assert.Empty(app.Services.GetServices<ILoggerProvider>());
         var config = new StaticConfigurationManager<OpenIdConnectConfiguration>(provider.Configuration());
@@ -606,6 +606,51 @@ public sealed class OAuthTests(OAuthDatabase database) : IClassFixture<OAuthData
         _ = await Redeem(second, code);
         using var replay = await first.PostAsync("/token", new FormUrlEncodedContent(Redemption(code)), Ct);
         Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
+    }
+
+    [Fact]
+    public async Task ConcurrentRedemptionAcrossReplicasIssuesAtMostOneTokenAndNeverLeaksDiagnostics()
+    {
+        Assert.Equal("Development", one.Environment.EnvironmentName);
+        Assert.Equal("Development", two.Environment.EnvironmentName);
+        for (var trial = 0; trial < 20; trial++)
+        {
+            var code = await Code();
+            var requests = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var results = new[] { Race(first), Race(second) };
+            requests.SetResult();
+            var statuses = await Task.WhenAll(results);
+            Assert.Single(statuses, status => status == HttpStatusCode.OK);
+            Assert.Single(statuses, status => status == HttpStatusCode.BadRequest);
+
+            async Task<HttpStatusCode> Race(HttpClient client)
+            {
+                await requests.Task;
+                using var response = await Send(client, "/token", "session=seeded-race-cookie", Redemption(code));
+                var body = await response.Content.ReadAsStringAsync(Ct);
+                var output = response.Headers + body;
+                Assert.DoesNotContain("seeded-", output);
+                Assert.DoesNotContain(code, output);
+                Assert.DoesNotContain("Exception", output);
+                Assert.True(response.Headers.CacheControl!.NoStore);
+                if (response.IsSuccessStatusCode)
+                    Assert.NotEmpty(JsonNode.Parse(body)!["access_token"]!.ToString());
+                else
+                {
+                    Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+                    Assert.Equal("invalid_grant", JsonNode.Parse(body)!["error"]!.ToString());
+                    Assert.DoesNotContain("access_token", body);
+                }
+                return response.StatusCode;
+            }
+        }
+        // Each authorization must have exactly two entries, one code and one access token.
+        Assert.Equal(20L, await Sql("""
+            SELECT count(*) FROM (
+                SELECT "AuthorizationId" FROM "OpenIddictTokens"
+                GROUP BY "AuthorizationId" HAVING count(*) = 2 AND count(DISTINCT "Type") = 2
+            ) AS pairs
+            """));
     }
 
     [Fact]

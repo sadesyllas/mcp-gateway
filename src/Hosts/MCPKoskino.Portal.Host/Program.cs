@@ -79,6 +79,13 @@ public static class Program
         }
 
         var app = builder.Build();
+        // The default development exception page includes request headers and cookies.
+        // Keep unexpected failures opaque even when running locally with real credentials.
+        app.UseExceptionHandler(errors => errors.Run(context =>
+        {
+            context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+            return Task.CompletedTask;
+        }));
         app.UseRouting();
         app.Use((context, next) => PortalRouting.InvokeAsync(context, graph, next));
         if (graph is not null)

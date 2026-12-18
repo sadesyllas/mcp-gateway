@@ -1,4 +1,7 @@
+using System.Buffers.Binary;
 using System.Data.Common;
+using System.Security.Cryptography;
+using System.Text;
 using MCPKoskino.Configuration;
 using MCPKoskino.Identity;
 using Microsoft.AspNetCore;
@@ -70,7 +73,14 @@ public static class OAuthEndpoints
                     return;
                 }
             }
-            await next(http);
+            if (path == "/token")
+                await RedeemAsync(http, next);
+            else
+                await next(http);
+        }
+        catch (OpenIddictExceptions.ConcurrencyException) when (path == "/token" && !http.Response.HasStarted)
+        {
+            await ErrorAsync(http, "invalid_grant");
         }
         catch (InvalidDataException) when (!http.Response.HasStarted)
         {
@@ -84,6 +94,19 @@ public static class OAuthEndpoints
             http.Response.Headers.CacheControl = "no-store";
             http.Response.StatusCode = 503;
         }
+    }
+
+    private static async Task RedeemAsync(HttpContext http, RequestDelegate next)
+    {
+        // Serialize only competing uses of the same code, before OpenIddict reads the entry.
+        // Lock a digest so neither database statements nor their parameters contain the code.
+        // The token response handler commits before writing. Disposal rolls back on failure.
+        var code = http.Request.Form["code"].ToString();
+        var key = BinaryPrimitives.ReadInt64BigEndian(SHA256.HashData(Encoding.UTF8.GetBytes(code)));
+        var db = http.RequestServices.GetRequiredService<OAuthStore>().Database;
+        await using var transaction = await db.BeginTransactionAsync(http.RequestAborted);
+        await db.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({key})", http.RequestAborted);
+        await next(http);
     }
 
     private static object? Metadata(string path, PortalDefinition portal)

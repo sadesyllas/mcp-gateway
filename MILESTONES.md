@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M3 — OAuth proxy and reference tokens
-- **Next action:** Fix [R11](REVIEW.md) and rerun M3 verification.
-- **Blocker:** [Open M3 findings](REVIEW.md)
-- **Verification:** R10 Playwright Finish and Cancel passed. Full suite and R11 pending.
+- **Next action:** Reviewer: verify [R10 and R11](REVIEW.md) and re-review M3 with spec-review.
+- **Blocker:** None
+- **Verification:** Restore, Release build, 140 tests including browser and race checks, format, EF model, packages and Compose passed.
 
 ## Tracking
 
@@ -16,7 +16,7 @@
 | M0 | Solution and host | ✅ | ✅ | ✅ |
 | M1 | Configuration and trusted routing | ✅ | ✅ | ✅ |
 | M2 | Direct Entra authentication and policy | ✅ | ✅ | ✅ |
-| M3 | OAuth proxy and reference tokens | ⬜ | ⬜ | ⬜ |
+| M3 | OAuth proxy and reference tokens | ✅ | ✅ | ⬜ |
 | M4 | Revocation and client compatibility | ⬜ | ⬜ | ⬜ |
 | M5 | Telemetry and credential protection | ⬜ | ⬜ | ⬜ |
 | M6 | Single backend and explicit headers | ⬜ | ⬜ | ⬜ |
