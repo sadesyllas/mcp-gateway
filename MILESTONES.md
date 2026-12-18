@@ -5,8 +5,8 @@
 ## Current work
 
 - **Milestone:** M4 — Revocation and client compatibility
-- **Next action:** Have spec-exec implement and verify M4.
-- **Blocker:** None
+- **Next action:** Implement and verify revocation, empty-catalog handoff and client login.
+- **Blocker:** Live Entra test tenant configuration unavailable ([B001](DECISIONS.md)).
 - **Verification:** M3 passed review, solution checks, 140 tests, six additional checks, EF model validation and Compose smoke.
 
 ## Tracking
