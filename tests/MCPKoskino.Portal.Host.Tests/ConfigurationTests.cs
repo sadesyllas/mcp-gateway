@@ -101,6 +101,35 @@ public sealed class ConfigurationTests : IDisposable
     }
 
     [Theory]
+    [InlineData("2")]
+    [InlineData("02:00")]
+    [InlineData("00:00:02.")]
+    [InlineData("1:00:00")]
+    [InlineData("00:00:00.12345678")]
+    [InlineData("00:00:00.0000000")]
+    [InlineData("-00:00:01")]
+    [InlineData("24:00:00")]
+    [InlineData("99999999.00:00:00")]
+    public void DurationsRequireAPositiveFullClockInDefaultsAndOverrides(string duration)
+    {
+        graph.Edit("defaults", f => f["settings"]!["maxSessionTime"] = duration);
+        graph.Invalid("defaults.settings.maxSessionTime");
+        graph.Edit("defaults", f => f["settings"]!.AsObject().Remove("maxSessionTime"));
+        graph.Edit("backends/issues", f => f["settings"]!["maxSessionTime"] = duration);
+        graph.Invalid("backends[0].settings.maxSessionTime");
+    }
+
+    [Fact]
+    public void DurationsPreserveDaysAndFractionalSeconds()
+    {
+        graph.Edit("defaults", f => f["settings"]!["maxSessionTime"] = "2.03:04:05.6");
+        graph.Edit("backends/search", f => f["settings"]!["storageTtl"] = "00:00:00.0000001");
+        var options = graph.Load().Portals["west.example.org"].Backends[0].Options;
+        Assert.Equal(new TimeSpan(2, 3, 4, 5, 600), options.MaxSessionTime);
+        Assert.Equal(TimeSpan.FromTicks(1), options.StorageTtl);
+    }
+
+    [Theory]
     [InlineData("010.0.0.1")]
     [InlineData("127.1")]
     [InlineData("2130706433")]

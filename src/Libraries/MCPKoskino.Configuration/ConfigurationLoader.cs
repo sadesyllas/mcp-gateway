@@ -3,12 +3,17 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Net;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace MCPKoskino.Configuration;
 
 /// <summary>Reads version 1 JSON and mounted secret files into a validated startup snapshot.</summary>
-public static class ConfigurationLoader
+public static partial class ConfigurationLoader
 {
+    // TimeSpan's "c" parser also accepts bare days and incomplete clock components.
+    [GeneratedRegex(@"\A(?:[0-9]+\.)?[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,7})?\z")]
+    private static partial Regex DurationSyntax();
+
     /// <summary>Loads the whole graph or throws a sanitized <see cref="ConfigurationException"/>. No files are watched.</summary>
     public static PortalConfiguration Load(string directory, string secretDirectory)
     {
@@ -176,7 +181,9 @@ public static class ConfigurationLoader
             var field = Effective(name);
             if (field.Missing)
                 return fallback;
-            return TimeSpan.TryParseExact(field.Token(), "c", CultureInfo.InvariantCulture, out var value) && value > TimeSpan.Zero
+            var token = field.Token();
+            return DurationSyntax().IsMatch(token) &&
+                TimeSpan.TryParseExact(token, "c", CultureInfo.InvariantCulture, out var value) && value > TimeSpan.Zero
                 ? value : throw field.Error("expected a positive duration");
         }
 
