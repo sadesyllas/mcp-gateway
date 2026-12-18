@@ -4,10 +4,10 @@
 
 ## Current work
 
-- **Milestone:** M3 — OAuth proxy and reference tokens
-- **Next action:** Reviewer: verify [R10 and R11](REVIEW.md) and re-review M3 with spec-review.
+- **Milestone:** M4 — Revocation and client compatibility
+- **Next action:** Have spec-exec implement and verify M4.
 - **Blocker:** None
-- **Verification:** Restore, Release build, 140 tests including browser and race checks, format, EF model, packages and Compose passed.
+- **Verification:** M3 passed review, solution checks, 140 tests, six additional checks, EF model validation and Compose smoke.
 
 ## Tracking
 
@@ -16,7 +16,7 @@
 | M0 | Solution and host | ✅ | ✅ | ✅ |
 | M1 | Configuration and trusted routing | ✅ | ✅ | ✅ |
 | M2 | Direct Entra authentication and policy | ✅ | ✅ | ✅ |
-| M3 | OAuth proxy and reference tokens | ✅ | ✅ | ⬜ |
+| M3 | OAuth proxy and reference tokens | ✅ | ✅ | ✅ |
 | M4 | Revocation and client compatibility | ⬜ | ⬜ | ⬜ |
 | M5 | Telemetry and credential protection | ⬜ | ⬜ | ⬜ |
 | M6 | Single backend and explicit headers | ⬜ | ⬜ | ⬜ |
