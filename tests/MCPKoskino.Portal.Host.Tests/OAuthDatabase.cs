@@ -21,5 +21,13 @@ public sealed class OAuthDatabase : IAsyncLifetime
         return new NpgsqlConnectionStringBuilder(container.GetConnectionString()) { Database = name }.ConnectionString;
     }
 
+    internal async Task AllowConnectionsAsync(string name, bool enabled, CancellationToken ct)
+    {
+        await using var control = new NpgsqlConnection(container.GetConnectionString());
+        await control.OpenAsync(ct);
+        await using var command = new NpgsqlCommand($"ALTER DATABASE {name} WITH ALLOW_CONNECTIONS {enabled}", control);
+        await command.ExecuteNonQueryAsync(ct);
+    }
+
     public ValueTask DisposeAsync() => container.DisposeAsync();
 }

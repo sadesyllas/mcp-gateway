@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M4 — Revocation and client compatibility
-- **Next action:** Implement and verify revocation, empty-catalog handoff and client login.
+- **Next action:** Add empty-catalog handoff, session logout and client checks.
 - **Blocker:** Live Entra test tenant configuration unavailable ([B001](DECISIONS.md)).
-- **Verification:** M3 passed review, solution checks, 140 tests, six additional checks, EF model validation and Compose smoke.
+- **Verification:** 16 OAuth tests passed including revocation, expiry, policy cutover and store loss.
 
 ## Tracking
 

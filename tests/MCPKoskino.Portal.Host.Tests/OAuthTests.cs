@@ -26,7 +26,7 @@ using Xunit;
 
 namespace MCPKoskino.Portal.Host.Tests;
 
-public sealed class OAuthTests(OAuthDatabase database) : IClassFixture<OAuthDatabase>, IAsyncLifetime
+public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<OAuthDatabase>, IAsyncLifetime
 {
     private readonly ExampleGraph graph = new();
     private readonly Provider provider = new();
@@ -92,6 +92,7 @@ public sealed class OAuthTests(OAuthDatabase database) : IClassFixture<OAuthData
         internal int Exchanges;
         internal int MetadataReads;
         internal string IdIssuer = Issuer;
+        internal int Lifetime = 600;
         internal string Scope = "mcp.access";
         private const string UserId = "99999999-9999-4999-8999-999999999999";
 
@@ -159,6 +160,7 @@ public sealed class OAuthTests(OAuthDatabase database) : IClassFixture<OAuthData
             user["iss"] = IdIssuer;
             user["aud"] = Proxy;
             user["nonce"] = Nonce;
+            common["exp"] = now + Lifetime;
             common["azp"] = Proxy;
             common["scp"] = Scope;
             common["roles"] = new JsonArray("Operator");
@@ -260,6 +262,7 @@ public sealed class OAuthTests(OAuthDatabase database) : IClassFixture<OAuthData
         var query = QueryHelpers.ParseQuery(location.Query);
         Assert.Equal(Callback, query["redirect_uri"].ToString());
         Assert.Contains(Resource + "/mcp.access", query["scope"].ToString().Split(' '));
+        Assert.False(query.ContainsKey("prompt"));
         Assert.Equal("S256", query["code_challenge_method"].ToString());
         Assert.Equal(Proxy, query["client_id"].ToString());
         Assert.DoesNotContain(State, location.AbsoluteUri);
@@ -424,6 +427,13 @@ public sealed class OAuthTests(OAuthDatabase database) : IClassFixture<OAuthData
         Assert.Equal(expected, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync(Ct);
         Assert.DoesNotContain(token, body + response.Headers);
+        if (expected == HttpStatusCode.ServiceUnavailable)
+        {
+            Assert.Null(response.Headers.Location);
+            Assert.Empty(response.Headers.WwwAuthenticate);
+        }
+        if (expected == HttpStatusCode.Unauthorized)
+            Assert.Contains("invalid_token", Assert.Single(response.Headers.WwwAuthenticate).ToString());
         if (expected == HttpStatusCode.OK)
             Assert.Contains("\"tools\":[]", body);
         else
