@@ -5,16 +5,16 @@
 ## Current work
 
 - **Milestone:** M1 — Configuration and trusted routing
-- **Next action:** Use spec-exec to fix [M1 findings R1–R5](REVIEW.md), then request re-review.
+- **Next action:** Fix and regression-test [M1 findings R1–R5](REVIEW.md).
 - **Blocker:** None
-- **Verification:** Release build, 62 tests, format, package checks, schema examples and Colima Compose passed. Additional loader and Kestrel checks reproduced the [findings](REVIEW.md).
+- **Verification:** Rerun solution, graph and Kestrel checks after fixes.
 
 ## Tracking
 
 | # | Milestone | Done | Tested | Reviewed |
 |---|---|:---:|:---:|:---:|
 | M0 | Solution and host | ✅ | ✅ | ✅ |
-| M1 | Configuration and trusted routing | ✅ | ✅ | ⬜ |
+| M1 | Configuration and trusted routing | ⬜ | ⬜ | ⬜ |
 | M2 | Direct Entra authentication and policy | ⬜ | ⬜ | ⬜ |
 | M3 | OAuth proxy and reference tokens | ⬜ | ⬜ | ⬜ |
 | M4 | Revocation and client compatibility | ⬜ | ⬜ | ⬜ |

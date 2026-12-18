@@ -37,8 +37,21 @@ internal readonly record struct Field(JsonElement Element, string Path)
         }
     }
 
-    internal Field this[string name] => new(
-        !Missing && Element.TryGetProperty(name, out var value) ? value : default, $"{Path}.{name}");
+    internal Field this[string name]
+    {
+        get
+        {
+            try
+            {
+                return new(!Missing && Element.TryGetProperty(name, out var value) ? value : default, $"{Path}.{name}");
+            }
+            catch (InvalidOperationException)
+            {
+                // Looking up a discriminator can decode names before Object validates them.
+                throw Error("malformed property name");
+            }
+        }
+    }
 
     internal string Text()
     {

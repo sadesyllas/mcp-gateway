@@ -123,6 +123,22 @@ public sealed class RoutingTests : IDisposable
             await app.StopAsync(Cancellation);
         }
 
+        await AssertUnavailable("portals[0].policy");
+    }
+
+    [Theory]
+    [InlineData(false, "backends[1]")]
+    [InlineData(true, "backends[1].auth")]
+    public async Task InvalidPropertyNamesDoNotAbortStartup(bool nested, string location)
+    {
+        var path = Path.Combine(graph.Root, "backends", "search.json");
+        graph.Edit("backends/search", backend => (nested ? backend["auth"]! : backend)["seeded-name"] = true);
+        File.WriteAllText(path, File.ReadAllText(path).Replace("seeded-name", @"\uD800"));
+        await AssertUnavailable(location + ": malformed property name");
+    }
+
+    private async Task AssertUnavailable(string location)
+    {
         Assert.Equal(1, await Program.Main(["--validate", .. graph.Arguments]));
         await using var restarted = CreateHost();
         await restarted.StartAsync(Cancellation);
@@ -131,7 +147,8 @@ public sealed class RoutingTests : IDisposable
         using var ready = await after.GetAsync("/health/ready", Cancellation);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, ready.StatusCode);
         var failure = await ready.Content.ReadAsStringAsync(Cancellation);
-        Assert.Contains("portals[0].policy", failure);
+        Assert.StartsWith(location, failure);
+        Assert.DoesNotContain("Exception", failure);
         Assert.DoesNotContain("seeded-", failure);
         using var unavailable = await Route(after, "east.example.org");
         Assert.Equal(HttpStatusCode.ServiceUnavailable, unavailable.StatusCode);
