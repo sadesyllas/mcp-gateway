@@ -5,16 +5,16 @@
 ## Current work
 
 - **Milestone:** M1 — Configuration and trusted routing
-- **Next action:** Integrate the graph at startup and verify routing on Kestrel.
+- **Next action:** Reviewer: review M1 with spec-review
 - **Blocker:** None
-- **Verification:** Release build and 57 tests passed, including Redis on Colima. All eight example files passed schema validation.
+- **Verification:** SDK 11.0.101 restore, Release build, 62 tests, format, package checks, schema examples and Colima Compose smoke passed.
 
 ## Tracking
 
 | # | Milestone | Done | Tested | Reviewed |
 |---|---|:---:|:---:|:---:|
 | M0 | Solution and host | ✅ | ✅ | ✅ |
-| M1 | Configuration and trusted routing | ⬜ | ⬜ | ⬜ |
+| M1 | Configuration and trusted routing | ✅ | ✅ | ⬜ |
 | M2 | Direct Entra authentication and policy | ⬜ | ⬜ | ⬜ |
 | M3 | OAuth proxy and reference tokens | ⬜ | ⬜ | ⬜ |
 | M4 | Revocation and client compatibility | ⬜ | ⬜ | ⬜ |

@@ -1,0 +1,98 @@
+# Configure MCPKoskino
+
+Start with the [examples](../config/examples) and the [version 1 JSON Schema](../config/schema.json).
+Every file must have `"version": 1`. The loader also checks references, secret files,
+header safety and other rules that a schema cannot enforce. The sample hosts and
+registrations are fictional. No backend requests are made during validation.
+
+## Validate a deployment
+
+With the [local Compose stack](../README.md#start-with-docker-compose) running,
+check the mounted graph from inside the portal container.
+
+```sh
+docker compose exec portal dotnet MCPKoskino.Portal.Host.dll --validate
+```
+
+With a .NET SDK, prepare a disposable example credential outside the checkout
+and run the same check from the repository root.
+
+```sh
+secret_dir="$(mktemp -d)"
+printf 'Bearer %s\n' "$(uuidgen)" > "$secret_dir/search_token"
+dotnet run --project src/Hosts/MCPKoskino.Portal.Host -- \
+  --validate --ConfigDirectory "$PWD/config/examples" --SecretDirectory "$secret_dir"
+```
+
+The command exits with 0 for success or 1 for invalid configuration. File indices
+in diagnostics start at zero in ordinal filename order within each directory.
+For example, `portals[0].policy` identifies the policy reference in the first
+portal file. Startup uses the same loader. A failure keeps liveness available,
+returns a bounded error with HTTP 503 at `/health/ready` and blocks portal traffic.
+
+Set `ConfigDirectory` and `SecretDirectory` via environment variables or command
+line. Defaults are `config` relative to the working directory and `/run/secrets`.
+Mount the directories read-only. Validate an immutable revision before restarting
+the host. JSON and secret changes take effect on restart. For security-sensitive
+changes, drain the previous revision before opening traffic to the new one.
+
+## File layout
+
+- `defaults.json` supplies shared backend settings and optional trusted ingress IPs.
+  Durations use `[days.]hh:mm:ss[.fffffff]`. The session cap defaults to 24 hours.
+  If no storage TTL is supplied at either level, it follows the effective cap.
+- `backends/<id>.json` defines one endpoint and authentication mode. Each omitted
+  setting inherits from defaults. A list replaces the whole inherited list.
+  Empty tool lists clear inherited entries. Only `allowAll: true` explicitly allows
+  every tool. Denies win. Use unique tool codes without `__` or a trailing underscore.
+  Use canonical HTTPS URLs without user information, query strings or fragments.
+  Private destinations require explicit `allowPrivate` on that backend.
+- `policies/<id>.json` defines alternatives with explicit tenants. Each delegated
+  alternative requires scopes. Each application alternative requires roles.
+  Optional filters must be nonempty when present. Audience filters can only narrow
+  a referencing portal's API registrations.
+- `portals/<id>.json` lists exact DNS authorities, a canonical HTTPS origin on
+  one of those authorities, trusted API application GUIDs, a named policy and
+  ordered backend IDs. Use `[]` for a portal with no backends. East and west in
+  the examples share a backend and a policy. Internal uses a single tenant.
+
+All three definition directories must exist. IDs match their filenames exactly.
+Unknown or repeated properties and explicit nulls fail validation.
+
+## Ingress
+
+The two health probes work without a public host or TLS. Other traffic requires a
+known authority and HTTPS. A browser's Origin must match the canonical origin.
+An absent Origin is allowed. Aliases always produce canonical public URLs.
+
+No proxy is trusted by default. For TLS termination, list the immediate proxy's
+exact IP in `trustedProxies` and configure it to overwrite `X-Forwarded-Proto`
+and `X-Forwarded-Host` with a single scheme and authority. Alternatively, preserve
+the public Host and remove incoming forwarded hosts. Strip all client-supplied
+forwarding fields at ingress. Never trust a shared client network. Untrusted peers
+cannot set the external scheme or select a portal through forwarding headers.
+
+## Credentials and relay risk
+
+Use `secret` for a mounted filename containing the complete fixed header value.
+Reserve `value` for public literals. Never put secrets in tracked files.
+Credential files contain printable ASCII with at most one final line ending.
+For pre-registered OAuth clients, `clientSecret` is also a mounted filename.
+Dynamic registration takes no client credentials.
+
+Prefer interactive OAuth. The optional `opaqueHeaderRelay` mode is a deliberate
+exception to MCP authorization security requirements. It sends a caller-supplied
+credential to the configured backend. It cannot detect a caller copying the portal
+token into another header. Only enable it with trusted clients and destinations.
+Validation warns for each route using it. Inbound Authorization and cookies are
+never valid sources. Give each backend a dedicated source header. Fixed fields and
+mappings must use distinct destinations.
+
+```json
+{
+  "mode": "opaqueHeaderRelay",
+  "mappings": [
+    { "from": "X-Backend-Token", "to": "Authorization", "prefix": "Bearer ", "required": true }
+  ]
+}
+```

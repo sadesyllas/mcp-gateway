@@ -1,0 +1,139 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using MCPKoskino.Configuration;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Xunit;
+
+namespace MCPKoskino.Portal.Host.Tests;
+
+public sealed class RoutingTests : IDisposable
+{
+    private readonly ExampleGraph graph = new();
+    private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
+    public void Dispose() => graph.Dispose();
+
+    private WebApplication CreateHost()
+    {
+        var app = Program.CreateApplication(["--urls", "http://127.0.0.1:0", .. graph.Arguments]);
+        // Only tests expose the resolved portal and public URL.
+        app.MapGet("/route", (HttpContext context) =>
+        {
+            var portal = context.Features.GetRequiredFeature<PortalDefinition>();
+            return $"{portal.Id} {portal.Resource} {context.Request.Scheme}://{context.Request.Host}";
+        });
+        return app;
+    }
+
+    private static HttpClient Client(WebApplication app, HttpClientHandler? handler = null) =>
+        new(handler ?? new HttpClientHandler()) { BaseAddress = new Uri(Assert.Single(app.Urls)), Timeout = TimeSpan.FromSeconds(5) };
+
+    private static async Task<HttpResponseMessage> Route(HttpClient client, string host, string? forwarded = null,
+        string? scheme = null, string? origin = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/route");
+        request.Headers.Host = host;
+        request.Headers.Add("Forwarded", "host=west.example.org;proto=https");
+        request.Headers.Add("X-Forwarded-Prefix", "/untrusted");
+        if (forwarded is not null)
+            request.Headers.Add("X-Forwarded-Host", forwarded);
+        if (scheme is not null)
+            request.Headers.Add("X-Forwarded-Proto", scheme);
+        if (origin is not null)
+            request.Headers.Add("Origin", origin);
+        return await client.SendAsync(request, Cancellation);
+    }
+
+    [Fact]
+    public async Task TrustedEdgeTerminatesTlsAndPreservesCanonicalIdentity()
+    {
+        graph.Edit("defaults", f => f["trustedProxies"] = new System.Text.Json.Nodes.JsonArray("127.0.0.1"));
+        await using var app = CreateHost();
+        await app.StartAsync(Cancellation);
+        using var client = Client(app);
+        using var east = await Route(client, "ingress", "ALIAS.example.org:443", "https", "https://east.example.org");
+        Assert.Equal("east https://east.example.org/mcp https://east.example.org", await east.Content.ReadAsStringAsync(Cancellation));
+        using var west = await Route(client, "west.example.org", scheme: "https");
+        Assert.Equal("west https://west.example.org/mcp https://west.example.org", await west.Content.ReadAsStringAsync(Cancellation));
+        using var unknown = await Route(client, "east.example.org", "unknown.example.org", "https");
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+        using var hosts = await Route(client, "ingress", "east.example.org,west.example.org", "https");
+        Assert.Equal(HttpStatusCode.NotFound, hosts.StatusCode);
+        using var schemes = await Route(client, "ingress", "east.example.org", "http,https");
+        Assert.Equal(HttpStatusCode.BadRequest, schemes.StatusCode);
+        foreach (var origin in new[] { "null", "http://east.example.org", "https://east.example.org/", "https://west.example.org",
+            "https://east.example.org.evil", "https://east.example.org,https://west.example.org" })
+        {
+            using var refused = await Route(client, "ingress", "east.example.org", "https", origin);
+            Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task UntrustedForwardingCannotUpgradeHttpOrSupplyAnAuthority()
+    {
+        await using var app = CreateHost();
+        await app.StartAsync(Cancellation);
+        using var client = Client(app);
+        using var unknown = await Route(client, "unknown.example.org", "west.example.org", "https");
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+        using var insecure = await Route(client, "east.example.org", "west.example.org", "https");
+        Assert.Equal(HttpStatusCode.BadRequest, insecure.StatusCode);
+    }
+
+    [Fact]
+    public async Task DirectTlsIgnoresSpoofedForwardingAndRefusesUnknownHosts()
+    {
+        using var key = ECDsa.Create();
+        var request = new CertificateRequest("CN=localhost", key, HashAlgorithmName.SHA256);
+        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddMinutes(5));
+        await using var app = CreateHost();
+        app.Services.GetRequiredService<IOptions<KestrelServerOptions>>().Value.Listen(IPAddress.Loopback, 0,
+            listen => listen.UseHttps(certificate));
+        await app.StartAsync(Cancellation);
+        using var client = Client(app, new HttpClientHandler
+        {
+            ServerCertificateCustomValidationCallback = (_, peer, _, _) => certificate.Equals(peer)
+        });
+        using var east = await Route(client, "east.example.org", "west.example.org", "http");
+        Assert.Equal("east https://east.example.org/mcp https://east.example.org", await east.Content.ReadAsStringAsync(Cancellation));
+        foreach (var host in new[] { "evil.example.org", "east.example.org:8443", "east.example.org.evil", "east.example.org." })
+        {
+            using var unknown = await Route(client, host, "west.example.org", "https");
+            Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task InvalidGraphsFailValidationAndReadinessOnlyAfterRestart()
+    {
+        Assert.Equal(0, await Program.Main(["--validate", .. graph.Arguments]));
+        await using (var app = CreateHost())
+        {
+            await app.StartAsync(Cancellation);
+            using var client = Client(app);
+            graph.Edit("portals/east", f => f["policy"] = "seeded-policy");
+            Assert.Equal("MCPKoskino ready", await client.GetStringAsync("/health/ready", Cancellation));
+            await app.StopAsync(Cancellation);
+        }
+
+        Assert.Equal(1, await Program.Main(["--validate", .. graph.Arguments]));
+        await using var restarted = CreateHost();
+        await restarted.StartAsync(Cancellation);
+        using var after = Client(restarted);
+        Assert.Equal("MCPKoskino live", await after.GetStringAsync("/health/live", Cancellation));
+        using var ready = await after.GetAsync("/health/ready", Cancellation);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, ready.StatusCode);
+        var failure = await ready.Content.ReadAsStringAsync(Cancellation);
+        Assert.Contains("portals[0].policy", failure);
+        Assert.DoesNotContain("seeded-", failure);
+        using var unavailable = await Route(after, "east.example.org");
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, unavailable.StatusCode);
+    }
+}

@@ -1,17 +1,21 @@
 # MCPKoskino
 
-The portal currently serves two health probes. The local Compose stack starts
+The portal validates its configuration, selects a portal by HTTPS authority and
+serves two health probes. See the [configuration guide](docs/configuration.md)
+for the schema, validation command, secrets and ingress trust rules.
+The local Compose stack starts
 Redis and PostgreSQL alongside it. Neither store holds application data yet.
 Request logging providers are disabled to keep credentials out of diagnostics.
 
 ## Start with Docker Compose
 
-From the repository root, create a disposable PostgreSQL password and start the
-stack. Compose delivers the password to PostgreSQL as a mounted secret file.
+From the repository root, create a disposable PostgreSQL password and example
+search credential. Compose mounts the examples and each service's own secrets.
 Docker builds the portal with its own .NET SDK.
 
 ```sh
 export MCPKOSKINO_POSTGRES_PASSWORD="$(docker run --rm redis:8.8-alpine cat /proc/sys/kernel/random/uuid)"
+export MCPKOSKINO_SEARCH_TOKEN="Bearer $(docker run --rm redis:8.8-alpine cat /proc/sys/kernel/random/uuid)"
 docker compose up --build --wait
 docker compose ps
 ```
@@ -23,7 +27,8 @@ Redis and PostgreSQL have no published ports. Use this isolated stack only
 for local development.
 
 To stop the stack and discard its disposable volumes, run
-`docker compose down --volumes` and `unset MCPKOSKINO_POSTGRES_PASSWORD`.
+`docker compose down --volumes` and
+`unset MCPKOSKINO_POSTGRES_PASSWORD MCPKOSKINO_SEARCH_TOKEN`.
 
 For an automated check, run `tests/compose-smoke.sh`. It builds a separate
 stack, checks the portal under an arbitrary unprivileged UID, verifies both

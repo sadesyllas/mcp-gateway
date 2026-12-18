@@ -13,7 +13,8 @@ public sealed class HostTests
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
         var cancellation = timeout.Token;
-        await using var app = Program.CreateApplication(["--urls", "http://127.0.0.1:0"]);
+        using var graph = new ExampleGraph();
+        await using var app = Program.CreateApplication(["--urls", "http://127.0.0.1:0", .. graph.Arguments]);
         Assert.Empty(app.Services.GetServices<ILoggerProvider>());
 
         await app.StartAsync(cancellation);

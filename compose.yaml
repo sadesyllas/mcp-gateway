@@ -1,6 +1,12 @@
 services:
   portal:
     build: .
+    environment:
+      ConfigDirectory: /app/config
+    volumes:
+      - ./config/examples:/app/config:ro
+    secrets:
+      - search_token
     ports:
       - "127.0.0.1:${MCPKOSKINO_PORT:-8080}:8080"
     depends_on:
@@ -35,5 +41,7 @@ services:
       retries: 10
 
 secrets:
+  search_token:
+    environment: MCPKOSKINO_SEARCH_TOKEN
   postgres_password:
     environment: MCPKOSKINO_POSTGRES_PASSWORD

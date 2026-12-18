@@ -1,0 +1,56 @@
+using MCPKoskino.Configuration;
+
+namespace MCPKoskino.Portal.Host;
+
+internal static class PortalRouting
+{
+    internal static Task InvokeAsync(HttpContext context, PortalConfiguration? graph, RequestDelegate next)
+    {
+        if (context.GetEndpoint()?.Metadata.GetMetadata<Program.Probe>() is not null)
+            return next(context);
+        if (graph is null)
+            return Reject(context, StatusCodes.Status503ServiceUnavailable);
+
+        var request = context.Request;
+        var headers = request.Headers;
+        var peer = context.Connection.RemoteIpAddress?.MapToIPv6().ToString();
+        var authority = request.Host.Value ?? string.Empty;
+        var https = request.IsHttps;
+        if (peer is not null && graph.TrustedProxies.Contains(peer))
+        {
+            // Accept exactly one hop. The configured proxy must overwrite client-supplied fields.
+            if (headers.TryGetValue("X-Forwarded-Host", out var host))
+                authority = host.ToString();
+            if (headers.TryGetValue("X-Forwarded-Proto", out var proto))
+                https = proto.ToString().Equals("https", StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (authority.EndsWith(":443", StringComparison.Ordinal) && authority.IndexOf(':') == authority.Length - 4)
+            authority = authority[..^4];
+        if (!graph.Portals.TryGetValue(authority, out var portal))
+            return Reject(context, StatusCodes.Status404NotFound);
+        if (!https)
+            return Reject(context, StatusCodes.Status400BadRequest);
+
+        var canonical = portal.Origin.GetLeftPart(UriPartial.Authority);
+        if (headers.TryGetValue("Origin", out var origin) &&
+            !origin.ToString().Equals(canonical, StringComparison.OrdinalIgnoreCase))
+            return Reject(context, StatusCodes.Status403Forbidden);
+
+        // Downstream URL generation must never see raw forwarding data or public aliases.
+        headers.Remove("Forwarded");
+        headers.Remove("X-Forwarded-Host");
+        headers.Remove("X-Forwarded-Proto");
+        headers.Remove("X-Forwarded-Prefix");
+        request.Scheme = portal.Origin.Scheme;
+        request.Host = new HostString(portal.Origin.Authority);
+        context.Features.Set(portal);
+        return next(context);
+    }
+
+    private static Task Reject(HttpContext context, int status)
+    {
+        context.Response.StatusCode = status;
+        return Task.CompletedTask;
+    }
+}

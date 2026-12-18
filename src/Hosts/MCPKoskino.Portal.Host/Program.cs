@@ -1,27 +1,77 @@
+using MCPKoskino.Configuration;
 using MCPKoskino.Core;
+using Microsoft.AspNetCore.HttpOverrides;
 
 namespace MCPKoskino.Portal.Host;
 
 /// <summary>Composes the portal and runs Kestrel under the generic host lifetime.</summary>
 public static class Program
 {
-    /// <summary>Runs until shutdown is requested and in-flight requests have drained.</summary>
-    public static Task Main(string[] args) => CreateApplication(args).RunAsync();
+    /// <summary>Run until shutdown, or validate configuration without opening a listener using --validate.</summary>
+    public static async Task<int> Main(string[] args)
+    {
+        if (args is ["--validate", ..])
+        {
+            var builder = CreateBuilder(args[1..]);
+            if (Load(builder.Configuration, out _) is null)
+                return 1;
+            Console.WriteLine($"{Product.Name} configuration valid");
+            return 0;
+        }
 
-    /// <summary>Builds an unstarted portal. The caller owns its lifetime and disposal.</summary>
-    public static WebApplication CreateApplication(string[] args)
+        await using var app = CreateApplication(args);
+        await app.RunAsync();
+        return 0;
+    }
+
+    private static WebApplicationBuilder CreateBuilder(string[] args)
     {
         var builder = WebApplication.CreateBuilder(args);
         // Framework request logging can expose query strings and other caller-supplied data.
         builder.Logging.ClearProviders();
+        // Keep ASPNETCORE_FORWARDEDHEADERS_ENABLED from rewriting the peer before our trust check.
+        builder.Services.PostConfigure<ForwardedHeadersOptions>(options => options.ForwardedHeaders = ForwardedHeaders.None);
+        return builder;
+    }
+
+    private static PortalConfiguration? Load(IConfiguration configuration, out string? failure)
+    {
+        try
+        {
+            var graph = ConfigurationLoader.Load(configuration["ConfigDirectory"] ?? "config",
+                configuration["SecretDirectory"] ?? "/run/secrets");
+            foreach (var warning in graph.Warnings)
+                Console.Error.WriteLine(warning);
+            failure = null;
+            return graph;
+        }
+        catch (ConfigurationException error)
+        {
+            failure = error.Message;
+            Console.Error.WriteLine(failure);
+            return null;
+        }
+    }
+
+    /// <summary>Builds an unstarted portal. Invalid configuration leaves only health probes available.</summary>
+    public static WebApplication CreateApplication(string[] args)
+    {
+        var builder = CreateBuilder(args);
+        var graph = Load(builder.Configuration, out var failure);
+        if (graph is not null)
+            builder.Services.AddSingleton(graph);
 
         var app = builder.Build();
-        app.MapGet("/health/live", () => Results.Text($"{Product.Name} live"));
+        app.UseRouting();
+        app.Use((context, next) => PortalRouting.InvokeAsync(context, graph, next));
+        app.MapGet("/health/live", () => Results.Text($"{Product.Name} live")).WithMetadata(new Probe());
         app.MapGet("/health/ready", (IHostApplicationLifetime lifetime) =>
-            lifetime.ApplicationStopping.IsCancellationRequested
-                ? Results.StatusCode(StatusCodes.Status503ServiceUnavailable)
-                : Results.Text($"{Product.Name} ready"));
+            failure is not null || lifetime.ApplicationStopping.IsCancellationRequested
+                ? Results.Text(failure, statusCode: StatusCodes.Status503ServiceUnavailable)
+                : Results.Text($"{Product.Name} ready")).WithMetadata(new Probe());
 
         return app;
     }
+
+    internal sealed class Probe;
 }
