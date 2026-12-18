@@ -3,6 +3,7 @@ using System.Text.Json;
 using MCPKoskino.Configuration;
 using MCPKoskino.Core;
 using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
 
 namespace MCPKoskino.Identity;
@@ -12,10 +13,26 @@ internal static class EntraClaims
     internal const string Environment = "login.microsoftonline.com";
     private static string Issuer(Guid tenant) => $"https://{Environment}/{tenant:D}/v2.0";
 
-    // Restrict validation to this portal's tenant set without issuer-driven metadata lookup.
-    internal static string ValidateIssuer(PortalDefinition portal, string issuer) =>
-        portal.Policy.AnyOf.Any(rule => rule.Tenants.Any(tenant => Issuer(tenant) == issuer))
-            ? issuer : throw new SecurityTokenInvalidIssuerException("Untrusted Entra issuer.");
+    // Validate the discovery and key issuers independently. IdentityModel also supports
+    // v1 tokens and can accept a key matching discovery alone or lacking an issuer.
+    internal static string ValidateIssuer(PortalDefinition portal, string issuer, SecurityToken token,
+        BaseConfiguration configuration)
+    {
+        bool CoversIssuer(string? value) =>
+            value == issuer || value == $"https://{Environment}/{{tenantid}}/v2.0";
+
+        if (portal.Policy.AnyOf.Any(rule => rule.Tenants.Any(tenant => Issuer(tenant) == issuer)) &&
+            configuration is OpenIdConnectConfiguration { JsonWebKeySet: { } jwks } &&
+            CoversIssuer(configuration.Issuer) && token.SigningKey?.KeyId is { Length: > 0 } keyId)
+        {
+            // Work from the snapshot that validated the signature, including during rollover.
+            var matches = jwks.Keys.Where(key => key.Kid == keyId).Take(2).ToArray();
+            if (matches is [var key] && key.AdditionalData.TryGetValue("issuer", out var scope) &&
+                scope is string keyIssuer && CoversIssuer(keyIssuer))
+                return issuer;
+        }
+        throw new SecurityTokenInvalidIssuerException("Untrusted Entra issuer.");
+    }
 
     // Read exact JSON types from the signed payload. A ClaimsPrincipal flattens arrays
     // and maps claim names, losing the distinction between e.g. a scope string and a list.

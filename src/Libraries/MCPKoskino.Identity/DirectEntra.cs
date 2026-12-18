@@ -35,7 +35,8 @@ public static class DirectEntra
                 {
                     ValidAudiences = portal.ApiAudiences.Select(id => id.ToString("D")),
                     IgnoreTrailingSlashWhenValidatingAudience = false,
-                    IssuerValidator = (issuer, _, _) => EntraClaims.ValidateIssuer(portal, issuer),
+                    IssuerValidatorUsingConfiguration = (issuer, token, _, configuration) =>
+                        EntraClaims.ValidateIssuer(portal, issuer, token, configuration),
                     TryAllIssuerSigningKeys = false,
                     ValidAlgorithms = [SecurityAlgorithms.RsaSha256],
                     ValidTypes = ["JWT"],

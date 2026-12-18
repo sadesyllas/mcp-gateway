@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M2 — Direct Entra authentication and policy
-- **Next action:** Ask spec-exec to fix [R6–R9](REVIEW.md), then request M2 re-review.
+- **Next action:** Fix signed claim and Bearer checks in [R7–R9](REVIEW.md).
 - **Blocker:** None
-- **Verification:** Restore, Release build, all 110 tests, format and package checks passed. Additional Kestrel checks reproduced [R6–R9](REVIEW.md).
+- **Verification:** R6 Release build and 20 targeted Entra tests passed. Full verification pending.
 
 ## Tracking
 
@@ -15,7 +15,7 @@
 |---|---|:---:|:---:|:---:|
 | M0 | Solution and host | ✅ | ✅ | ✅ |
 | M1 | Configuration and trusted routing | ✅ | ✅ | ✅ |
-| M2 | Direct Entra authentication and policy | ✅ | ✅ | ⬜ |
+| M2 | Direct Entra authentication and policy | ⬜ | ⬜ | ⬜ |
 | M3 | OAuth proxy and reference tokens | ⬜ | ⬜ | ⬜ |
 | M4 | Revocation and client compatibility | ⬜ | ⬜ | ⬜ |
 | M5 | Telemetry and credential protection | ⬜ | ⬜ | ⬜ |

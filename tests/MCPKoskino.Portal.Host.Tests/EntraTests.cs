@@ -23,6 +23,7 @@ public sealed class EntraTests : IAsyncLifetime
     private const string Api = "55555555-5555-4555-8555-555555555555";
     private const string Client = "44444444-4444-4444-8444-444444444444";
     private const string Issuer = $"https://login.microsoftonline.com/{Tenant}/v2.0";
+    private const string OtherIssuer = $"https://login.microsoftonline.com/{Other}/v2.0";
     private const string Template = "https://login.microsoftonline.com/{tenantid}/v2.0";
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
     private readonly ExampleGraph graph = new();
@@ -93,7 +94,8 @@ public sealed class EntraTests : IAsyncLifetime
         internal SecurityKey SigningKey => new RsaSecurityKey(key) { KeyId = keyId };
         private string keyId = "initial";
         internal int Reads;
-        internal string KeyIssuer = Template;
+        internal string? KeyIssuer = Template;
+        internal string DiscoveryIssuer = Template;
 
         internal void Rotate()
         {
@@ -107,7 +109,7 @@ public sealed class EntraTests : IAsyncLifetime
             const string authority = "https://login.microsoftonline.com/organizations";
             const string keys = authority + "/discovery/v2.0/keys";
             if (address == authority + "/v2.0/.well-known/openid-configuration")
-                return Task.FromResult(JsonSerializer.Serialize(new { issuer = Template, jwks_uri = keys }));
+                return Task.FromResult(JsonSerializer.Serialize(new { issuer = DiscoveryIssuer, jwks_uri = keys }));
             Assert.Equal(keys, address);
             Interlocked.Increment(ref Reads);
             var parameters = key.ExportParameters(false);
@@ -121,7 +123,8 @@ public sealed class EntraTests : IAsyncLifetime
                 n = Base64UrlEncoder.Encode(parameters.Modulus),
                 e = Base64UrlEncoder.Encode(parameters.Exponent)
             };
-            return Task.FromResult(JsonSerializer.Serialize(new { keys = new[] { jwk } }));
+            return Task.FromResult(JsonSerializer.Serialize(new { keys = new[] { jwk } },
+                new JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull }));
         }
 
         public void Dispose() => key.Dispose();
@@ -251,15 +254,25 @@ public sealed class EntraTests : IAsyncLifetime
         static void OtherTenant(JsonObject p)
         {
             p["tid"] = Other;
-            p["iss"] = Issuer.Replace(Tenant, Other);
+            p["iss"] = OtherIssuer;
         }
     }
 
-    [Fact]
-    public async Task SigningKeyRestrictedToDifferentTenantIsRejected()
+    [Theory]
+    [InlineData(Template, Template, HttpStatusCode.OK)]
+    [InlineData(Template, Issuer, HttpStatusCode.OK)]
+    [InlineData(Issuer, Issuer, HttpStatusCode.OK)]
+    [InlineData(Template, OtherIssuer, HttpStatusCode.Unauthorized)]
+    [InlineData(OtherIssuer, OtherIssuer, HttpStatusCode.Unauthorized)]
+    [InlineData(OtherIssuer, Template, HttpStatusCode.Unauthorized)]
+    [InlineData(Template, null, HttpStatusCode.Unauthorized)]
+    [InlineData(Template, " ", HttpStatusCode.Unauthorized)]
+    public async Task DiscoveryAndSigningKeyMustBothCoverTheTokenIssuer(
+        string discovery, string? key, HttpStatusCode expected)
     {
-        provider.KeyIssuer = Issuer.Replace(Tenant, Other);
-        await List(HttpStatusCode.Unauthorized, Token());
+        provider.DiscoveryIssuer = discovery;
+        provider.KeyIssuer = key;
+        await List(expected, Token());
     }
 
     [Fact]
