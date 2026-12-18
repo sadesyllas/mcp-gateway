@@ -38,7 +38,8 @@ internal static class Destination
         var bytes = address.GetAddressBytes();
         if (address.AddressFamily == AddressFamily.InterNetworkV6)
             return address.IsIPv6LinkLocal || address.IsIPv6Multicast || address.Equals(IPAddress.IPv6Any) ||
-                address.Equals(IPAddress.Parse("fd00:ec2::254")) || (!allowPrivate && address.IsIPv6UniqueLocal);
+                address.Equals(IPAddress.Parse("fd00:ec2::254")) ||
+                (!allowPrivate && (address.IsIPv6UniqueLocal || address.IsIPv6SiteLocal));
 
         return bytes[0] is 0 or >= 224 || bytes is [169, 254, ..] or [168, 63, 129, 16] or [100, 100, 100, 200] ||
             (!allowPrivate && bytes is [10, ..] or [172, >= 16 and <= 31, ..] or [192, 168, ..] or [100, >= 64 and <= 127, ..]);

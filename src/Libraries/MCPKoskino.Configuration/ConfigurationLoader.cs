@@ -14,13 +14,7 @@ public static class ConfigurationLoader
     {
         var defaults = Document(Path.Combine(directory, "defaults.json"), "defaults");
         defaults.Object("version", "trustedProxies", "settings");
-        var proxies = defaults["trustedProxies"].List(field =>
-        {
-            if (!IPAddress.TryParse(field.Token(), out var address) ||
-                address.Equals(IPAddress.Any) || address.Equals(IPAddress.IPv6Any))
-                throw field.Error();
-            return address.MapToIPv6().ToString();
-        }, optional: true, allowEmpty: true);
+        var proxies = defaults["trustedProxies"].List(ProxyAddress, optional: true, allowEmpty: true);
 
         var shared = defaults["settings"];
         ValidateSettings(shared);
@@ -76,6 +70,24 @@ public static class ConfigurationLoader
         if (lookup.Count == 0)
             throw new ConfigurationException("portals", "at least one portal is required");
         return new(proxies.ToFrozenSet(), lookup.ToFrozenDictionary(lookup.Comparer), warnings.ToImmutable());
+    }
+
+    private static string ProxyAddress(Field field)
+    {
+        var literal = field.Token();
+        // IPAddress also accepts integer, octal, abbreviated and bracketed socket
+        // forms. Require bare addresses and canonical decimal dotted components.
+        if (literal.Any(c => c is not ':' and not '.' && !char.IsAsciiHexDigit(c)) ||
+            !IPAddress.TryParse(literal, out var address))
+            throw field.Error("expected a bare proxy IP address");
+        if ((!literal.Contains(':') || literal.Contains('.')) &&
+            literal[(literal.LastIndexOf(':') + 1)..] != address.MapToIPv4().ToString())
+            throw field.Error("expected dotted decimal IPv4");
+
+        var normalized = address.MapToIPv6();
+        if (normalized.Equals(IPAddress.IPv6Any) || normalized.Equals(IPAddress.Any.MapToIPv6()))
+            throw field.Error("unspecified proxy address");
+        return normalized.ToString();
     }
 
     private static T Resolve<T>(Dictionary<string, T> definitions, Field field) =>

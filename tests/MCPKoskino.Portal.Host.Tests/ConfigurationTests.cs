@@ -101,6 +101,32 @@ public sealed class ConfigurationTests : IDisposable
     }
 
     [Theory]
+    [InlineData("010.0.0.1")]
+    [InlineData("127.1")]
+    [InlineData("2130706433")]
+    [InlineData("0x7f.0.0.1")]
+    [InlineData("127.0.0.1:443")]
+    [InlineData("[::1]:443")]
+    [InlineData("::ffff:0.0.0.0")]
+    [InlineData("::ffff:010.0.0.1")]
+    public void RejectsAmbiguousOrUnspecifiedProxyAddresses(string literal)
+    {
+        graph.Edit("defaults", f => f["trustedProxies"] = new JsonArray(literal));
+        graph.Invalid("trustedProxies[0]");
+    }
+
+    [Theory]
+    [InlineData("10.0.0.1", "::ffff:10.0.0.1")]
+    [InlineData("::ffff:10.0.0.1", "::ffff:10.0.0.1")]
+    [InlineData("::FFFF:0a00:1", "::ffff:10.0.0.1")]
+    [InlineData("2001:0DB8:0:0:0:0:0:1", "2001:db8::1")]
+    public void NormalizesExactProxyAddresses(string literal, string expected)
+    {
+        graph.Edit("defaults", f => f["trustedProxies"] = new JsonArray(literal));
+        Assert.Equal(expected, Assert.Single(graph.Load().TrustedProxies));
+    }
+
+    [Theory]
     [InlineData("http://search.example.org")]
     [InlineData("https://seeded-user@search.example.org")]
     [InlineData("https://search.example.org/#secret")]
@@ -109,6 +135,8 @@ public sealed class ConfigurationTests : IDisposable
     [InlineData("https://127.0.0.1/mcp")]
     [InlineData("https://[::1]/mcp")]
     [InlineData("https://10.1.1.1/mcp")]
+    [InlineData("https://[fec0::2]/mcp")]
+    [InlineData("https://[fd00::2]/mcp")]
     [InlineData("https://169.254.169.254/mcp")]
     public void RejectsIllegalEndpoints(string endpoint)
     {
@@ -116,16 +144,19 @@ public sealed class ConfigurationTests : IDisposable
         graph.Invalid("endpoint");
     }
 
-    [Fact]
-    public void PrivateOptInDoesNotEnableMetadata()
+    [Theory]
+    [InlineData("https://10.1.1.1/mcp", "https://169.254.169.254/mcp")]
+    [InlineData("https://[fec0::2]/mcp", "https://[fd00:ec2::254]/mcp")]
+    [InlineData("https://[fd00::2]/mcp", "https://[fe80::1]/mcp")]
+    public void PrivateOptInDoesNotEnableMetadata(string endpoint, string forbidden)
     {
         graph.Edit("backends/search", f =>
         {
-            f["endpoint"] = "https://10.1.1.1/mcp";
+            f["endpoint"] = endpoint;
             f["allowPrivate"] = true;
         });
         Assert.True(graph.Load().Portals["east.example.org"].Backends[0].AllowPrivate);
-        graph.Edit("backends/search", f => f["endpoint"] = "https://169.254.169.254/mcp");
+        graph.Edit("backends/search", f => f["endpoint"] = forbidden);
         graph.Invalid("endpoint");
     }
 
