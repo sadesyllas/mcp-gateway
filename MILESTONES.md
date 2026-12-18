@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M2 — Direct Entra authentication and policy
-- **Next action:** Fix signed claim and Bearer checks in [R7–R9](REVIEW.md).
+- **Next action:** Reviewer: review M2 with spec-review and verify [R6–R9](REVIEW.md).
 - **Blocker:** None
-- **Verification:** R6 Release build and 20 targeted Entra tests passed. Full verification pending.
+- **Verification:** SDK 11.0.101 restore, Release build, 120 tests including 23 controlled Entra cases, format and package checks passed.
 
 ## Tracking
 
@@ -15,7 +15,7 @@
 |---|---|:---:|:---:|:---:|
 | M0 | Solution and host | ✅ | ✅ | ✅ |
 | M1 | Configuration and trusted routing | ✅ | ✅ | ✅ |
-| M2 | Direct Entra authentication and policy | ⬜ | ⬜ | ⬜ |
+| M2 | Direct Entra authentication and policy | ✅ | ✅ | ⬜ |
 | M3 | OAuth proxy and reference tokens | ⬜ | ⬜ | ⬜ |
 | M4 | Revocation and client compatibility | ⬜ | ⬜ | ⬜ |
 | M5 | Telemetry and credential protection | ⬜ | ⬜ | ⬜ |

@@ -94,7 +94,7 @@ public static class DirectEntra
     private static bool CompactBearer(string value) =>
         value.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) &&
         value.Count(c => c == '.') == 2 &&
-        !value.AsSpan(7).ContainsAnyExcept("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.");
+        !value.AsSpan(7).TrimStart(' ').ContainsAnyExcept("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.");
 
     private static Task Challenge(JwtBearerChallengeContext context)
     {

@@ -213,6 +213,16 @@ public sealed class EntraTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task BearerAllowsMultipleSpacesOnlyInTheSeparator()
+    {
+        var token = Token();
+        await List(HttpStatusCode.OK, " " + token);
+        await List(HttpStatusCode.Unauthorized, "");
+        await List(HttpStatusCode.Unauthorized, "\t" + token);
+        await List(HttpStatusCode.Unauthorized, token.Insert(10, " "));
+    }
+
+    [Fact]
     public async Task CanonicalChallengeEvenForBrowserCookiesAndConflictingCredentials()
     {
         const string challenge = "Bearer resource_metadata=\"https://east.example.org/.well-known/oauth-protected-resource/mcp\", scope=\"mcp.access\"";
