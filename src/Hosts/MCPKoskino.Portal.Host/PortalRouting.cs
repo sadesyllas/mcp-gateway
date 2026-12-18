@@ -19,10 +19,15 @@ internal static class PortalRouting
         if (peer is not null && graph.TrustedProxies.Contains(peer))
         {
             // Accept exactly one hop. The configured proxy must overwrite client-supplied fields.
+            // Inspect individual values because joining headers can discard empty duplicates.
             if (headers.TryGetValue("X-Forwarded-Host", out var host))
-                authority = host.ToString();
+            {
+                if (host is not [string singleHost])
+                    return Reject(context, StatusCodes.Status400BadRequest);
+                authority = singleHost;
+            }
             if (headers.TryGetValue("X-Forwarded-Proto", out var proto))
-                https = proto.ToString().Equals("https", StringComparison.OrdinalIgnoreCase);
+                https = proto is [string scheme] && scheme.Equals("https", StringComparison.OrdinalIgnoreCase);
         }
 
         if (authority.EndsWith(":443", StringComparison.Ordinal) && authority.IndexOf(':') == authority.Length - 4)
@@ -34,7 +39,7 @@ internal static class PortalRouting
 
         var canonical = portal.Origin.GetLeftPart(UriPartial.Authority);
         if (headers.TryGetValue("Origin", out var origin) &&
-            !origin.ToString().Equals(canonical, StringComparison.OrdinalIgnoreCase))
+            (origin is not [string value] || !value.Equals(canonical, StringComparison.OrdinalIgnoreCase)))
             return Reject(context, StatusCodes.Status403Forbidden);
 
         // Downstream URL generation must never see raw forwarding data or public aliases.

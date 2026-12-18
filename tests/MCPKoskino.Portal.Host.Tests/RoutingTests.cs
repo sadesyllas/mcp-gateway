@@ -1,6 +1,8 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using MCPKoskino.Configuration;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -85,6 +87,32 @@ public sealed class RoutingTests : IDisposable
         Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
         using var insecure = await Route(client, "east.example.org", "west.example.org", "https");
         Assert.Equal(HttpStatusCode.BadRequest, insecure.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("Origin", 403)]
+    [InlineData("X-Forwarded-Host", 400)]
+    [InlineData("X-Forwarded-Proto", 400)]
+    public async Task EmptyDuplicateHeaderLinesCannotSelectAPortal(string duplicate, int status)
+    {
+        graph.Edit("defaults", f => f["trustedProxies"] = new System.Text.Json.Nodes.JsonArray("127.0.0.1"));
+        await using var app = CreateHost();
+        await app.StartAsync(Cancellation);
+
+        // Write HTTP/1.1 directly to prevent HttpClient from coalescing separate header lines.
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, new Uri(Assert.Single(app.Urls)).Port, timeout.Token);
+        await using var stream = client.GetStream();
+        var request = "GET /route HTTP/1.1\r\nHost: ingress\r\nConnection: close\r\n" +
+            "X-Forwarded-Host: east.example.org\r\nX-Forwarded-Proto: https\r\n" +
+            $"Origin: https://east.example.org\r\n{duplicate}:\r\n\r\n";
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(request), timeout.Token);
+        using var reader = new StreamReader(stream);
+        var response = await reader.ReadToEndAsync(timeout.Token);
+        Assert.StartsWith($"HTTP/1.1 {status} ", response);
+        Assert.DoesNotContain("east.example.org", response);
     }
 
     [Fact]
