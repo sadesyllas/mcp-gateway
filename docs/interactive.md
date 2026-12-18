@@ -11,6 +11,7 @@ in `portals/east.json`. Replace all sample registrations before use.
     "clientId": "88888888-8888-4888-8888-888888888888",
     "clientSecret": "east_proxy_secret",
     "audience": "55555555-5555-4555-8555-555555555555",
+    "applicationIdUri": "api://55555555-5555-4555-8555-555555555555",
     "scopes": ["mcp.access"],
     "clients": [
       {
@@ -30,14 +31,21 @@ in `portals/east.json`. Replace all sample registrations before use.
 
 ## Entra setup
 
-1. Configure the [portal API](configuration.md#direct-entra-access) with its
-   canonical resource as the Application ID URI. The `audience` GUID must be
-   one of the portal's trusted API audiences.
+1. Configure the [portal API](configuration.md#direct-entra-access). The
+   `audience` GUID must be one of the portal's trusted API audiences. Set
+   `oauth.applicationIdUri` to the registered Application ID URI. Use
+   `api://` followed by that lowercase GUID, or a canonical HTTPS DNS origin
+   with optional path segments of ASCII letters, digits and `-._~`.
+   Omit a trailing slash, user information, escapes, empty or dot segments,
+   query and fragment. If the API already uses the canonical MCP resource
+   (`https://east.example.org/mcp` here), omit the field to retain that default.
+   This setting only qualifies delegated scopes for Entra sign-in and
+   `/connections`. It never selects an endpoint or adds a JWT audience.
 2. Register a separate web application with callback
    `https://east.example.org/signin-entra/east`. The path ends with the portal
    ID. Grant it the listed delegated scopes on that API. The proxy requests
    `openid`, `profile` and the qualified API scopes such as
-   `https://east.example.org/mcp/mcp.access`. Set `clientId` to this web
+   `api://55555555-5555-4555-8555-555555555555/mcp.access`. Set `clientId` to this web
    application's GUID and mount its client secret under the named file.
 3. Allow the web application in at least one delegated policy alternative.
    A policy's `clientIds` filter checks that Entra application. The MCP client
@@ -51,7 +59,8 @@ Use the canonical HTTPS origin for browser login. Discover the exact resource
 and issuer at `/.well-known/oauth-protected-resource/mcp` or
 `/.well-known/oauth-protected-resource`. Read the issuer metadata at
 `/.well-known/oauth-authorization-server`. The issuer includes a trailing
-slash. The resource ends in `/mcp`.
+slash. The resource ends in `/mcp`. Send that same HTTPS URL at both
+`/authorize` and `/token`, even when Entra uses an `api://` identifier.
 
 Register known public clients only. Check ownership of all callbacks before
 adding them. Use exact canonical HTTPS redirects without a fragment or query,

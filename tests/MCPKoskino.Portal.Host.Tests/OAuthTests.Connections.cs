@@ -33,7 +33,7 @@ public sealed partial class OAuthTests
                 ["client_id"] = Proxy,
                 ["client_secret"] = "seeded-workload-secret",
                 ["grant_type"] = "client_credentials",
-                ["scope"] = Resource + "/.default"
+                ["scope"] = ApplicationIdUri + "/.default"
             }), Ct);
         var token = JsonNode.Parse(await grant.Content.ReadAsStringAsync(Ct))!["access_token"]!.ToString();
         await Both(token, HttpStatusCode.OK);

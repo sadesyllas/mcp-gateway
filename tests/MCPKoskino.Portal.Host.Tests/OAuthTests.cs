@@ -66,9 +66,11 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
-    private const string Origin = "https://east.example.org/";
+    private const string Host = "atlassian-mcp.mcpkoskino.test";
+    private const string Origin = "https://" + Host + "/";
+    private const string ApplicationIdUri = "api://" + Api;
     private const string Resource = Origin + "mcp";
-    private const string Callback = Origin + "signin-entra/east";
+    private const string Callback = Origin + "signin-entra/atlassian-mcp";
     private const string Tenant = "11111111-1111-4111-8111-111111111111";
     private const string Proxy = "44444444-4444-4444-8444-444444444444";
     private const string Api = "55555555-5555-4555-8555-555555555555";
@@ -93,6 +95,7 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
         internal int MetadataReads;
         internal string IdIssuer = Issuer;
         internal int Lifetime = 600;
+        internal string Audience = Api;
         internal string Scope = "mcp.access";
         internal string UserId = "99999999-9999-4999-8999-999999999999";
 
@@ -141,7 +144,7 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
             var common = new JsonObject
             {
                 ["iss"] = Issuer,
-                ["aud"] = Api,
+                ["aud"] = Audience,
                 ["sub"] = "subject",
                 ["tid"] = Tenant,
                 ["oid"] = UserId,
@@ -155,7 +158,7 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
             {
                 Assert.Equal(Proxy, body["client_id"].ToString());
                 Assert.Equal("seeded-workload-secret", body["client_secret"].ToString());
-                Assert.Equal(Resource + "/.default", body["scope"].ToString());
+                Assert.Equal(ApplicationIdUri + "/.default", body["scope"].ToString());
                 common["idtyp"] = "app";
                 common["azp"] = Proxy;
                 common["roles"] = new JsonArray("Mcp.Invoke");
@@ -203,22 +206,17 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
     private static void Configure(ExampleGraph graph, string database)
     {
         graph.Edit("defaults", f => f["trustedProxies"] = new JsonArray("127.0.0.1"));
-        graph.Edit("portals/east", portal => portal["oauth"] = JsonSerializer.SerializeToNode(new
+        const string file = "portals/atlassian-mcp.json";
+        File.Copy(Path.Combine(graph.Root, "local", file), Path.Combine(graph.Root, file));
+        graph.Edit("portals/atlassian-mcp", portal =>
         {
-            clientId = Proxy,
-            clientSecret = "proxy_secret",
-            audience = Api,
-            scopes = new[] { "mcp.access" },
-            clients = new[]
-            {
-                new
-                {
-                    id = Client, registration = "preRegistered",
-                    redirectUris = new[] { Redirect, WebRedirect, "http://127.0.0.1/callback", "http://localhost:37841/callback" }
-                },
-                new { id = Document, registration = "clientMetadata", redirectUris = new[] { Redirect } }
-            }
-        }));
+            // Exercise the local registration with the existing role, group and workload fixtures.
+            portal["policy"] = "engineering";
+            portal["hosts"]!.AsArray().Add("local-alias.example.org");
+            var clients = portal["oauth"]!["clients"]!.AsArray();
+            clients[0]!["redirectUris"] = new JsonArray(Redirect, WebRedirect, "http://127.0.0.1/callback", "http://localhost:37841/callback");
+            clients.Add(JsonSerializer.SerializeToNode(new { id = Document, registration = "clientMetadata", redirectUris = new[] { Redirect } }));
+        });
         File.WriteAllText(Path.Combine(graph.Secrets, "proxy_secret"), "seeded-entra-secret");
         File.WriteAllText(Path.Combine(graph.Secrets, "oauth_database"), database);
         foreach (var name in new[] { "oauth_signing", "oauth_encryption" })
@@ -236,8 +234,8 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
             "--Kestrel:Certificates:Default:Path", Path.Combine(graph.Secrets, "oauth_signing.pfx"), .. graph.Arguments]);
         Assert.Empty(app.Services.GetServices<ILoggerProvider>());
         var config = new StaticConfigurationManager<OpenIdConnectConfiguration>(provider.Configuration());
-        app.Services.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>().Get("DirectEntra:east").ConfigurationManager = config;
-        var options = app.Services.GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>().Get("EntraSignIn:east");
+        app.Services.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>().Get("DirectEntra:atlassian-mcp").ConfigurationManager = config;
+        var options = app.Services.GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>().Get("EntraSignIn:atlassian-mcp");
         options.ConfigurationManager = config;
         options.Backchannel = new HttpClient(provider, disposeHandler: false);
         var metadata = app.Services.GetRequiredService<IOptionsMonitor<HttpClientFactoryOptions>>().Get("ClientMetadata");
@@ -253,7 +251,7 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
             BaseAddress = new Uri(Assert.Single(app.Urls)),
             Timeout = TimeSpan.FromSeconds(10)
         };
-        http.DefaultRequestHeaders.Host = "east.example.org";
+        http.DefaultRequestHeaders.Host = Host;
         http.DefaultRequestHeaders.Add("X-Forwarded-Proto", "https");
         return http;
     }
@@ -276,7 +274,7 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
         string.Join("; ", response.Headers.GetValues("Set-Cookie").Select(c => c.Split(';')[0]).Where(c => !c.EndsWith('=')));
 
     private static async Task<(string Path, string Cookies)> Begin(HttpClient first, Provider provider,
-        string? client, string redirect = Redirect)
+        string? client, string redirect = Redirect, string prefix = ApplicationIdUri)
     {
         var parameters = Request();
         parameters["client_id"] = client;
@@ -288,7 +286,7 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
         Assert.Equal(Authority + "/oauth2/v2.0/authorize", location.GetLeftPart(UriPartial.Path));
         var query = QueryHelpers.ParseQuery(location.Query);
         Assert.Equal(Callback, query["redirect_uri"].ToString());
-        Assert.Contains(Resource + "/mcp.access", query["scope"].ToString().Split(' '));
+        Assert.Equal(["openid", "profile", prefix + "/mcp.access"], query["scope"].ToString().Split(' '));
         Assert.False(query.ContainsKey("prompt"));
         Assert.Equal("S256", query["code_challenge_method"].ToString());
         Assert.Equal(Proxy, query["client_id"].ToString());
@@ -297,7 +295,7 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
         Assert.NotEqual(Pkce(Verifier), provider.Challenge);
         provider.Nonce = query["nonce"].ToString();
         Assert.NotEmpty(provider.Nonce);
-        return ("/signin-entra/east?code=seeded-entra-code&state=" + Uri.EscapeDataString(query["state"].ToString()), Cookies(start));
+        return ("/signin-entra/atlassian-mcp?code=seeded-entra-code&state=" + Uri.EscapeDataString(query["state"].ToString()), Cookies(start));
     }
 
     private static async Task<HttpResponseMessage> Send(HttpClient http, string path, string cookies,
@@ -360,7 +358,7 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
         await using var browser = await playwright.Chromium.LaunchAsync(new()
         {
             Channel = Environment.GetEnvironmentVariable("MCPKOSKINO_BROWSER_CHANNEL") ?? "chrome",
-            Args = ["--no-proxy-server", $"--host-resolver-rules=MAP east.example.org 127.0.0.1:{appPort}, " +
+            Args = ["--no-proxy-server", $"--host-resolver-rules=MAP {Host} 127.0.0.1:{appPort}, " +
                 $"MAP login.microsoftonline.com 127.0.0.1:{testPort}, MAP client.example.org 127.0.0.1:{testPort}, MAP * ~NOTFOUND"]
         });
         var page = await browser.NewPageAsync(new() { IgnoreHTTPSErrors = true });
@@ -472,6 +470,54 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
             Assert.Empty(body);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("https://api.example.org")]
+    [InlineData("https://api.example.org/portal/v2")]
+    public async Task EntraScopePrefixDefaultsToResourceAndAppliesToBothBrowserFlows(string? prefix)
+    {
+        graph.Edit("portals/atlassian-mcp", portal =>
+        {
+            var oauth = portal["oauth"]!.AsObject();
+            if (prefix is null)
+                oauth.Remove("applicationIdUri");
+            else
+                oauth["applicationIdUri"] = prefix;
+        });
+        Assert.Equal(0, await Program.Main(["--validate", .. graph.Arguments]));
+        await using var app = await StartAsync(graph, provider);
+        using var http = Http(app);
+        _ = await Begin(http, provider, Client, prefix: prefix ?? Resource);
+        _ = await Begin(http, provider, null, prefix: prefix ?? Resource);
+    }
+
+    [Fact]
+    public async Task MalformedApplicationIdUriFailsValidationAndReadiness()
+    {
+        graph.Edit("portals/atlassian-mcp", portal => portal["oauth"]!["applicationIdUri"] = "api://seeded-malformed");
+        Assert.Equal(1, await Program.Main(["--validate", .. graph.Arguments]));
+        await using var app = Program.CreateApplication(["--urls", "http://127.0.0.1:0", .. graph.Arguments]);
+        await app.StartAsync(Ct);
+        using var http = Http(app);
+        using var ready = await http.GetAsync("/health/ready", Ct);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, ready.StatusCode);
+        var message = await ready.Content.ReadAsStringAsync(Ct);
+        Assert.Contains("applicationIdUri", message);
+        Assert.DoesNotContain("seeded-", message);
+    }
+
+    [Theory]
+    [InlineData(ApplicationIdUri)]
+    [InlineData("66666666-6666-4666-8666-666666666666")]
+    public async Task ScopeIdentifierNeverAddsAnAudience(string audience)
+    {
+        provider.Audience = audience;
+        var callback = await Begin(first, provider, Client);
+        using var denied = await Send(second, callback.Path, callback.Cookies);
+        Assert.Equal(HttpStatusCode.BadRequest, denied.StatusCode);
+        await List(first, provider.AccessToken!, HttpStatusCode.Unauthorized);
+    }
+
     [Fact]
     public async Task BrowserAndReferenceFlowCanMoveBetweenReplicas()
     {
@@ -500,7 +546,7 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
     [Fact]
     public async Task DiscoveryAndBothRegistrationPathsUseCanonicalOrigins()
     {
-        first.DefaultRequestHeaders.Host = "alias.example.org";
+        first.DefaultRequestHeaders.Host = "local-alias.example.org";
         foreach (var suffix in new[] { "", "/mcp" })
         {
             var metadata = await first.GetFromJsonAsync<JsonObject>("/.well-known/oauth-protected-resource" + suffix, Ct);
@@ -516,7 +562,7 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
         Assert.True((bool)issuer["client_id_metadata_document_supported"]!);
         Assert.False(issuer.ContainsKey("registration_endpoint"));
         Assert.Equal("S256", Assert.Single(issuer["code_challenge_methods_supported"]!.AsArray())!.ToString());
-        first.DefaultRequestHeaders.Host = "east.example.org";
+        first.DefaultRequestHeaders.Host = Host;
         var token = await Redeem(second, await Code(Document), Document);
         await List(first, token, HttpStatusCode.OK);
         Assert.True(provider.MetadataReads > 0);
@@ -554,7 +600,7 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
         {
             ("client_id", "https://127.0.0.1/metadata"), ("redirect_uri", "http://127.0.0.1:38081/wrong"),
             ("redirect_uri", "http://localhost:38081/return"), ("redirect_uri", "https://other.example.org/return"),
-            ("redirect_uri", Redirect + "#fragment"), ("scope", "openid"), ("resource", Origin),
+            ("redirect_uri", Redirect + "#fragment"), ("scope", "openid"), ("resource", Origin), ("resource", ApplicationIdUri),
             ("state", ""), ("code_challenge_method", "plain"), ("code_challenge", "short")
         })
         {
@@ -657,7 +703,7 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
     {
         foreach (var (name, value) in new[]
         {
-            ("client_id", Document), ("resource", "https://west.example.org/mcp"),
+            ("client_id", Document), ("resource", "https://west.example.org/mcp"), ("resource", ApplicationIdUri),
             ("redirect_uri", "http://127.0.0.1:38082/return"), ("code_verifier", Verifier + "wrong")
         })
         {
@@ -724,7 +770,7 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
     public async Task CredentialsAreNotInterchangeable()
     {
         var code = await Code();
-        var direct = one.Services.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>().Get("DirectEntra:east");
+        var direct = one.Services.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>().Get("DirectEntra:atlassian-mcp");
         var calls = 0;
         var receive = direct.Events.OnMessageReceived;
         direct.Events.OnMessageReceived = context =>

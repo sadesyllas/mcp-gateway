@@ -39,8 +39,9 @@ internal static class EntraSignIn
             options.Scope.Clear();
             options.Scope.Add("openid");
             options.Scope.Add("profile");
+            var prefix = config.ApplicationIdUri ?? portal.Resource.AbsoluteUri;
             foreach (var scope in config.Scopes)
-                options.Scope.Add($"{portal.Resource.AbsoluteUri}/{scope}");
+                options.Scope.Add($"{prefix}/{scope}");
             options.BackchannelHttpHandler = new EntraBackchannel(tenant);
             options.BackchannelTimeout = TimeSpan.FromSeconds(15);
             options.RemoteAuthenticationTimeout = OAuthProxy.InteractionLifetime;

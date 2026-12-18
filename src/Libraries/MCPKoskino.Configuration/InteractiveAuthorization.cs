@@ -7,6 +7,9 @@ namespace MCPKoskino.Configuration;
 public sealed record InteractiveAuthorization(Guid ClientId, BackendAuthentication.ProtectedValue ClientSecret,
     Guid Audience, ImmutableArray<string> Scopes, FrozenDictionary<string, InteractiveAuthorization.Client> Clients)
 {
+    /// <summary>Optional Entra API scope prefix only. Omission uses the canonical MCP resource.</summary>
+    public string? ApplicationIdUri { get; private init; }
+
     /// <summary>A pinned client ID. Document-based clients must also prove the callback through their metadata.</summary>
     public sealed record Client(string Id, bool UsesMetadata, ImmutableArray<string> Redirects)
     {
@@ -33,7 +36,7 @@ public sealed record InteractiveAuthorization(Guid ClientId, BackendAuthenticati
     {
         if (root.Missing)
             return null;
-        root.Object("clientId", "clientSecret", "audience", "scopes", "clients");
+        root.Object("clientId", "clientSecret", "audience", "applicationIdUri", "scopes", "clients");
         var client = root["clientId"].GuidValue();
         var audience = root["audience"].GuidValue();
         var scopes = root["scopes"].List(f => f.IdentifierWithDots());
@@ -68,6 +71,26 @@ public sealed record InteractiveAuthorization(Guid ClientId, BackendAuthenticati
             return new Client(id, document, redirects);
         });
         return new(client, secrets.Secret(root["clientSecret"]), audience, scopes,
-            clients.ToFrozenDictionary(c => c.Id, StringComparer.Ordinal));
+            clients.ToFrozenDictionary(c => c.Id, StringComparer.Ordinal))
+        {
+            ApplicationIdUri = ReadApplicationIdUri(root["applicationIdUri"], audience)
+        };
+    }
+
+    private static string? ReadApplicationIdUri(Field field, Guid audience)
+    {
+        if (field.Missing)
+            return null;
+        var value = field.Token();
+        if (value == $"api://{audience:D}")
+            return value;
+
+        // Never resolve the identifier or normalize a different scope into the requested one.
+        var uri = Destination.Https(field);
+        if (uri.HostNameType != UriHostNameType.Dns || uri.Host.Contains('_') ||
+            value != uri.AbsoluteUri.TrimEnd('/') || uri.AbsolutePath.Contains("//", StringComparison.Ordinal) ||
+            uri.AbsolutePath.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('/' or '.' or '-' or '_' or '~')))
+            throw field.Error("expected a canonical HTTPS identifier or api:// followed by the audience GUID");
+        return value;
     }
 }

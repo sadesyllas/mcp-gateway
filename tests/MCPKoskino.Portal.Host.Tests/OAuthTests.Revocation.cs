@@ -78,7 +78,7 @@ public sealed partial class OAuthTests
         west.Services.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>()
             .Get("DirectEntra:west").ConfigurationManager = west.Services
                 .GetRequiredService<IOptionsMonitor<JwtBearerOptions>>()
-                .Get("DirectEntra:east").ConfigurationManager;
+                .Get("DirectEntra:atlassian-mcp").ConfigurationManager;
         using var http = Http(west);
         http.DefaultRequestHeaders.Host = "west.example.org";
         await List(http, token, HttpStatusCode.Unauthorized);

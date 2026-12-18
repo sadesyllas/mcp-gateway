@@ -33,12 +33,13 @@ dedicated database. Keep everything below outside the checkout. The paths
 are examples of deployment mounts. Never send tokens, codes or secret values
 in chat or put them in command arguments, screenshots or logs.
 
-1. Choose a DNS name under the tenant's verified domain with trusted HTTPS.
+1. Choose a portal DNS name with trusted HTTPS. It can be independent of
+   the API Application ID URI.
    Below, replace `east.example.org` throughout. Route the origin to two
    replicas without affinity. Trust only the ingress IP and strip or overwrite
    forwarding headers per the [routing guide](configuration.md).
 2. Follow [direct API setup](configuration.md#direct-entra-access) for a v2
-   API registration, delegated scope `mcp.access`, application role `Mcp.Invoke`
+   API registration with Application ID URI `api://<API-app-guid>`, delegated scope `mcp.access`, application role `Mcp.Invoke`
    and the `idtyp` claim. Provide a permitted user and a separate authorized
    native Entra application for independent delegated acquisition. Grant a
    test service principal the application role for the headless check.
@@ -140,8 +141,9 @@ Run separate `ClientSession` instances over that transport. Run
 other. Check `session.server_info.name == "MCPKoskino"`, the protocol
 version and `(await session.list_tools()).tools == []`. Repeat using direct
 Bearer headers without an OAuth handler. Use independently acquired
-delegated and client-credentials tokens. The workload requests
-`https://east.example.org/mcp/.default` through the tenant's client-credentials
+delegated and client-credentials tokens. The delegated client requests
+`api://<API-app-guid>/mcp.access`. The workload requests
+`api://<API-app-guid>/.default` through the tenant's client-credentials
 grant and should see no wizard instructions.
 
 ## Verify the handoff and revoke

@@ -75,17 +75,20 @@ cannot set the external scheme or select a portal through forwarding headers.
 ## Direct Entra access
 
 Follow [Microsoft's MCP API registration guidance](https://learn.microsoft.com/en-us/entra/agent-id/secure-mcp-server-with-entra-id).
-Configure **v2 access tokens** on the API. Set the Application ID URI to the
-canonical portal resource, for example `https://east.example.org/mcp`.
-List its application GUID in `apiAudiences`. Use separate registrations when
+Configure **v2 access tokens** on the API. List the API application GUID in
+`apiAudiences`. This GUID is the trusted JWT audience. The Application ID
+URI qualifies Entra scopes and can differ from the portal's MCP URL.
+For the [local example](../config/examples/local/portals/atlassian-mcp.json)
+it is `api://<API-app-guid>`. An interactive portal must use the same
+identifier for [proxy sign-in](interactive.md#entra-setup). Use separate registrations when
 the same access token must never work on two portals.
 
 - A delegated client obtains the exposed API scopes from Entra independently.
-  For example, request `https://east.example.org/mcp/mcp.access` for the
-  example's `mcp.access` permission. Configure app roles and group object ID
+  For example, request `api://<API-app-guid>/mcp.access` for the local API's
+  `mcp.access` permission. Configure app roles and group object ID
   claims if the chosen rule requires them. Omitted groups or group overage
   cannot satisfy a group filter.
-- A workload uses client credentials with the resource's `/.default` scope.
+- A workload uses client credentials with `api://<API-app-guid>/.default` for that API.
   Configure [the optional idtyp access token claim](https://learn.microsoft.com/en-us/entra/identity-platform/optional-claims-reference)
   on the API and assign the required application role to the service principal.
   The token must identify an app with `idtyp=app` and an object ID. Workloads

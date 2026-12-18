@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M3a — Entra Application ID URI and local HTTPS
-- **Next action:** Implementer (`spec-exec`) to add and validate the optional Entra scope prefix.
+- **Next action:** Implementer (`spec-exec`) to provision and verify the loopback HTTPS profile on Colima.
 - **Blocker:** None for M3a. M4 [live client checks](docs/client-verification.md) remain blocked on [B001](DECISIONS.md).
-- **Verification:** Not run for M3a.
+- **Verification:** Release build and 177 tests passed, including the controlled local OAuth flow. Compose checks pending.
 
 ## Tracking
 
