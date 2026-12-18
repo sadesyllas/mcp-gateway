@@ -10,6 +10,7 @@ public sealed class SolutionTests
     [Theory]
     [InlineData(typeof(Product), "MCPKoskino.Core")]
     [InlineData(typeof(Identity.PortalAccess), "MCPKoskino.Identity")]
+    [InlineData(typeof(OAuth.OAuthProxy), "MCPKoskino.OAuth")]
     [InlineData(typeof(PortalConfiguration), "MCPKoskino.Configuration")]
     [InlineData(typeof(Program), "MCPKoskino.Portal.Host")]
     [InlineData(typeof(SolutionTests), "MCPKoskino.Portal.Host.Tests")]

@@ -1,0 +1,42 @@
+using System.Text.Json.Nodes;
+using Xunit;
+
+namespace MCPKoskino.Portal.Host.Tests;
+
+public sealed class RegistrationTests
+{
+    [Theory]
+    [InlineData("clientSecret", "missing")]
+    [InlineData("audience", "66666666-6666-4666-8666-666666666666")]
+    [InlineData("clientId", "55555555-5555-4555-8555-555555555555")]
+    [InlineData("id", "https://169.254.169.254/document")]
+    [InlineData("id", "https://example.org/")]
+    [InlineData("redirectUris", "http://localhost:1234/return")]
+    [InlineData("redirectUris", "https://other.example.org/return#value")]
+    [InlineData("redirectUris", "http://192.168.10.1/return")]
+    [InlineData("scopes", "insufficient")]
+    public void UnsafeOrInconsistentRegistrationFailsBeforeServingTraffic(string key, string value)
+    {
+        using var graph = new ExampleGraph();
+        graph.Edit("portals/east", portal =>
+        {
+            var oauth = JsonNode.Parse("""
+                {
+                    "clientId": "44444444-4444-4444-8444-444444444444",
+                    "clientSecret": "search_token",
+                    "audience": "55555555-5555-4555-8555-555555555555",
+                    "scopes": ["mcp.access"],
+                    "clients": [{
+                        "registration": "clientMetadata",
+                        "id": "https://client.example.org/oauth.json",
+                        "redirectUris": ["https://client.example.org/callback"]
+                    }]
+                }
+                """)!;
+            var target = key is "id" or "redirectUris" ? oauth["clients"]![0]! : oauth;
+            target[key] = key is "scopes" or "redirectUris" ? new JsonArray(value) : JsonValue.Create(value);
+            portal["oauth"] = oauth;
+        });
+        graph.Invalid(".oauth");
+    }
+}

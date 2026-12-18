@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M3 — OAuth proxy and reference tokens
-- **Next action:** Implement shared OAuth storage, registrations and interactive authorization.
+- **Next action:** Document interactive deployment and hand off M3.
 - **Blocker:** None
-- **Verification:** M3 not run.
+- **Verification:** Restore, Release build, all 137 tests, schema, format and package checks passed.
 
 ## Tracking
 

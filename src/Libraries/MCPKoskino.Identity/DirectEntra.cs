@@ -1,5 +1,6 @@
 using MCPKoskino.Configuration;
 using MCPKoskino.Core;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
@@ -15,12 +16,14 @@ public static class DirectEntra
 {
     /// <summary>Named authorization policy. Apply only after trusted portal routing.</summary>
     public const string Policy = "DirectEntra";
+    internal const string PortalScope = "mcp.access";
 
     /// <summary>Bind the validation scheme to the routed portal before considering any token claims.</summary>
-    public static void AddDirectEntra(this IServiceCollection services, PortalConfiguration graph)
+    public static void AddDirectEntra(this IServiceCollection services, PortalConfiguration graph,
+        Func<HttpContext, string?>? referenceScheme = null)
     {
         var authentication = services.AddAuthentication().AddPolicyScheme(Policy, null, options =>
-            options.ForwardDefaultSelector = context => Scheme(context.Features.GetRequiredFeature<PortalDefinition>()));
+            options.ForwardDefaultSelector = context => referenceScheme?.Invoke(context) ?? Scheme(context.Features.GetRequiredFeature<PortalDefinition>()));
 
         foreach (var portal in graph.Portals.Values.DistinctBy(p => p.Id))
         {
@@ -80,10 +83,25 @@ public static class DirectEntra
             }));
     }
 
+    // Only the code exchange can supply this feature. Never bind front-channel credentials here.
+    private sealed record ExchangedToken(string Value);
+
+    internal static async Task<CallerContext?> ValidateExchangeAsync(HttpContext context, string token)
+    {
+        context.Features.Set(new ExchangedToken(token));
+        var result = await context.AuthenticateAsync(Scheme(context.Features.GetRequiredFeature<PortalDefinition>()));
+        return result.Succeeded ? context.Features.Get<CallerContext>() : null;
+    }
+
     private static string Scheme(PortalDefinition portal) => $"{Policy}:{portal.Id}";
 
     private static Task Receive(MessageReceivedContext context)
     {
+        if (context.HttpContext.Features.Get<ExchangedToken>() is { } exchanged)
+        {
+            context.Token = exchanged.Value;
+            return Task.CompletedTask;
+        }
         var headers = context.Request.Headers.Authorization;
         if (context.Request.Query.ContainsKey("access_token") ||
             (headers.Count > 0 && (headers is not [string value] || !CompactBearer(value))))
@@ -99,17 +117,25 @@ public static class DirectEntra
     private static Task Challenge(JwtBearerChallengeContext context)
     {
         context.HandleResponse();
-        var portal = context.HttpContext.Features.GetRequiredFeature<PortalDefinition>();
+        return Challenge(context.HttpContext, context.AuthenticateFailure is not null);
+    }
+
+    internal static Task Challenge(HttpContext context, bool invalid)
+    {
+        var portal = context.Features.GetRequiredFeature<PortalDefinition>();
         var metadata = new Uri(portal.Origin, "/.well-known/oauth-protected-resource/mcp");
-        var error = context.AuthenticateFailure is null ? "" : ", error=\"invalid_token\"";
+        var error = !invalid ? "" : ", error=\"invalid_token\"";
         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-        context.Response.Headers.WWWAuthenticate = $"Bearer resource_metadata=\"{metadata}\", scope=\"mcp.access\"{error}";
+        context.Response.Headers.WWWAuthenticate = $"Bearer resource_metadata=\"{metadata}\", scope=\"{PortalScope}\"{error}";
         return Task.CompletedTask;
     }
 
-    private static Task Forbidden(ForbiddenContext context)
+    private static Task Forbidden(ForbiddenContext context) => Forbidden(context.HttpContext);
+
+    internal static Task Forbidden(HttpContext context)
     {
-        if (context.HttpContext.Features.Get<PortalAccess>() is { ScopeHint.IsEmpty: false } access &&
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        if (context.Features.Get<PortalAccess>() is { ScopeHint.IsEmpty: false } access &&
             access.ScopeHint.All(scope => scope.All(c => c is >= '!' and <= '~' and not '"' and not '\\')))
             context.Response.Headers.WWWAuthenticate =
                 $"Bearer error=\"insufficient_scope\", scope=\"{string.Join(' ', access.ScopeHint)}\"";

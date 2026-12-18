@@ -1,0 +1,556 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Http;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Protocols;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
+using Microsoft.IdentityModel.Tokens;
+using Npgsql;
+using Xunit;
+
+namespace MCPKoskino.Portal.Host.Tests;
+
+public sealed class OAuthTests(OAuthDatabase database) : IClassFixture<OAuthDatabase>, IAsyncLifetime
+{
+    private readonly ExampleGraph graph = new();
+    private readonly Provider provider = new();
+    private WebApplication one = null!;
+    private WebApplication two = null!;
+    private HttpClient first = null!;
+    private HttpClient second = null!;
+    private NpgsqlConnection db = null!;
+
+    public async ValueTask InitializeAsync()
+    {
+        var connection = await database.CreateAsync(Ct);
+        db = new NpgsqlConnection(connection);
+        await db.OpenAsync(Ct);
+        Configure(graph, connection);
+        one = await StartAsync(graph, provider);
+        two = await StartAsync(graph, provider);
+        first = Http(one);
+        second = Http(two);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        first.Dispose();
+        second.Dispose();
+        await one.DisposeAsync();
+        await two.DisposeAsync();
+        provider.Dispose();
+        await db.DisposeAsync();
+        graph.Dispose();
+    }
+
+    private async Task<object?> Sql(string sql)
+    {
+        await using var command = new NpgsqlCommand(sql, db);
+        return await command.ExecuteScalarAsync(Ct);
+    }
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+    private const string Origin = "https://east.example.org/";
+    private const string Resource = Origin + "mcp";
+    private const string Callback = Origin + "signin-entra/east";
+    private const string Tenant = "11111111-1111-4111-8111-111111111111";
+    private const string Proxy = "44444444-4444-4444-8444-444444444444";
+    private const string Api = "55555555-5555-4555-8555-555555555555";
+    private const string Authority = "https://login.microsoftonline.com/" + Tenant;
+    private const string Issuer = Authority + "/v2.0";
+    private const string Document = "https://client.example.org/oauth.json";
+    private const string Redirect = "http://127.0.0.1:38081/return";
+    private const string Client = "cli";
+    private const string State = "seeded-client-state";
+    private const string Verifier = "seeded-verifier-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+
+    private sealed class Provider : HttpMessageHandler
+    {
+        private readonly RSA key = RSA.Create(2048);
+        internal string? Nonce;
+        internal string? Challenge;
+        internal string? AccessToken;
+        internal string? IdToken;
+        internal string? DocumentOverride;
+        internal int Exchanges;
+        internal int MetadataReads;
+        internal string IdIssuer = Issuer;
+        internal string Scope = "mcp.access";
+        private const string UserId = "99999999-9999-4999-8999-999999999999";
+
+        internal OpenIdConnectConfiguration Configuration()
+        {
+            var parameters = key.ExportParameters(false);
+            var jwk = new JsonWebKey
+            {
+                Kty = "RSA",
+                Kid = "test",
+                N = Base64UrlEncoder.Encode(parameters.Modulus),
+                E = Base64UrlEncoder.Encode(parameters.Exponent)
+            };
+            jwk.AdditionalData.Add("issuer", Issuer);
+            return new()
+            {
+                Issuer = Issuer,
+                AuthorizationEndpoint = Authority + "/oauth2/v2.0/authorize",
+                TokenEndpoint = Authority + "/oauth2/v2.0/token",
+                JsonWebKeySet = new JsonWebKeySet { Keys = { jwk } },
+                SigningKeys = { jwk }
+            };
+        }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.RequestUri!.AbsoluteUri == Document)
+            {
+                MetadataReads++;
+                return new(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(DocumentOverride ?? JsonSerializer.Serialize(new
+                    {
+                        client_id = Document,
+                        client_name = "Controlled client",
+                        redirect_uris = new[] { Redirect },
+                        token_endpoint_auth_method = "none",
+                        grant_types = new[] { "authorization_code" }
+                    }), Encoding.UTF8, "application/json")
+                };
+            }
+            Assert.Equal(Authority + "/oauth2/v2.0/token", request.RequestUri.AbsoluteUri);
+            Assert.Equal(HttpMethod.Post, request.Method);
+            var body = QueryHelpers.ParseQuery(await request.Content!.ReadAsStringAsync(ct));
+            Assert.Equal("seeded-entra-code", body["code"].ToString());
+            Assert.Equal(Proxy, body["client_id"].ToString());
+            Assert.Equal("seeded-entra-secret", body["client_secret"].ToString());
+            Assert.Equal(Callback, body["redirect_uri"].ToString());
+            Assert.Equal(Challenge, Pkce(body["code_verifier"].ToString()));
+            Exchanges++;
+            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var common = new JsonObject
+            {
+                ["iss"] = Issuer,
+                ["aud"] = Api,
+                ["sub"] = "subject",
+                ["tid"] = Tenant,
+                ["oid"] = UserId,
+                ["iat"] = now,
+                ["nbf"] = now - 60,
+                ["exp"] = now + 600,
+                ["ver"] = "2.0"
+            };
+            var user = common.DeepClone();
+            user["iss"] = IdIssuer;
+            user["aud"] = Proxy;
+            user["nonce"] = Nonce;
+            common["azp"] = Proxy;
+            common["scp"] = Scope;
+            common["roles"] = new JsonArray("Operator");
+            common["groups"] = new JsonArray("22222222-2222-4222-8222-222222222222");
+            var credentials = new SigningCredentials(new RsaSecurityKey(key) { KeyId = "test" }, SecurityAlgorithms.RsaSha256);
+            AccessToken = new JsonWebTokenHandler().CreateToken(common.ToJsonString(), credentials);
+            IdToken = new JsonWebTokenHandler().CreateToken(user.ToJsonString(), credentials);
+            return new(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new { access_token = AccessToken, id_token = IdToken, token_type = "Bearer", expires_in = 600 })
+            };
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                key.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+
+    private static void Configure(ExampleGraph graph, string database)
+    {
+        graph.Edit("defaults", f => f["trustedProxies"] = new JsonArray("127.0.0.1"));
+        graph.Edit("portals/east", portal => portal["oauth"] = JsonSerializer.SerializeToNode(new
+        {
+            clientId = Proxy,
+            clientSecret = "proxy_secret",
+            audience = Api,
+            scopes = new[] { "mcp.access" },
+            clients = new[]
+            {
+                new { id = Client, registration = "preRegistered", redirectUris = new[] { Redirect } },
+                new { id = Document, registration = "clientMetadata", redirectUris = new[] { Redirect } }
+            }
+        }));
+        File.WriteAllText(Path.Combine(graph.Secrets, "proxy_secret"), "seeded-entra-secret");
+        File.WriteAllText(Path.Combine(graph.Secrets, "oauth_database"), database);
+        foreach (var name in new[] { "oauth_signing", "oauth_encryption" })
+        {
+            using var rsa = RSA.Create(2048);
+            var request = new CertificateRequest("CN=" + name, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            using var cert = request.CreateSelfSigned(DateTimeOffset.Now.AddMinutes(-1), DateTimeOffset.Now.AddDays(1));
+            File.WriteAllBytes(Path.Combine(graph.Secrets, name + ".pfx"), cert.Export(X509ContentType.Pfx));
+        }
+    }
+
+    private static async Task<WebApplication> StartAsync(ExampleGraph graph, Provider provider)
+    {
+        var app = Program.CreateApplication(["--urls", "http://127.0.0.1:0", .. graph.Arguments]);
+        Assert.Empty(app.Services.GetServices<ILoggerProvider>());
+        var config = new StaticConfigurationManager<OpenIdConnectConfiguration>(provider.Configuration());
+        app.Services.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>().Get("DirectEntra:east").ConfigurationManager = config;
+        var options = app.Services.GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>().Get("EntraSignIn:east");
+        options.ConfigurationManager = config;
+        options.Backchannel = new HttpClient(provider, disposeHandler: false);
+        var metadata = app.Services.GetRequiredService<IOptionsMonitor<HttpClientFactoryOptions>>().Get("ClientMetadata");
+        metadata.HttpMessageHandlerBuilderActions.Add(builder => builder.PrimaryHandler = provider);
+        await app.StartAsync(Ct);
+        return app;
+    }
+
+    private static HttpClient Http(WebApplication app)
+    {
+        var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+        {
+            BaseAddress = new Uri(Assert.Single(app.Urls)),
+            Timeout = TimeSpan.FromSeconds(10)
+        };
+        http.DefaultRequestHeaders.Host = "east.example.org";
+        http.DefaultRequestHeaders.Add("X-Forwarded-Proto", "https");
+        return http;
+    }
+
+    private static string Pkce(string verifier) => WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
+
+    private static Dictionary<string, string?> Request(string client = Client) => new()
+    {
+        ["client_id"] = client,
+        ["redirect_uri"] = Redirect,
+        ["response_type"] = "code",
+        ["resource"] = Resource,
+        ["scope"] = "mcp.access",
+        ["state"] = State,
+        ["code_challenge"] = Pkce(Verifier),
+        ["code_challenge_method"] = "S256"
+    };
+
+    private static string Cookies(HttpResponseMessage response) =>
+        string.Join("; ", response.Headers.GetValues("Set-Cookie").Select(c => c.Split(';')[0]).Where(c => !c.EndsWith('=')));
+
+    private static async Task<(string Path, string Cookies)> Begin(HttpClient first, Provider provider, string client)
+    {
+        using var start = await first.GetAsync(QueryHelpers.AddQueryString("/authorize", Request(client)), Ct);
+        Assert.Equal(HttpStatusCode.Redirect, start.StatusCode);
+        var location = start.Headers.Location!;
+        Assert.Equal(Authority + "/oauth2/v2.0/authorize", location.GetLeftPart(UriPartial.Path));
+        var query = QueryHelpers.ParseQuery(location.Query);
+        Assert.Equal(Callback, query["redirect_uri"].ToString());
+        Assert.Contains(Resource + "/mcp.access", query["scope"].ToString().Split(' '));
+        Assert.Equal("S256", query["code_challenge_method"].ToString());
+        Assert.Equal(Proxy, query["client_id"].ToString());
+        Assert.DoesNotContain(State, location.AbsoluteUri);
+        provider.Challenge = query["code_challenge"].ToString();
+        Assert.NotEqual(Pkce(Verifier), provider.Challenge);
+        provider.Nonce = query["nonce"].ToString();
+        Assert.NotEmpty(provider.Nonce);
+        return ("/signin-entra/east?code=seeded-entra-code&state=" + Uri.EscapeDataString(query["state"].ToString()), Cookies(start));
+    }
+
+    private static async Task<HttpResponseMessage> Send(HttpClient http, string path, string cookies,
+        Dictionary<string, string>? form = null)
+    {
+        using var request = new HttpRequestMessage(form is null ? HttpMethod.Get : HttpMethod.Post, path);
+        if (cookies.Length > 0)
+            request.Headers.Add("Cookie", cookies);
+        if (form is not null)
+            request.Content = new FormUrlEncodedContent(form);
+        return await http.SendAsync(request, Ct);
+    }
+
+    private async Task<(string Csrf, string Cookie)> Wizard(string client = Client)
+    {
+        var callback = await Begin(first, provider, client);
+        using var wizard = await Send(second, callback.Path, callback.Cookies);
+        Assert.Equal(HttpStatusCode.OK, wizard.StatusCode);
+        Assert.Null(wizard.Headers.Location);
+        var html = await wizard.Content.ReadAsStringAsync(Ct);
+        Assert.Contains("Finish", html);
+        Assert.DoesNotContain("seeded-", html);
+        Assert.DoesNotContain(provider.AccessToken!, html);
+        var csrf = Regex.Match(html, "name=\"csrf\" value=\"([^\"]+)\"").Groups[1].Value;
+        Assert.True(wizard.Headers.CacheControl!.NoStore);
+        Assert.Equal("no-referrer", Assert.Single(wizard.Headers.GetValues("Referrer-Policy")));
+        return (csrf, Cookies(wizard));
+    }
+
+    private Task<HttpResponseMessage> Finish((string Csrf, string Cookie) wizard, string action = "finish") =>
+        Send(first, "/finish", wizard.Cookie, new() { ["action"] = action, ["csrf"] = wizard.Csrf });
+
+    private async Task<string> Code(string client = Client)
+    {
+        using var finish = await Finish(await Wizard(client));
+        Assert.Equal(HttpStatusCode.Redirect, finish.StatusCode);
+        var location = finish.Headers.Location!;
+        Assert.Equal(Redirect, location.GetLeftPart(UriPartial.Path));
+        var query = QueryHelpers.ParseQuery(location.Query);
+        Assert.Equal(Origin, query["iss"].ToString());
+        Assert.Equal(State, query["state"].ToString());
+        Assert.Equal(3, query.Count);
+        return query["code"].ToString();
+    }
+
+    private static Dictionary<string, string> Redemption(string code, string client = Client) => new()
+    {
+        ["client_id"] = client,
+        ["redirect_uri"] = Redirect,
+        ["code"] = code,
+        ["grant_type"] = "authorization_code",
+        ["resource"] = Resource,
+        ["code_verifier"] = Verifier
+    };
+
+    private static async Task<string> Redeem(HttpClient http, string code, string client = Client)
+    {
+        using var response = await http.PostAsync("/token", new FormUrlEncodedContent(Redemption(code, client)), Ct);
+        var body = await response.Content.ReadAsStringAsync(Ct);
+        Assert.True(response.IsSuccessStatusCode, body);
+        Assert.DoesNotContain("seeded-", body);
+        Assert.DoesNotContain(code, body);
+        var token = JsonNode.Parse(body)!;
+        Assert.False(token.AsObject().ContainsKey("refresh_token"));
+        Assert.False(token.AsObject().ContainsKey("id_token"));
+        Assert.Equal("Bearer", token["token_type"]!.ToString());
+        Assert.Equal("mcp.access", token["scope"]?.ToString());
+        Assert.InRange((int)token["expires_in"]!, 1, 600);
+        var value = token["access_token"]!.ToString();
+        Assert.Matches("^[a-zA-Z0-9_-]{43}$", value);
+        return value;
+    }
+
+    private static async Task List(HttpClient http, string token, HttpStatusCode expected)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/mcp");
+        request.Headers.Add("Accept", "application/json, text/event-stream");
+        request.Headers.Add("MCP-Protocol-Version", "2026-07-28");
+        request.Headers.Add("MCP-Method", "tools/list");
+        request.Headers.Add("Authorization", "Bearer " + token);
+        request.Content = new StringContent("""
+            {"jsonrpc":"2.0","id":13,"method":"tools/list","params":{"_meta":{
+                "io.modelcontextprotocol/protocolVersion":"2026-07-28",
+                "io.modelcontextprotocol/clientCapabilities":{}}}}
+            """, Encoding.UTF8, "application/json");
+        using var response = await http.SendAsync(request, Ct);
+        Assert.Equal(expected, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync(Ct);
+        Assert.DoesNotContain(token, body + response.Headers);
+        if (expected == HttpStatusCode.OK)
+            Assert.Contains("\"tools\":[]", body);
+        else
+            Assert.Empty(body);
+    }
+
+    [Fact]
+    public async Task BrowserAndReferenceFlowCanMoveBetweenReplicas()
+    {
+        var code = await Code();
+        var access = await Redeem(second, code);
+        await List(first, access, HttpStatusCode.OK);
+        await List(second, provider.AccessToken!, HttpStatusCode.OK);
+        await one.StopAsync(Ct);
+        await two.StopAsync(Ct);
+
+        await using var restarted = await StartAsync(graph, provider);
+        using var fresh = Http(restarted);
+        await List(fresh, access, HttpStatusCode.OK);
+        Assert.Equal(2L, await Sql("""SELECT count(*) FROM "OpenIddictApplications" """));
+        Assert.Equal(1L, await Sql("""SELECT count(*) FROM "__EFMigrationsHistory" """));
+        Assert.Equal(1L, await Sql("""SELECT count(*) FROM "OpenIddictAuthorizations" """));
+        var persisted = (string)(await Sql("""
+            SELECT string_agg(row_to_json(t)::text, '') FROM "OpenIddictTokens" t
+            """))!;
+        foreach (var secret in new[] { code, access, provider.AccessToken!, Verifier, State, "99999999-9999" })
+            Assert.DoesNotContain(secret, persisted);
+        var keyRing = (string)(await Sql("""SELECT "Xml" FROM "DataProtectionKeys" LIMIT 1"""))!;
+        Assert.Contains("EncryptedData", keyRing);
+    }
+
+    [Fact]
+    public async Task DiscoveryAndBothRegistrationPathsUseCanonicalOrigins()
+    {
+        first.DefaultRequestHeaders.Host = "alias.example.org";
+        foreach (var suffix in new[] { "", "/mcp" })
+        {
+            var metadata = await first.GetFromJsonAsync<JsonObject>("/.well-known/oauth-protected-resource" + suffix, Ct);
+            Assert.Equal(Resource, metadata!["resource"]!.ToString());
+            Assert.Equal(Origin, metadata["authorization_servers"]![0]!.ToString());
+            Assert.Equal("mcp.access", metadata["scopes_supported"]![0]!.ToString());
+        }
+        var issuer = await first.GetFromJsonAsync<JsonObject>("/.well-known/oauth-authorization-server", Ct);
+        Assert.Equal(Origin, issuer!["issuer"]!.ToString());
+        Assert.Equal(Origin + "authorize", issuer["authorization_endpoint"]!.ToString());
+        Assert.Equal(Origin + "token", issuer["token_endpoint"]!.ToString());
+        Assert.Equal(Origin + "revoke", issuer["revocation_endpoint"]!.ToString());
+        Assert.True((bool)issuer["client_id_metadata_document_supported"]!);
+        Assert.False(issuer.ContainsKey("registration_endpoint"));
+        Assert.Equal("S256", Assert.Single(issuer["code_challenge_methods_supported"]!.AsArray())!.ToString());
+        first.DefaultRequestHeaders.Host = "east.example.org";
+        var token = await Redeem(second, await Code(Document), Document);
+        await List(first, token, HttpStatusCode.OK);
+        Assert.True(provider.MetadataReads > 0);
+    }
+
+    [Fact]
+    public async Task RejectsUntrustedOrAmbiguousRequestsBeforeRedirection()
+    {
+        foreach (var (key, value) in new[]
+        {
+            ("client_id", "https://127.0.0.1/metadata"), ("redirect_uri", "http://127.0.0.1:38081/wrong"),
+            ("redirect_uri", "http://localhost:38081/return"), ("redirect_uri", "https://other.example.org/return"),
+            ("redirect_uri", Redirect + "#fragment"), ("scope", "openid"), ("resource", Origin),
+            ("state", ""), ("code_challenge_method", "plain"), ("code_challenge", "short")
+        })
+        {
+            var request = Request();
+            request[key] = value;
+            using var response = await first.GetAsync(QueryHelpers.AddQueryString("/authorize", request), Ct);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Null(response.Headers.Location);
+        }
+        Assert.Equal(0, provider.MetadataReads);
+        var url = QueryHelpers.AddQueryString("/authorize", Request(Document));
+        foreach (var invalid in new[]
+        {
+            "{}", "{", """{"client_id":"wrong","client_name":"name","redirect_uris":["http://127.0.0.1:38081/return"],"token_endpoint_auth_method":"none"}""",
+            """{"client_id":"https://client.example.org/oauth.json","client_name":"name","redirect_uris":["https://other.example.org/return"],"token_endpoint_auth_method":"none"}""",
+            """{"client_id":"https://client.example.org/oauth.json","client_name":"name","redirect_uris":["http://127.0.0.1:38081/return"],"token_endpoint_auth_method":"client_secret_basic"}"""
+        })
+        {
+            provider.DocumentOverride = invalid;
+            using var response = await first.GetAsync(url, Ct);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Null(response.Headers.Location);
+        }
+        Assert.Equal(5, provider.MetadataReads);
+    }
+
+    [Fact]
+    public async Task CallbackRequiresBoundBrowserIssuerNonceAndPolicy()
+    {
+        var callback = await Begin(first, provider, Client);
+        var payload = (string)(await Sql("""SELECT "Payload" FROM "Interactions" """))!;
+        Assert.DoesNotContain(State, payload);
+        Assert.DoesNotContain(Pkce(Verifier), payload);
+        using var foreign = await Send(second, callback.Path, "");
+        Assert.Equal(HttpStatusCode.BadRequest, foreign.StatusCode);
+        Assert.Equal(0, provider.Exchanges);
+        using var wizard = await Send(second, callback.Path, callback.Cookies);
+        Assert.Equal(HttpStatusCode.OK, wizard.StatusCode);
+        using var replayed = await Send(first, callback.Path, callback.Cookies);
+        Assert.Equal(HttpStatusCode.BadRequest, replayed.StatusCode);
+        Assert.Equal(1, provider.Exchanges);
+
+        callback = await Begin(first, provider, Client);
+        using var mismatch = await Send(second, callback.Path + "&iss=https://other.example.org/", callback.Cookies);
+        Assert.Equal(HttpStatusCode.BadRequest, mismatch.StatusCode);
+        callback = await Begin(first, provider, Client);
+        provider.IdIssuer = "https://other.example.org/";
+        using var wrong = await Send(second, callback.Path, callback.Cookies);
+        Assert.Equal(HttpStatusCode.BadRequest, wrong.StatusCode);
+        provider.IdIssuer = Issuer;
+        callback = await Begin(first, provider, Client);
+        provider.Nonce = "wrong";
+        using var nonce = await Send(second, callback.Path, callback.Cookies);
+        Assert.Equal(HttpStatusCode.BadRequest, nonce.StatusCode);
+        provider.Scope = "insufficient";
+        callback = await Begin(first, provider, Client);
+        using var denied = await Send(second, callback.Path, callback.Cookies);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.Equal(0L, await Sql("""SELECT count(*) FROM "OpenIddictTokens" """));
+    }
+
+    [Fact]
+    public async Task ExpiryCancellationAndCrossTabMixupsCannotIssueCodes()
+    {
+        var callback = await Begin(first, provider, Client);
+        using var refused = await Send(first, callback.Path.Replace("code=seeded-entra-code", "error=access_denied"), callback.Cookies);
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        using var afterRefusal = await Send(second, callback.Path, callback.Cookies);
+        Assert.Equal(HttpStatusCode.BadRequest, afterRefusal.StatusCode);
+        callback = await Begin(first, provider, Client);
+        await Sql("""UPDATE "Interactions" SET "ExpiresAt" = now() - interval '1 minute' """);
+        using var expired = await Send(second, callback.Path, callback.Cookies);
+        Assert.Equal(HttpStatusCode.BadRequest, expired.StatusCode);
+        Assert.Equal(0, provider.Exchanges);
+        var tab = await Wizard();
+        var other = await Wizard();
+        using var mixed = await Finish((tab.Csrf, other.Cookie));
+        Assert.Equal(HttpStatusCode.BadRequest, mixed.StatusCode);
+        using var cancelled = await Finish(tab, "cancel");
+        Assert.Equal(HttpStatusCode.Redirect, cancelled.StatusCode);
+        var response = QueryHelpers.ParseQuery(cancelled.Headers.Location!.Query);
+        Assert.Equal("access_denied", response["error"].ToString());
+        Assert.False(response.ContainsKey("code"));
+        using var replay = await Finish(tab);
+        Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
+        await Sql("""UPDATE "Interactions" SET "ExpiresAt" = now() - interval '1 minute' """);
+        using var late = await Finish(other);
+        Assert.Equal(HttpStatusCode.BadRequest, late.StatusCode);
+        Assert.Equal(0L, await Sql("""SELECT count(*) FROM "OpenIddictTokens" """));
+    }
+
+    [Fact]
+    public async Task CodeIsBoundToClientResourceRedirectAndVerifierAndRedeemableOnlyOnce()
+    {
+        foreach (var (name, value) in new[]
+        {
+            ("client_id", Document), ("resource", "https://west.example.org/mcp"),
+            ("redirect_uri", "http://127.0.0.1:38082/return"), ("code_verifier", Verifier + "wrong")
+        })
+        {
+            var form = Redemption(await Code());
+            form[name] = value;
+            using var response = await second.PostAsync("/token", new FormUrlEncodedContent(form), Ct);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            var body = await response.Content.ReadAsStringAsync(Ct);
+            Assert.DoesNotContain("access_token", body);
+            Assert.DoesNotContain("seeded-", body);
+        }
+        var code = await Code();
+        _ = await Redeem(second, code);
+        using var replay = await first.PostAsync("/token", new FormUrlEncodedContent(Redemption(code)), Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
+    }
+
+    [Fact]
+    public async Task CredentialsAreNotInterchangeable()
+    {
+        var code = await Code();
+        var direct = one.Services.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>().Get("DirectEntra:east");
+        var calls = 0;
+        var receive = direct.Events.OnMessageReceived;
+        direct.Events.OnMessageReceived = context =>
+        {
+            calls++;
+            return receive(context);
+        };
+        await List(first, code, HttpStatusCode.Unauthorized);
+        Assert.Equal(0, calls);
+        var reference = await Redeem(second, code);
+        await List(first, provider.IdToken!, HttpStatusCode.Unauthorized);
+        await List(first, reference + ".a.b", HttpStatusCode.Unauthorized);
+        await List(first, new string('A', 43), HttpStatusCode.Unauthorized);
+        await List(first, reference, HttpStatusCode.OK);
+        Assert.Equal(2, calls);
+        using var response = await first.PostAsync("/token", new FormUrlEncodedContent(Redemption(reference)), Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+}

@@ -1,0 +1,247 @@
+using System.Data.Common;
+using MCPKoskino.Configuration;
+using MCPKoskino.Identity;
+using Microsoft.AspNetCore;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using OpenIddict.Abstractions;
+using OpenIddict.Server;
+using OpenIddict.Server.AspNetCore;
+
+namespace MCPKoskino.OAuth;
+
+/// <summary>Install between trusted routing and endpoint authorization, including authentication middleware.</summary>
+public static class OAuthEndpoints
+{
+    private const string Server = OpenIddictServerAspNetCoreDefaults.AuthenticationScheme;
+    private static readonly string[] AuthorizationFields =
+        ["client_id", "redirect_uri", "resource", "response_type", "scope", "state", "code_challenge", "code_challenge_method"];
+
+    /// <summary>Validate the portal-specific request before OpenIddict can redirect to any registered client.</summary>
+    public static void UsePortalAuthentication(this IApplicationBuilder app)
+    {
+        app.Use(PrepareAsync);
+        app.UseAuthentication();
+        app.Use(CompleteAsync);
+    }
+
+    private static async Task PrepareAsync(HttpContext http, RequestDelegate next)
+    {
+        var request = http.Request;
+        var portal = http.Features.Get<PortalDefinition>();
+        if (portal is null)
+        {
+            await next(http);
+            return;
+        }
+
+        var path = request.Path.Value!;
+        var oauth = path.TrimEnd('/').ToLowerInvariant() is "/authorize" or "/finish" or "/token" or "/revoke"
+            || request.Path.StartsWithSegments("/signin-entra") || request.Path.StartsWithSegments("/.well-known");
+        if (!oauth && ReferenceBearer.Select(http) is null)
+        {
+            await next(http);
+            return;
+        }
+        try
+        {
+            if (oauth)
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                http.Response.Headers["Referrer-Policy"] = "no-referrer";
+                http.Response.Headers.ContentSecurityPolicy = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'";
+                if (portal.OAuth is null)
+                {
+                    http.Response.StatusCode = 404;
+                    return;
+                }
+                if (HttpMethods.IsGet(request.Method) && Metadata(path, portal) is { } metadata)
+                {
+                    await http.Response.WriteAsJsonAsync(metadata, http.RequestAborted);
+                    return;
+                }
+                if (request.Headers.ContainsKey("Authorization") || !await ValidRequestAsync(http, portal))
+                {
+                    await ErrorAsync(http, "invalid_request");
+                    return;
+                }
+            }
+            await next(http);
+        }
+        catch (InvalidDataException) when (!http.Response.HasStarted)
+        {
+            await ErrorAsync(http, "invalid_request");
+        }
+        catch (Exception ex) when (!http.Response.HasStarted && !http.RequestAborted.IsCancellationRequested &&
+            ex is DbException or DbUpdateException or TimeoutException or HttpRequestException or
+                OperationCanceledException or System.Security.Cryptography.CryptographicException or InvalidOperationException)
+        {
+            http.Response.Clear();
+            http.Response.Headers.CacheControl = "no-store";
+            http.Response.StatusCode = 503;
+        }
+    }
+
+    private static object? Metadata(string path, PortalDefinition portal)
+    {
+        var issuer = portal.Origin.AbsoluteUri;
+        var scopes = new[] { OAuthProxy.Scope };
+        return path switch
+        {
+            "/.well-known/oauth-protected-resource" or "/.well-known/oauth-protected-resource/mcp" => new
+            {
+                resource = portal.Resource.AbsoluteUri,
+                authorization_servers = new[] { issuer },
+                scopes_supported = scopes,
+                bearer_methods_supported = new[] { "header" }
+            },
+            "/.well-known/oauth-authorization-server" => new
+            {
+                issuer,
+                authorization_endpoint = issuer + "authorize",
+                token_endpoint = issuer + "token",
+                revocation_endpoint = issuer + "revoke",
+                response_types_supported = new[] { "code" },
+                grant_types_supported = new[] { "authorization_code" },
+                scopes_supported = scopes,
+                token_endpoint_auth_methods_supported = new[] { "none" },
+                revocation_endpoint_auth_methods_supported = new[] { "none" },
+                code_challenge_methods_supported = new[] { "S256" },
+                authorization_response_iss_parameter_supported = true,
+                client_id_metadata_document_supported = portal.OAuth!.Clients.Values.Any(c => c.UsesMetadata)
+            },
+            _ => null
+        };
+    }
+
+    private static async Task<bool> ValidRequestAsync(HttpContext http, PortalDefinition portal)
+    {
+        var request = http.Request;
+        var config = portal.OAuth!;
+        if (request.Path.Value == EntraSignIn.Callback(portal))
+            return HttpMethods.IsGet(request.Method) && request.Query.All(pair => pair.Value.Count == 1) &&
+                request.Query.ContainsKey("state") && request.Query.ContainsKey("code") != request.Query.ContainsKey("error");
+
+        if (HttpMethods.IsPost(request.Method) && !request.QueryString.HasValue &&
+            request.ContentType?.Split(';')[0].Trim() == "application/x-www-form-urlencoded")
+        {
+            var form = await request.ReadFormAsync(new FormOptions
+            {
+                KeyLengthLimit = 64,
+                ValueCountLimit = 16,
+                ValueLengthLimit = 4096
+            }, http.RequestAborted);
+            if (form.Any(pair => pair.Value.Count != 1))
+                return false;
+            if (request.Path.Value == "/finish")
+            {
+                if (!await ResumeAsync(http, portal, form))
+                    return false;
+            }
+            else
+            {
+                if (!config.Clients.TryGetValue(form["client_id"].ToString(), out var client))
+                    return false;
+                return request.Path.Value switch
+                {
+                    "/token" => form.Count == 6 && form["grant_type"] == "authorization_code" &&
+                        form["resource"] == portal.Resource.AbsoluteUri && form.ContainsKey("code") &&
+                        form["code_verifier"] is [string verifier] && verifier.Length is >= 43 and <= 128 &&
+                        verifier.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or '~') &&
+                        await RedirectAsync(http, client, form["redirect_uri"].ToString()),
+                    "/revoke" => form.ContainsKey("token") &&
+                        form.Keys.All(key => key is "client_id" or "token" or "token_type_hint"),
+                    _ => false
+                };
+            }
+        }
+
+        var query = request.Query;
+        return request.Path.Value == "/authorize" && HttpMethods.IsGet(request.Method) &&
+            query.Count == AuthorizationFields.Length &&
+            query.All(p => AuthorizationFields.Contains(p.Key) && p.Value is [string value] &&
+                !string.IsNullOrWhiteSpace(value) && !value.Any(char.IsControl)) &&
+            query["resource"] == portal.Resource.AbsoluteUri && query["scope"] == OAuthProxy.Scope &&
+            query["response_type"] == "code" && query["code_challenge_method"] == "S256" &&
+            query["code_challenge"] is [string challenge] && challenge.Length == 43 &&
+            challenge.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') &&
+            config.Clients.TryGetValue(query["client_id"].ToString(), out var registration) &&
+            await RedirectAsync(http, registration, query["redirect_uri"].ToString());
+    }
+
+    private static Task<bool> RedirectAsync(HttpContext http, InteractiveAuthorization.Client client, string redirect) =>
+        http.RequestServices.GetRequiredService<ClientMetadata>().AllowsAsync(client, redirect, http.RequestAborted);
+
+    private static async Task<bool> ResumeAsync(HttpContext http, PortalDefinition portal, IFormCollection form)
+    {
+        if (form.Count != 2 || form["action"] is not ["finish" or "cancel"] ||
+            form["csrf"] is not [string csrf] || csrf.Length != 43 ||
+            http.Request.Cookies["__Host-finish." + csrf] is not { Length: 43 } browser)
+            return false;
+        var pending = await http.RequestServices.GetRequiredService<InteractionStore>()
+            .TakeAsync(portal, "wizard", csrf + browser, http.RequestAborted);
+        if (pending?.Caller is null)
+            return false;
+        http.Response.Cookies.Delete("__Host-finish." + csrf, new CookieOptions { Path = "/", Secure = true });
+        http.Features.Set(pending);
+        // Re-run the entire authorization request through OpenIddict with server-held parameters.
+        http.Request.Path = "/authorize";
+        http.Request.Method = "GET";
+        http.Request.QueryString = new QueryString(pending.Query);
+        return true;
+    }
+
+    private static async Task CompleteAsync(HttpContext http, RequestDelegate next)
+    {
+        var type = http.GetOpenIddictServerEndpointType();
+        if (type is not (OpenIddictServerEndpointType.Authorization or OpenIddictServerEndpointType.Token))
+        {
+            await next(http);
+            return;
+        }
+
+        var request = http.GetOpenIddictServerRequest()!;
+        var portal = http.Features.GetRequiredFeature<PortalDefinition>();
+        var now = http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
+        if (type == OpenIddictServerEndpointType.Authorization)
+        {
+            if (http.Features.Get<InteractionStore.Pending>() is not { } pending)
+            {
+                await EntraSignIn.StartAsync(http, portal, request.ClientId!);
+                return;
+            }
+            var owner = pending.Caller!;
+            if (http.Request.Form["action"] != "finish" || pending.Deadline <= now ||
+                owner.OAuthClientId != request.ClientId || !PortalSession.Matches(owner, portal, now) ||
+                !PortalAccess.Evaluate(portal, owner).Allowed)
+            {
+                await http.ForbidAsync(Server);
+                return;
+            }
+            await http.SignInAsync(Server, PortalSession.Create(owner, portal));
+            return;
+        }
+
+        var result = await http.AuthenticateAsync(Server);
+        if (result.Principal is not { } principal ||
+            PortalSession.Read(principal, portal, now, access: false) is not { } caller ||
+            caller.OAuthClientId != request.ClientId || !PortalAccess.Evaluate(portal, caller).Allowed ||
+            caller.ExpiresAt - now <= TimeSpan.FromSeconds(1))
+        {
+            await ErrorAsync(http, "invalid_grant");
+            return;
+        }
+        principal.SetAccessTokenLifetime(caller.ExpiresAt - now - TimeSpan.FromSeconds(1));
+        await http.SignInAsync(Server, principal);
+    }
+
+    private static Task ErrorAsync(HttpContext http, string error)
+    {
+        http.Response.StatusCode = 400;
+        return http.Response.WriteAsJsonAsync(new { error }, http.RequestAborted);
+    }
+}

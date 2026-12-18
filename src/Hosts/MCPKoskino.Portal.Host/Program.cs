@@ -1,6 +1,7 @@
 using MCPKoskino.Configuration;
 using MCPKoskino.Core;
 using MCPKoskino.Identity;
+using MCPKoskino.OAuth;
 using ModelContextProtocol.AspNetCore;
 using ModelContextProtocol.Protocol;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -16,7 +17,7 @@ public static class Program
         if (args is ["--validate", ..])
         {
             var builder = CreateBuilder(args[1..]);
-            if (Load(builder.Configuration, out _) is null)
+            if (Load(builder.Configuration, out _, out _) is null)
                 return 1;
             Console.WriteLine($"{Product.Name} configuration valid");
             return 0;
@@ -37,18 +38,22 @@ public static class Program
         return builder;
     }
 
-    private static PortalConfiguration? Load(IConfiguration configuration, out string? failure)
+    private static PortalConfiguration? Load(IConfiguration configuration, out string? failure,
+        out OAuthCredentials? credentials)
     {
+        credentials = null;
         try
         {
-            var graph = ConfigurationLoader.Load(configuration["ConfigDirectory"] ?? "config",
-                configuration["SecretDirectory"] ?? "/run/secrets");
+            var directory = configuration["SecretDirectory"] ?? "/run/secrets";
+            var graph = ConfigurationLoader.Load(configuration["ConfigDirectory"] ?? "config", directory);
+            if (graph.Portals.Values.Any(p => p.OAuth is not null))
+                credentials = OAuthCredentials.Load(directory);
             foreach (var warning in graph.Warnings)
                 Console.Error.WriteLine(warning);
             failure = null;
             return graph;
         }
-        catch (ConfigurationException error)
+        catch (Exception error) when (error is ConfigurationException or InvalidDataException)
         {
             failure = error.Message;
             Console.Error.WriteLine(failure);
@@ -60,11 +65,11 @@ public static class Program
     public static WebApplication CreateApplication(string[] args)
     {
         var builder = CreateBuilder(args);
-        var graph = Load(builder.Configuration, out var failure);
+        var graph = Load(builder.Configuration, out var failure, out var credentials);
         if (graph is not null)
         {
             builder.Services.AddSingleton(graph);
-            builder.Services.AddDirectEntra(graph);
+            builder.Services.AddPortalAuthentication(graph, credentials);
             builder.Services.AddMcpServer(options => options.ServerInfo = new Implementation
             {
                 Name = Product.Name,
@@ -78,7 +83,7 @@ public static class Program
         app.Use((context, next) => PortalRouting.InvokeAsync(context, graph, next));
         if (graph is not null)
         {
-            app.UseAuthentication();
+            app.UsePortalAuthentication();
             app.UseAuthorization();
             app.MapMcp("/mcp").RequireAuthorization(DirectEntra.Policy);
         }
