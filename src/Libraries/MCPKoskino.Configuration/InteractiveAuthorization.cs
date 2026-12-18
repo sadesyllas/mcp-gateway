@@ -1,0 +1,69 @@
+using System.Collections.Frozen;
+using System.Collections.Immutable;
+
+namespace MCPKoskino.Configuration;
+
+/// <summary>One Entra web application and the public MCP clients trusted by a portal.</summary>
+public sealed record InteractiveAuthorization(Guid ClientId, BackendAuthentication.ProtectedValue ClientSecret,
+    Guid Audience, ImmutableArray<string> Scopes, FrozenDictionary<string, InteractiveAuthorization.Client> Clients)
+{
+    /// <summary>A pinned client ID. Document-based clients must also prove the callback through their metadata.</summary>
+    public sealed record Client(string Id, bool UsesMetadata, ImmutableArray<string> Redirects)
+    {
+        /// <summary>RFC 8252 permits a runtime port only for numeric native loopback redirects.</summary>
+        public static string? RegistrationUri(string value)
+        {
+            if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || !uri.IsWellFormedOriginalString() ||
+                uri.UserInfo.Length != 0 || value.IndexOfAny(['#', '?', '\\']) >= 0 ||
+                uri.Port == 0 || uri.AbsoluteUri != value)
+                return null;
+            if (uri.Scheme == "https")
+                return value;
+            return uri.Scheme == "http" && uri.Host is "127.0.0.1" or "[::1]"
+                ? $"http://{uri.Host}{uri.AbsolutePath}" : null;
+        }
+    }
+
+    internal static InteractiveAuthorization? Read(Field root, AuthenticationReader secrets,
+        ImmutableArray<Guid> audiences, AccessPolicy policy)
+    {
+        if (root.Missing)
+            return null;
+        root.Object("clientId", "clientSecret", "audience", "scopes", "clients");
+        var client = root["clientId"].GuidValue();
+        var audience = root["audience"].GuidValue();
+        var scopes = root["scopes"].List(f => f.IdentifierWithDots());
+        if (!audiences.Contains(audience) || audiences.Contains(client) ||
+            !policy.AnyOf.Any(rule => !rule.IsApplication &&
+                (rule.ClientIds.IsEmpty || rule.ClientIds.Contains(client)) &&
+                (rule.Audiences.IsEmpty || rule.Audiences.Contains(audience)) &&
+                rule.RequiredScopes.All(scopes.Contains)))
+            throw root.Error("incompatible delegated registration or scopes");
+
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        var clients = root["clients"].List(item =>
+        {
+            item.Object("id", "registration", "redirectUris");
+            var document = item["registration"].Token() switch
+            {
+                "preRegistered" => false,
+                "clientMetadata" => true,
+                _ => throw item["registration"].Error()
+            };
+            var id = document ? Destination.Https(item["id"]).AbsoluteUri : item["id"].IdentifierWithDots();
+            if (id.Length > 100 || !ids.Add(id) || id != item["id"].Token() ||
+                (document && new Uri(id).AbsolutePath == "/"))
+                throw item["id"].Error("invalid or duplicate client identifier");
+            var redirects = item["redirectUris"].List(field =>
+            {
+                var value = field.Token();
+                if (value.StartsWith("https:", StringComparison.Ordinal))
+                    _ = Destination.Https(field);
+                return Client.RegistrationUri(value) ?? throw field.Error("expected HTTPS or an IP loopback redirect");
+            });
+            return new Client(id, document, redirects);
+        });
+        return new(client, secrets.Secret(root["clientSecret"]), audience, scopes,
+            clients.ToFrozenDictionary(c => c.Id, StringComparer.Ordinal));
+    }
+}

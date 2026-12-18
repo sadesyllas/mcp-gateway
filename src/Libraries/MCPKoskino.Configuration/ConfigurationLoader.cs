@@ -46,7 +46,7 @@ public static partial class ConfigurationLoader
         var lookup = new Dictionary<string, PortalDefinition>(StringComparer.OrdinalIgnoreCase);
         Definitions(directory, "portals", (root, id) =>
         {
-            root.Object("version", "id", "hosts", "origin", "apiAudiences", "policy", "backends");
+            root.Object("version", "id", "hosts", "origin", "apiAudiences", "policy", "backends", "oauth");
             var origin = Destination.Https(root["origin"], origin: true);
             var hosts = root["hosts"].List(Destination.Authority);
             if (!hosts.Contains(origin.Authority))
@@ -66,7 +66,8 @@ public static partial class ConfigurationLoader
                 warnings.Add($"Warning: {id}/{backend.Id} enables nonstandard opaqueHeaderRelay");
             }
 
-            var portal = new PortalDefinition(id, origin, hosts, audiences, policy, ordered);
+            var portal = new PortalDefinition(id, origin, hosts, audiences, policy, ordered,
+                InteractiveAuthorization.Read(root["oauth"], credentials, audiences, policy));
             foreach (var host in hosts)
                 if (!lookup.TryAdd(host, portal))
                     throw root["hosts"].Error("duplicate authority");

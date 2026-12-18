@@ -75,11 +75,15 @@ internal readonly record struct Field(JsonElement Element, string Path)
         return value.Any(char.IsWhiteSpace) ? throw Error() : value;
     }
 
-    internal string Identifier()
+    internal string Identifier() => Identifier(allowDots: false);
+
+    internal string IdentifierWithDots() => Identifier(allowDots: true);
+
+    private string Identifier(bool allowDots)
     {
         var value = Token();
         if (value.Length > 64 || !char.IsAsciiLetterOrDigit(value[0]) ||
-            value.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '-' and not '_'))
+            value.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '-' and not '_' && !(allowDots && c == '.')))
             throw Error();
         return value;
     }
@@ -111,6 +115,8 @@ internal readonly record struct Field(JsonElement Element, string Path)
         return items.MoveToImmutable();
     }
 
-    internal ImmutableArray<Guid> Guids(bool optional = false) => List(item =>
-        Guid.TryParseExact(item.Token(), "D", out var value) && value != Guid.Empty ? value : throw item.Error(), optional);
+    internal Guid GuidValue() => Guid.TryParseExact(Token(), "D", out var value) && value != Guid.Empty
+        ? value : throw Error();
+
+    internal ImmutableArray<Guid> Guids(bool optional = false) => List(item => item.GuidValue(), optional);
 }

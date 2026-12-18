@@ -9,7 +9,8 @@ public sealed record PortalDefinition(
     ImmutableArray<string> Hosts,
     ImmutableArray<Guid> ApiAudiences,
     AccessPolicy Policy,
-    ImmutableArray<BackendDefinition> Backends)
+    ImmutableArray<BackendDefinition> Backends,
+    InteractiveAuthorization? OAuth = null)
 {
     /// <summary>The exact resource identifier for MCP requests to this portal.</summary>
     public Uri Resource { get; } = new(Origin, "/mcp");

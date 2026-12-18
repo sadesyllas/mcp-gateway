@@ -94,7 +94,7 @@ internal sealed class AuthenticationReader(string secretDirectory)
         return value;
     }
 
-    private ProtectedValue Secret(Field reference)
+    internal ProtectedValue Secret(Field reference)
     {
         var name = reference.Identifier();
         try

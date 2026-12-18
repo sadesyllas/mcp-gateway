@@ -131,6 +131,27 @@
         }
       }
     },
+    "interactive": {
+      "type": "object", "additionalProperties": false,
+      "required": ["clientId", "clientSecret", "audience", "scopes", "clients"],
+      "properties": {
+        "clientId": { "type": "string", "format": "uuid" },
+        "clientSecret": { "$ref": "#/$defs/id", "description": "Proxy Entra secret filename." },
+        "audience": { "type": "string", "format": "uuid" },
+        "scopes": { "$ref": "#/$defs/nonempty" },
+        "clients": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["id", "registration", "redirectUris"],
+            "properties": {
+              "id": { "$ref": "#/$defs/token", "maxLength": 100 },
+              "registration": { "enum": ["preRegistered", "clientMetadata"] },
+              "redirectUris": { "$ref": "#/$defs/nonempty", "description": "Exact HTTPS or IP loopback callbacks. Only loopback ports may vary." }
+            }
+          }
+        }
+      }
+    },
     "portal": {
       "type": "object", "additionalProperties": false,
       "required": ["version", "id", "hosts", "origin", "apiAudiences", "policy", "backends"],
@@ -141,6 +162,7 @@
         "origin": { "$ref": "#/$defs/url" },
         "apiAudiences": { "$ref": "#/$defs/ids" },
         "policy": { "$ref": "#/$defs/id" },
+        "oauth": { "$ref": "#/$defs/interactive" },
         "backends": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/id" } }
       }
     }
