@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M3a — Entra Application ID URI and local HTTPS
-- **Next action:** Reviewer: review M3a with spec-review
-- **Blocker:** None for M3a. M4 [live client checks](docs/client-verification.md) remain blocked on [B001](DECISIONS.md).
-- **Verification:** Release build, 177 tests, formatting and package checks passed. Both Compose checks and verified Mac loopback TLS passed.
+- **Next action:** Have spec-exec fix [R12–R14](REVIEW.md) and request M3a re-review.
+- **Blocker:** M3a [review findings](REVIEW.md). M4 [live client checks](docs/client-verification.md) remain blocked on [B001](DECISIONS.md).
+- **Verification:** Release build, 177 tests, format, package checks and both Compose checks passed. Additional isolated checks reproduced [R12–R14](REVIEW.md).
 
 ## Tracking
 
