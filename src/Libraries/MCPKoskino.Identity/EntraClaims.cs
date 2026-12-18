@@ -43,6 +43,11 @@ internal static class EntraClaims
             using var document = JsonDocument.Parse(Base64UrlEncoder.DecodeBytes(token.EncodedPayload),
                 new JsonDocumentOptions { AllowDuplicateProperties = false });
             var claims = document.RootElement;
+            // IdentityModel performs lifetime validation but also accepts quoted timestamps.
+            if (!claims.TryGetProperty("exp", out var expiry) || expiry.ValueKind != JsonValueKind.Number ||
+                (claims.TryGetProperty("nbf", out var start) && start.ValueKind != JsonValueKind.Number))
+                return null;
+
             string? Text(string name) => claims.TryGetProperty(name, out var item) ? item.GetString() : null;
             var tenant = Id(Text("tid"));
             var audience = Id(Text("aud"));

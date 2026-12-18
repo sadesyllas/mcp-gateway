@@ -294,6 +294,14 @@ public sealed class EntraTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task LifetimeClaimsMustBeJsonNumbers()
+    {
+        await List(HttpStatusCode.Unauthorized, Token(p => p["exp"] = p["exp"]!.ToString()));
+        await List(HttpStatusCode.Unauthorized, Token(p => p["nbf"] = p["nbf"]!.ToString()));
+        await List(HttpStatusCode.OK, Token(p => p.Remove("nbf")));
+    }
+
+    [Fact]
     public async Task RejectsExpiredFutureAndIncompleteTokens()
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
