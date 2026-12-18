@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M3 — OAuth proxy and reference tokens
-- **Next action:** Ask spec-exec to implement and test M3.
+- **Next action:** Implement shared OAuth storage, registrations and interactive authorization.
 - **Blocker:** None
-- **Verification:** M2 restore, Release build, all 120 tests, format and package checks passed. Independent Kestrel checks passed with RSA and certificate-backed keys.
+- **Verification:** M3 not run.
 
 ## Tracking
 
