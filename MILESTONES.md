@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M0 — Solution and host
-- **Next action:** After iteration setup, the implementer uses `spec-exec` to establish the stable .NET 11 solution and host.
+- **Next action:** Implementer: build and smoke-test the Docker Compose stack with an arbitrary UID.
 - **Blocker:** None
-- **Verification:** Planning structure, JSON examples and local links passed. M0 checks not run.
+- **Verification:** SDK 11.0.101, restore, Release build, six tests including Colima Redis, format and dependency checks passed.
 
 ## Tracking
 

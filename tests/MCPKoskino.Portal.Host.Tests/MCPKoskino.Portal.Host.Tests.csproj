@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="StackExchange.Redis" />
+    <PackageReference Include="Testcontainers.Redis" />
+    <PackageReference Include="xunit.v3" />
+    <ProjectReference Include="../../src/Hosts/MCPKoskino.Portal.Host/MCPKoskino.Portal.Host.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,30 @@
+using System.Reflection;
+using MCPKoskino.Core;
+using Xunit;
+
+namespace MCPKoskino.Portal.Host.Tests;
+
+public sealed class SolutionTests
+{
+    [Theory]
+    [InlineData(typeof(Product), "MCPKoskino.Core")]
+    [InlineData(typeof(Program), "MCPKoskino.Portal.Host")]
+    [InlineData(typeof(SolutionTests), "MCPKoskino.Portal.Host.Tests")]
+    public void AssembliesAndNamespacesUseTheProductName(Type representative, string project)
+    {
+        var assembly = representative.Assembly;
+        Assert.Equal(project, assembly.GetName().Name);
+        Assert.Equal(project, representative.Namespace);
+        Assert.Equal("MCPKoskino", assembly.GetCustomAttribute<AssemblyProductAttribute>()?.Product);
+        Assert.All(assembly.ExportedTypes, type => Assert.StartsWith("MCPKoskino.", type.Namespace));
+    }
+
+    [Fact]
+    public void CoreIsIndependentOfTheHost()
+    {
+        Assert.Null(typeof(Product).Assembly.EntryPoint);
+        Assert.DoesNotContain(typeof(Product).Assembly.GetReferencedAssemblies(),
+            name => name.Name == "MCPKoskino.Portal.Host");
+        Assert.Equal(typeof(Program), typeof(Program).Assembly.EntryPoint?.DeclaringType);
+    }
+}

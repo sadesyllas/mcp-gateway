@@ -1,0 +1,12 @@
+/.dotnet/
+**/bin/
+**/obj/
+**/TestResults/
+.vs/
+.idea/
+.DS_Store
+.env
+.env.*
+/secrets/
+*.pfx
+*.key
