@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M3a — Entra Application ID URI and local HTTPS
-- **Next action:** Implementer (`spec-exec`) to provision and verify the loopback HTTPS profile on Colima.
+- **Next action:** Reviewer: review M3a with spec-review
 - **Blocker:** None for M3a. M4 [live client checks](docs/client-verification.md) remain blocked on [B001](DECISIONS.md).
-- **Verification:** Release build and 177 tests passed, including the controlled local OAuth flow. Compose checks pending.
+- **Verification:** Release build, 177 tests, formatting and package checks passed. Both Compose checks and verified Mac loopback TLS passed.
 
 ## Tracking
 
@@ -17,7 +17,7 @@
 | M1 | Configuration and trusted routing | ✅ | ✅ | ✅ |
 | M2 | Direct Entra authentication and policy | ✅ | ✅ | ✅ |
 | M3 | OAuth proxy and reference tokens | ✅ | ✅ | ✅ |
-| M3a | Entra Application ID URI and local HTTPS | ⬜ | ⬜ | ⬜ |
+| M3a | Entra Application ID URI and local HTTPS | ✅ | ✅ | ⬜ |
 | M4 | Revocation and client compatibility | ✅ | ⬜ | ⬜ |
 | M5 | Telemetry and credential protection | ⬜ | ⬜ | ⬜ |
 | M6 | Single backend and explicit headers | ⬜ | ⬜ | ⬜ |

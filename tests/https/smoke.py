@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""Exercise the synthetic portal by its canonical URL without changing Mac trust or DNS."""
+
+import base64
+import hashlib
+import http.client
+import json
+import os
+from pathlib import Path
+import secrets
+import socket
+import ssl
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.parse import parse_qs, urlencode, urlsplit
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+from local_https import HOST, LOCAL, OPENSSL, ROOT, compose, down, run, up
+
+ORIGIN = "https://" + HOST
+TENANT = "11111111-1111-4111-8111-111111111111"
+AUTHORITY = "https://login.microsoftonline.com/" + TENANT
+API = "55555555-5555-4555-8555-555555555555"
+CLIENT = "44444444-4444-4444-8444-444444444444"
+
+
+def encode(value):
+    return base64.urlsafe_b64encode(value).rstrip(b"=")
+
+
+def access_token(folder):
+    header = {"alg": "RS256", "typ": "JWT", "kid": "fixture"}
+    claims = {"iss": AUTHORITY + "/v2.0", "tid": TENANT, "ver": "2.0", "aud": API, "azp": CLIENT,
+              "oid": "99999999-9999-4999-8999-999999999999", "scp": "mcp.access", "exp": int(time.time()) + 60}
+    message = b".".join(encode(json.dumps(part).encode()) for part in [header, claims])
+    signature = run(OPENSSL, "dgst", "-sha256", "-sign", folder / "provider.key",
+                    input=message, stdout=subprocess.PIPE).stdout
+    return (message + b"." + encode(signature)).decode()
+
+
+def check(folder):
+    # A custom socket changes the physical destination only. The HTTPS client still
+    # sends the canonical Host, verifies SNI/hostname and trusts only this TLS leaf.
+    tls = ssl.create_default_context(cafile=str(folder / "portal.crt"))
+
+    def request(path, status=200, headers=None, body=None):
+        client = http.client.HTTPSConnection(HOST, context=tls, timeout=10)
+        with socket.create_connection(("127.0.0.1", 18443), timeout=10) as raw:
+            with tls.wrap_socket(raw, server_hostname=HOST) as client.sock:
+                client.request("GET" if body is None else "POST", path, body=body, headers=headers or {})
+                response = client.getresponse()
+                data = response.read()
+                assert response.status == status, (path.split("?")[0], response.status)
+                return response.headers, data
+
+    bindings = run("lsof", "-nP", "-iTCP:18443", "-sTCP:LISTEN", "-Fn", stdout=subprocess.PIPE).stdout
+    assert [line for line in bindings.splitlines() if line.startswith(b"n")] == [b"n127.0.0.1:18443"]
+    containers = compose(folder, "ps", "-q", stdout=subprocess.PIPE, text=True).stdout.split()
+    assert len(containers) == 3
+    for container in containers:
+        published = run("docker", "--context", "colima", "port", container, stdout=subprocess.PIPE)
+        assert not published.stdout
+    assert request("/health/ready")[1] == b"MCPKoskino ready"
+    resource = ORIGIN + "/mcp"
+    metadata = "/.well-known/oauth-protected-resource"
+    challenge = request("/mcp", 401, {"Origin": ORIGIN}, b"")[0]["WWW-Authenticate"]
+    assert challenge == f'Bearer resource_metadata="{ORIGIN}{metadata}/mcp", scope="mcp.access"'
+    forged = {"X-Forwarded-Host": HOST, "X-Forwarded-Proto": "https"}
+    request(metadata, 404, {"Host": "invalid.example.org", **forged})
+    request(metadata, 403, {"Origin": "https://invalid.example.org", **forged})
+    for path in (metadata, metadata + "/mcp"):
+        data = json.loads(request(path, headers={"X-Forwarded-Host": "invalid.example.org",
+                                                 "X-Forwarded-Proto": "http"})[1])
+        assert data["resource"] == resource and data["authorization_servers"] == [ORIGIN + "/"]
+        assert data["scopes_supported"] == ["mcp.access"]
+    issuer = json.loads(request("/.well-known/oauth-authorization-server")[1])
+    assert issuer["issuer"] == ORIGIN + "/"
+    assert issuer["authorization_endpoint"] == ORIGIN + "/authorize"
+    assert issuer["token_endpoint"] == ORIGIN + "/token"
+    state = secrets.token_urlsafe(32)
+    challenge = encode(hashlib.sha256(secrets.token_bytes(32)).digest()).decode()
+    params = {"client_id": "cli", "response_type": "code", "redirect_uri": "http://127.0.0.1:38081/return",
+              "resource": resource, "scope": "mcp.access", "state": state,
+              "code_challenge": challenge, "code_challenge_method": "S256"}
+    markers = [state, challenge]
+    for path in ("/authorize?" + urlencode(params), "/connections"):
+        headers, _ = request(path, 302)
+        endpoint = urlsplit(headers["Location"])
+        assert endpoint._replace(query="").geturl() == AUTHORITY + "/oauth2/v2.0/authorize"
+        query = parse_qs(endpoint.query)
+        assert query["client_id"] == [CLIENT]
+        assert query["redirect_uri"] == [ORIGIN + "/signin-entra/atlassian-mcp"]
+        assert query["scope"] == ["openid profile api://" + API + "/mcp.access"]
+        markers.extend([query["state"][0], query["nonce"][0], query["code_challenge"][0]])
+    token = access_token(folder)
+    body = {"jsonrpc": "2.0", "id": 13, "method": "tools/list", "params": {}}
+    _, data = request("/mcp", headers={"Authorization": "Bearer " + token, "Content-Type": "application/json",
+                                      "Accept": "application/json, text/event-stream", "MCP-Protocol-Version": "2025-11-25"},
+                      body=json.dumps(body))
+    assert b'"tools":[]' in data
+    markers.extend([token, (folder / "proxy_secret").read_text(), (folder / "postgres_password").read_text(),
+                    (folder / "provider.key").read_text().splitlines()[1]])
+    logs = compose(folder, "logs", "--no-color", stdout=subprocess.PIPE).stdout
+    assert all(value.encode() not in logs for value in markers)
+    scan = subprocess.run(["git", "grep", "-F", "-l", "-f", "-", "--"], cwd=ROOT,
+                          input="\n".join(markers).encode(), stdout=subprocess.PIPE)
+    assert scan.returncode == 1
+    print("Validated loopback HTTPS, routing, discovery, sign-in redirects, empty catalog and credential isolation.")
+
+
+def smoke():
+    hosts = Path("/etc/hosts").read_bytes()
+    with tempfile.TemporaryDirectory(dir=Path.home()) as private:
+        folder = Path(private) / "fixture"
+        for _ in range(2):
+            try:
+                up(folder)
+                check(folder)
+            finally:
+                down(folder)
+            assert not (folder / "tunnel.sock").exists()
+            assert not compose(folder, "ps", "-aq", stdout=subprocess.PIPE).stdout
+            assert Path("/etc/hosts").read_bytes() == hosts
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("Assertions must be enabled.")
+    os.umask(0o077)
+    if sys.argv[1:] == ["--running"]:
+        check(LOCAL)
+    elif not sys.argv[1:]:
+        smoke()
+    else:
+        raise SystemExit("Usage: tests/https/smoke.py [--running]")

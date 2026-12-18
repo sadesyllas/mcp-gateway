@@ -11,6 +11,9 @@ Redis and PostgreSQL alongside it. The sample configuration is direct-only.
 Interactive portals use PostgreSQL to share OAuth state.
 Request logging providers are disabled to keep credentials out of diagnostics.
 
+For an interactive empty catalog at `https://atlassian-mcp.mcpkoskino.test/mcp`,
+use the [local HTTPS setup on Colima](docs/local-https.md).
+
 ## Start with Docker Compose
 
 From the repository root, create a disposable PostgreSQL password and example

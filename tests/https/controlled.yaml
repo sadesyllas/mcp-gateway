@@ -1,0 +1,10 @@
+# The synthetic provider and its public key exist only in the controlled target.
+services:
+  portal:
+    build:
+      target: controlled
+    secrets:
+      - provider.crt
+secrets:
+  provider.crt:
+    file: ${LOCAL_DIR}/provider.crt

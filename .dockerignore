@@ -6,3 +6,4 @@
 !src/**/*.cs
 **/bin/**
 **/obj/**
+!tests/https/ControlledMetadata.cs

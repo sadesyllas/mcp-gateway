@@ -1,0 +1,31 @@
+# Merge with compose.yaml. All local files are in a private directory outside the build context.
+services:
+  portal:
+    user: "${LOCAL_UID:?}:0"
+    environment:
+      ASPNETCORE_HTTPS_PORTS: 8443
+      Kestrel__Certificates__Default__Path: /run/secrets/portal.pfx
+    # Lima can expose even guest-loopback publishes on wildcard Mac listeners.
+    ports: !override []
+    volumes:
+      - ${LOCAL_DIR:?}/config:/app/config:ro
+    secrets: !override
+      - proxy_secret
+      - oauth_database
+      - oauth_signing.pfx
+      - oauth_encryption.pfx
+      - portal.pfx
+
+secrets: !override
+  postgres_password:
+    file: ${SECRET_DIR:?}/postgres_password
+  proxy_secret:
+    file: ${SECRET_DIR:?}/proxy_secret
+  oauth_database:
+    file: ${SECRET_DIR:?}/oauth_database
+  oauth_signing.pfx:
+    file: ${SECRET_DIR:?}/oauth_signing.pfx
+  oauth_encryption.pfx:
+    file: ${SECRET_DIR:?}/oauth_encryption.pfx
+  portal.pfx:
+    file: ${TLS_DIR:?}/portal.pfx
