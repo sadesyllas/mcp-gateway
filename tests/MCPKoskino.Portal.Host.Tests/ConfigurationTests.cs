@@ -59,6 +59,7 @@ public sealed class ConfigurationTests : IDisposable
     [InlineData("{\"version\":2}", "version")]
     [InlineData("{\"version\":1,\"seeded-key\":true}", "unknown")]
     [InlineData("{\"version\":1,\"settings\":null}", "settings")]
+    [InlineData("{\"version\":1,\"settings\":{\"timeout\":\"\\uD800\"}}", "timeout")]
     [InlineData("{\"version\":1,\"settings\":{\"timeout\":\"00:00:00\"}}", "timeout")]
     [InlineData("{\"version\":1,\"settings\":{\"maxPages\":-1}}", "maxPages")]
     [InlineData("{\"version\":1,\"trustedProxies\":[\"*\"]}", "trustedProxies")]

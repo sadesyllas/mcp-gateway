@@ -19,12 +19,21 @@ internal readonly record struct Field(JsonElement Element, string Path)
         var seen = new HashSet<string>();
         foreach (var item in Element.EnumerateObject())
         {
-            if (!names.Contains(item.Name))
+            string name;
+            try
+            {
+                name = item.Name;
+            }
+            catch (InvalidOperationException)
+            {
+                throw Error("malformed property name");
+            }
+            if (!names.Contains(name))
                 throw Error("unknown property");
-            if (!seen.Add(item.Name))
-                throw this[item.Name].Error("duplicate property");
+            if (!seen.Add(name))
+                throw this[name].Error("duplicate property");
             if (item.Value.ValueKind == JsonValueKind.Null)
-                throw this[item.Name].Error("null is not allowed");
+                throw this[name].Error("null is not allowed");
         }
     }
 
@@ -33,10 +42,18 @@ internal readonly record struct Field(JsonElement Element, string Path)
 
     internal string Text()
     {
-        if (Element.ValueKind != JsonValueKind.String || Element.GetString() is not { } value ||
-            string.IsNullOrWhiteSpace(value) || value.Any(char.IsControl))
-            throw Error();
-        return value;
+        try
+        {
+            if (Element.ValueKind != JsonValueKind.String || Element.GetString() is not { } value ||
+                string.IsNullOrWhiteSpace(value) || value.Any(char.IsControl))
+                throw Error();
+            return value;
+        }
+        catch (InvalidOperationException)
+        {
+            // JsonDocument defers decoding escaped Unicode until a field is read.
+            throw Error("malformed string");
+        }
     }
 
     internal string Token()
