@@ -1,0 +1,158 @@
+# MILESTONES — MCPKoskino
+
+> Derived from [SPEC.md](SPEC.md). Work proceeds in order. Each milestone must be Done and Tested before the next begins. Under `spec-iterate`, each milestone must also pass independent review before advancing.
+
+## Current work
+
+- **Milestone:** M0 — Solution and host
+- **Next action:** After iteration setup, the implementer uses `spec-exec` to establish the stable .NET 11 solution and host.
+- **Blocker:** None
+- **Verification:** Planning structure, JSON examples and local links passed. M0 checks not run.
+
+## Tracking
+
+| # | Milestone | Done | Tested | Reviewed |
+|---|---|:---:|:---:|:---:|
+| M0 | Solution and host | ⬜ | ⬜ | ⬜ |
+| M1 | Configuration and trusted routing | ⬜ | ⬜ | ⬜ |
+| M2 | Direct Entra authentication and policy | ⬜ | ⬜ | ⬜ |
+| M3 | OAuth proxy and reference tokens | ⬜ | ⬜ | ⬜ |
+| M4 | Revocation and client compatibility | ⬜ | ⬜ | ⬜ |
+| M5 | Telemetry and credential protection | ⬜ | ⬜ | ⬜ |
+| M6 | Single backend and explicit headers | ⬜ | ⬜ | ⬜ |
+| M7 | Aggregation and tool policy | ⬜ | ⬜ | ⬜ |
+| M8 | Redis grants and deadlines | ⬜ | ⬜ | ⬜ |
+| M9 | One interactive backend | ⬜ | ⬜ | ⬜ |
+| M10 | Refresh and recovery | ⬜ | ⬜ | ⬜ |
+| M11 | Sequential connections and logout | ⬜ | ⬜ | ⬜ |
+| M12 | Replica resilience and capacity | ⬜ | ⬜ | ⬜ |
+| M13 | Docker and OpenShift delivery | ⬜ | ⬜ | ⬜ |
+| M14 | Client and operator acceptance | ⬜ | ⬜ | ⬜ |
+
+- **Done** means the implementer has implemented the acceptance criteria.
+- **Tested** means the implementer has passed the required verification.
+- **Reviewed** means the reviewer has passed the changes through `spec-review`.
+
+✅ indicates achieved and ⬜ indicates pending. Reviewed may lag when the user requests continued implementation. A review pass freezes that milestone's definition and tracking row. Plan subsequent changes in a new milestone. Check Current work against the spec and Git on resumption.
+
+Each milestone runs the applicable [solution checks](SPEC.md#verification) and the additional tests below. Extend telemetry and negative credential checks as each capability lands. Never mark blocked live checks as passed.
+
+## M0 — Solution and host
+
+**Scope.** Establish the stable .NET 11 toolchain, solution, central dependencies, root namespace, minimal host, first library and test projects. Disable unsafe default logging before any authenticated traffic.
+
+**Acceptance criteria.** A clean checkout builds `MCPKoskino.slnx` with a supported stable SDK. The product name and root namespace are exactly `MCPKoskino`. The host starts, exposes bounded health responses and stops cleanly. The library has no host dependency. A Docker-only checkout can build and start the host and local dependencies, including Redis and PostgreSQL, with Compose.
+
+**Required tests.** Verify SDK selection, restore, Release build, tests, formatting, dependency checks and host startup/shutdown. Check project, assembly and namespace prefixes including tests and the MCPKoskino.Portal.Host entry point. Prove a disposable Redis can run via Testcontainers on Colima. Smoke-test Compose startup without a host SDK and verify the image can run as an arbitrary unprivileged UID.
+
+## M1 — Configuration and trusted routing
+
+**Scope.** Implement versioned JSON contracts, schema and examples, override semantics, validation, canonical origin and ingress trust rules.
+
+**Acceptance criteria.** Two subdomains select distinct portals sharing a backend and a named policy. Examples cover single and multiple tenants, delegated and app-only alternatives and mounted secrets. JSON changes take effect after restart. Invalid graphs fail validation and readiness with a safe field location. Unknown hosts and forged forwarding cannot select a portal or influence generated URLs.
+
+**Required tests.** Exercise inheritance, empty lists, malformed JSON, duplicate IDs and names, dangling policy references, missing secrets, illegal endpoints and header maps. Test TLS termination, spoofed hosts, forwarded headers and invalid Origin on real HTTP requests.
+
+## M2 — Direct Entra authentication and policy
+
+**Scope.** Establish an empty protected MCP endpoint, direct Entra JWT validation, reusable policies and a common caller model. Keep the Entra app ID and OAuth client identity distinct.
+
+**Acceptance criteria.** A known portal challenges missing or invalid bearer credentials. Delegated users and service principals can reach the empty tool list under separate rules. Every condition within a matching alternative must pass. If Entra omits groups, group-dependent alternatives fail. App-only callers cannot inherit interactive grants or enter the wizard. Policy denials return 403.
+
+**Required tests.** Verify signatures, expiry, issuer and tenant pairing, key rotation, audience, scopes, roles, group membership and overage, actor type, service principal restrictions and attempted mixing of policy alternatives. Reject ID tokens and browser cookies as MCP credentials.
+
+## M3 — OAuth proxy and reference tokens
+
+**Scope.** Add shared OpenIddict storage in PostgreSQL through EF Core and Npgsql, client pre-registration and validated Client ID Metadata Documents, protected resource and issuer discovery, Entra sign-in and the authorization code exchange. Start with a wizard containing zero backends.
+
+**Acceptance criteria.** Interactive discovery points to MCPKoskino. The browser completes Entra authorization and finishes the wizard before the client receives a one-use code. Redemption returns an opaque reference access token. The same endpoint accepts direct Entra access JWTs under the same policy. The MCP client never receives Entra or backend credentials. Diagnostics contain no credentials.
+
+**Required tests.** Check both RFC 9728 paths, RFC 8414 metadata, both registration methods, registered redirects, resource binding, separate state and S256 exchanges, callback issuer, cancellation and expired transactions. Reject code replay, wrong verifier, changed client or resource, invalid references, credential type confusion and fallback after failed validation. Verify protected persistence across restart, schema setup and a callback completed on another replica.
+
+## M4 — Revocation and client compatibility
+
+**Scope.** Verify token and authorization status on every request. Prove the agreed expiry, renewal and revocation behavior across replicas and test real client login before adding backend complexity.
+
+**Acceptance criteria.** The next request after committed token or session revocation fails on both replicas. A store outage prevents reference-based access without weakening direct JWT validation. Policy changes take effect on both paths. Reference access ends by Entra token expiry. Renewal requires fresh Entra authorization with SSO when available. Clients can finish login with zero tools and manage connections.
+
+**Required tests.** Revoke individual token and parent authorization separately, race logout with requests, test expired Entra authority, renewal, store loss, cross-portal replay and client timeout during the wizard. Exercise Claude Code, Codex and an independent MCP client against a test tenant. Verify current and older handshake-based clients, headless client credentials, both bearer types and the direct empty-catalog handoff without URL elicitation. Check the MCP server identity is `MCPKoskino`.
+
+## M5 — Telemetry and credential protection
+
+**Scope.** Establish shared instrumentation, correlated logs, metrics, tracing, OTLP export, audit events and safe diagnostics.
+
+**Acceptance criteria.** Operators can distinguish routing, authentication, authorization and dependency failures. No credential appears in telemetry. Export problems have bounded impact.
+
+**Required tests.** Capture console and collector output for successes and failures. Seed headers, queries, claims, payloads, exception messages and baggage with unique markers. Assert absence across all signals, bounded labels, working correlation and continued service with an unavailable collector.
+
+## M6 — Single backend and explicit headers
+
+**Scope.** Discover and call one controlled MCP server using fixed and mapped credentials. Enforce a restrictive tool policy from the first outbound request.
+
+**Acceptance criteria.** Only eligible operations reach the configured target. The target receives exactly the expected credentials and original tool name. Missing required values exclude its tools. Custom headers support opaque values, fixed headers, rename and Bearer prefix. The operator sees a warning for the nonstandard relay mode. Requests never inherit another caller's credentials. App-only callers use authorized fixed or mapped credentials only. MCPKoskino acquires no backend tokens for them.
+
+**Required tests.** Inspect recorded wire traffic for mixed callers, missing and duplicate headers, malicious values, conflicting targets, redirects, disallowed addresses, backend refusals, malformed schemas, structured results, cancellation and timeout after dispatch. Exercise a separate synthetic OAuth credential in a custom header with each portal bearer type, an absent optional field and a second backend. Assert no relay to the wrong service, no forwarded portal bearer, no storage or refresh of mapped secrets, no leaked values in diagnostics and no call replay.
+
+## M7 — Aggregation and tool policy
+
+**Scope.** Compose a deterministic paged catalog and route calls across multiple backends. Isolate partial failures and cap work.
+
+**Acceptance criteria.** Identically named tools have distinct stable names. Listing and direct calling enforce identical policy. Deny unlisted tools unless the operator explicitly allows all. Explicit denies take precedence. Skipped, denied and failed backends cannot be reached by guessing names. Healthy results survive one backend failure.
+
+**Required tests.** Vary portal, principal, credentials, policy and order. Exercise cross-version calls, name boundaries, duplicate tools, deny precedence, stale and foreign cursors, page loops, empty lists, all-failed outage, slow discovery and header reconstruction. Verify unauthorized calls produce no downstream tool execution.
+
+## M8 — Redis grants and deadlines
+
+**Scope.** Implement protected grant and consent records, one-use transactions, shared key management, TTL computation and atomic replacement or removal.
+
+**Acceptance criteria.** Matching identity, portal and backend select exactly one current grant. Other clients still require independent permission. The default 24-hour limit and overrides survive updates and restarts. A shorter Redis TTL resets only on successful credential writes and never extends the absolute session deadline. Deletion or expiry prevents stale writes.
+
+**Required tests.** Use a controlled clock for boundary cases and real Redis for TTL and concurrent changes. Test tenant, portal, backend and client isolation, record swapping, key rotation, deployment changes, corrupt records, eviction, outage and late callbacks after deletion. Inspect stored values for plaintext secrets.
+
+## M9 — One interactive backend
+
+**Scope.** Connect the browser to the authenticated caller, obtain consent, complete one backend authorization and use the stored grant for discovery and execution.
+
+**Acceptance criteria.** The same authorized user can complete the flow on another replica. Only the approved client can use the grant. Skipping and cancellation leave no new credential. Managed backend tokens remain server-side. The backend account may have a different email and subject from the Entra user.
+
+**Required tests.** Use browser automation, a controlled OAuth provider and an MCP backend. Verify exact redirects, S256, issuer, resource and scopes, browser binding, CSRF, expired and replayed state, mismatched initiating portal tenant or user, independent backend account, denied consent, client switching, token injection and sanitized callbacks. Verify [Atlassian v2](SPEC.md#first-live-backend) path-specific discovery, client registration, approved callback and site selection, then complete a real read-only list and permitted call with a different backend identity.
+
+## M10 — Refresh and recovery
+
+**Scope.** Implement demand-driven refresh, token rotation, terminal failures, absolute expiry and actionable reconnect results.
+
+**Acceptance criteria.** Concurrent consumers share a successful refresh. Healthy grants survive transient failures. Expired and revoked grants cannot dispatch calls or refresh past their deadline. Ambiguous writes cannot restore deleted access. A backend failure never causes a portal login loop.
+
+**Required tests.** Race two replicas against a rotating provider with and without refresh tokens. Inject slow responses past lease or session expiry, owner crash, lost response, invalid grant, provider 403, Redis interruption, disconnect and replacement login. Count exchanges and tool executions. Check reconnect guidance and TTL after each transition.
+
+## M11 — Sequential connections and logout
+
+**Scope.** Complete the minimal management pages and guided one-at-a-time login with independent keep, skip, disconnect and reconnect actions.
+
+**Acceptance criteria.** A user may finish with zero, some or all backends. Return the client code only after completion, including safe recovery if the client stops waiting while the wizard runs. The next visit distinguishes usable, expired and unverifiable grants. Portal logout invalidates the associated reference session across replicas while preserving backend grants. Direct Entra JWTs keep their own lifecycle. Disconnect removes the user's shared grant and associated permissions for that portal and backend across all clients. Fresh lists and stale calls reflect the change.
+
+**Required tests.** Run multi-backend browser scenarios across replicas, including a failed middle provider, a second client, portal sign-out, repeated login, replacement account, concurrent tabs, revocation failure and clients with and without interactive extensions. Check server-side state and visible tools after each action. Confirm that replacing a backend account invalidates old client permissions.
+
+## M12 — Replica resilience and capacity
+
+**Scope.** Apply concurrency and rate controls, time and size budgets, backpressure, health and drain rules. Measure the agreed workload.
+
+**Acceptance criteria.** Replicas operate without affinity. A slow dependency cannot monopolize unrelated work. Overload is bounded, failures are visible and recovery preserves isolation. Publish reproducible [two-replica measurements](SPEC.md#performance) with no numeric performance threshold.
+
+**Required tests.** Load mixed list, call and refresh scenarios through a balancer. Measure the overhead of reference token validation and direct JWT validation separately. Compare direct backend timings. Exercise restart, config cutover, traffic spikes, downstream hangs, collector loss, separate Redis and authorization store failures and stale-state recovery. Record latency distributions, throughput, saturation, resource use, failure rates and recovery time.
+
+## M13 — Docker and OpenShift delivery
+
+**Scope.** Complete Docker Compose profiles and OpenShift deployment examples for the same image, including ConfigMaps, ExternalSecret references, TLS, probes, protected key sharing across replicas, PostgreSQL migrations and rollout instructions.
+
+**Acceptance criteria.** A local operator can configure and run the complete system with Docker alone. The target deployment consumes synchronized Secret files without embedding credentials or requiring the app to call a secret store. A configuration or secret rotation has a documented, testable rollout procedure.
+
+**Required tests.** Start clean with Docker Compose on Colima, verify mounted file permissions and callback URLs, and exercise key and secret rotation across two replicas. Render and validate OpenShift resources and check arbitrary UID operation, target ports, route trust and missing-secret failure. Record any live cluster checks separately from manifest validation.
+
+## M14 — Client and operator acceptance
+
+**Scope.** Verify the integrated system and deliver minimal setup, troubleshooting and recovery documentation.
+
+**Acceptance criteria.** Operators can onboard a portal and backend from examples, rotate secrets, recover safely and explain logout boundaries. Users can connect and invoke permitted tools with the agreed clients. Publish a tested compatibility matrix and outstanding limitations.
+
+**Required tests.** Repeat the clean setup and full suite. Run end-to-end sign-in, skip, call, expiry, reconnect and disconnect with target clients, an independent protocol harness, the user-provided Entra test tenant and Atlassian v2. Verify workload access to authorized noninteractive backends separately. Validate deployment and recovery instructions, logs, metrics and traces against those runs.
