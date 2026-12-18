@@ -4,10 +4,10 @@
 
 ## Current work
 
-- **Milestone:** M3a — Entra Application ID URI and local HTTPS
-- **Next action:** Reviewer: review M3a with spec-review and verify [R12–R14](REVIEW.md) fixes.
-- **Blocker:** None for M3a. M4 [live client checks](docs/client-verification.md) remain blocked on [B001](DECISIONS.md).
-- **Verification:** R12–R14 fixes passed Release build, 181 tests, schema checks, formatting, dependency checks, six Python tests and both Compose suites.
+- **Milestone:** M4 — Revocation and client compatibility
+- **Next action:** Wait for the user’s ping before resuming M4 with spec-exec.
+- **Blocker:** [Live client checks](docs/client-verification.md) require approved test tenant configuration and credentials per [B001](DECISIONS.md).
+- **Verification:** M3a passed independent review, including R12–R14, 181 .NET tests, six Python tests, schema checks and both Compose suites. M4 live checks remain pending.
 
 ## Tracking
 
@@ -17,7 +17,7 @@
 | M1 | Configuration and trusted routing | ✅ | ✅ | ✅ |
 | M2 | Direct Entra authentication and policy | ✅ | ✅ | ✅ |
 | M3 | OAuth proxy and reference tokens | ✅ | ✅ | ✅ |
-| M3a | Entra Application ID URI and local HTTPS | ✅ | ✅ | ⬜ |
+| M3a | Entra Application ID URI and local HTTPS | ✅ | ✅ | ✅ |
 | M4 | Revocation and client compatibility | ✅ | ⬜ | ⬜ |
 | M5 | Telemetry and credential protection | ⬜ | ⬜ | ⬜ |
 | M6 | Single backend and explicit headers | ⬜ | ⬜ | ⬜ |
