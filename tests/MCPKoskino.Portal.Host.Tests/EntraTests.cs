@@ -35,6 +35,7 @@ public sealed class EntraTests : IAsyncLifetime
     {
         graph.Edit("defaults", f => f["trustedProxies"] = new JsonArray("127.0.0.1"));
         graph.Edit("policies/engineering", p => p["anyOf"]![0]!["requiredScopes"] = new JsonArray("tools.read", "list"));
+        graph.Edit("policies/engineering", p => p["anyOf"]![1]!["clientIds"]!.AsArray().Add("00444444-4444-4444-8444-444444444444"));
         graph.Edit("portals/east", p => p["apiAudiences"]!.AsArray().Add("77777777-7777-4777-8777-777777777777"));
         app = Program.CreateApplication(["--urls", "http://127.0.0.1:0", .. graph.Arguments]);
         var monitor = app.Services.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>();
@@ -302,6 +303,17 @@ public sealed class EntraTests : IAsyncLifetime
             await List(HttpStatusCode.Unauthorized, Token(p => p.Remove(claim)));
         await List(HttpStatusCode.Unauthorized, Token(p => p["oid"] = Guid.Empty.ToString()));
         await List(HttpStatusCode.Unauthorized, Token(p => p["ver"] = "1.0"));
+    }
+
+    [Fact]
+    public async Task SignedIdentifiersMustBeNonemptyHyphenatedGuids()
+    {
+        await List(HttpStatusCode.OK, Token(p => p["azp"] = "00444444-4444-4444-8444-444444444444", application: true));
+        await List(HttpStatusCode.Unauthorized, Token(p => p["azp"] = "0x444444-4444-4444-8444-444444444444", application: true));
+        await List(HttpStatusCode.Unauthorized, Token(p => p["oid"] = "+1234567-1234-4234-8234-123456789012"));
+        await List(HttpStatusCode.Unauthorized, Token(p => p["groups"] = new JsonArray(" 22222222-2222-4222-8222-222222222222 ")));
+        await List(HttpStatusCode.Unauthorized, Token(p => p["groups"]!.AsArray().Add(Guid.Empty.ToString())));
+        await List(HttpStatusCode.OK, Token(p => p["oid"] = "ABCDEF01-1234-4234-8234-1234567890ab"));
     }
 
     [Fact]

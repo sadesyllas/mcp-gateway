@@ -44,15 +44,11 @@ internal static class EntraClaims
                 new JsonDocumentOptions { AllowDuplicateProperties = false });
             var claims = document.RootElement;
             string? Text(string name) => claims.TryGetProperty(name, out var item) ? item.GetString() : null;
-            Guid Id(string name) => Text(name) is { Length: 36 } value && Guid.TryParseExact(value, "D", out var id)
-                ? id : Guid.Empty;
-
-            var tenant = Id("tid");
-            var audience = Id("aud");
-            var client = Id("azp");
-            var subject = Id("oid");
+            var tenant = Id(Text("tid"));
+            var audience = Id(Text("aud"));
+            var client = Id(Text("azp"));
+            var subject = Id(Text("oid"));
             if (Text("ver") != "2.0" || Text("iss") != Issuer(tenant) ||
-                audience == Guid.Empty || subject == Guid.Empty || client == Guid.Empty ||
                 claims.TryGetProperty("nonce", out _))
                 return null;
 
@@ -67,8 +63,7 @@ internal static class EntraClaims
             // Overage is not evidence of membership. Never dereference a claim source.
             var overage = claims.TryGetProperty("hasgroups", out _) ||
                 (claims.TryGetProperty("_claim_names", out var names) && names.TryGetProperty("groups", out _));
-            var groups = overage ? [] : Strings(claims, "groups")
-                .Select(group => Guid.ParseExact(group, "D")).ToImmutableArray();
+            var groups = overage ? [] : Strings(claims, "groups").Select(Id).ToImmutableArray();
 
             return new(new(Environment, application, tenant, subject), audience, client, null,
                 token.ValidTo, [.. scopes], roles, groups);
@@ -78,6 +73,12 @@ internal static class EntraClaims
             return null;
         }
     }
+
+    // TryParseExact also accepts legacy numeric prefixes and surrounding whitespace.
+    private static Guid Id(string? value) =>
+        Guid.TryParseExact(value, "D", out var id) && id != Guid.Empty &&
+        string.Equals(id.ToString("D"), value, StringComparison.OrdinalIgnoreCase)
+            ? id : throw new JsonException();
 
     private static ImmutableArray<string> Strings(JsonElement claims, string name) =>
         claims.TryGetProperty(name, out var values)
