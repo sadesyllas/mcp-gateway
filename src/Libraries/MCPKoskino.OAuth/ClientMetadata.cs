@@ -8,7 +8,7 @@ internal sealed class ClientMetadata(IHttpClientFactory factory)
 {
     internal async Task<bool> AllowsAsync(Client client, string redirect, CancellationToken ct)
     {
-        if (Client.RegistrationUri(redirect) is not { } registered || !client.Redirects.Contains(registered))
+        if (Client.RegistrationUri(redirect, preRegistered: !client.UsesMetadata) is not { } registered || !client.Redirects.Contains(registered))
             return false;
         if (!client.UsesMetadata)
             return true;

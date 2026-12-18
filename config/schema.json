@@ -146,7 +146,7 @@
             "properties": {
               "id": { "$ref": "#/$defs/token", "maxLength": 100 },
               "registration": { "enum": ["preRegistered", "clientMetadata"] },
-              "redirectUris": { "$ref": "#/$defs/nonempty", "description": "Exact HTTPS or IP loopback callbacks. Only loopback ports may vary." }
+              "redirectUris": { "$ref": "#/$defs/nonempty", "description": "Exact HTTPS or IP loopback callbacks. Only numeric loopback ports may vary. Pre-registered clients can also use exact http://localhost:PORT/callback." }
             }
           }
         }

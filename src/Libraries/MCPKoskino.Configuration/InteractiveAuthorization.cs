@@ -11,13 +11,17 @@ public sealed record InteractiveAuthorization(Guid ClientId, BackendAuthenticati
     public sealed record Client(string Id, bool UsesMetadata, ImmutableArray<string> Redirects)
     {
         /// <summary>RFC 8252 permits a runtime port only for numeric native loopback redirects.</summary>
-        public static string? RegistrationUri(string value)
+        public static string? RegistrationUri(string value, bool preRegistered = false)
         {
             if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || !uri.IsWellFormedOriginalString() ||
                 uri.UserInfo.Length != 0 || value.IndexOfAny(['#', '?', '\\']) >= 0 ||
                 uri.Port == 0 || uri.AbsoluteUri != value)
                 return null;
             if (uri.Scheme == "https")
+                return value;
+            // Claude Code uses localhost even with a fixed callback port. Permit only a
+            // literal deployment-approved callback. Never resolve hostnames to match redirects.
+            if (preRegistered && !uri.IsDefaultPort && value == $"http://localhost:{uri.Port}/callback")
                 return value;
             return uri.Scheme == "http" && uri.Host is "127.0.0.1" or "[::1]"
                 ? $"http://{uri.Host}{uri.AbsolutePath}" : null;
@@ -59,7 +63,7 @@ public sealed record InteractiveAuthorization(Guid ClientId, BackendAuthenticati
                 var value = field.Token();
                 if (value.StartsWith("https:", StringComparison.Ordinal))
                     _ = Destination.Https(field);
-                return Client.RegistrationUri(value) ?? throw field.Error("expected HTTPS or an IP loopback redirect");
+                return Client.RegistrationUri(value, preRegistered: !document) ?? throw field.Error("expected HTTPS, IP loopback or a pre-registered fixed localhost callback");
             });
             return new Client(id, document, redirects);
         });

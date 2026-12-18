@@ -193,7 +193,11 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
             scopes = new[] { "mcp.access" },
             clients = new[]
             {
-                new { id = Client, registration = "preRegistered", redirectUris = new[] { Redirect, WebRedirect } },
+                new
+                {
+                    id = Client, registration = "preRegistered",
+                    redirectUris = new[] { Redirect, WebRedirect, "http://127.0.0.1/callback", "http://localhost:37841/callback" }
+                },
                 new { id = Document, registration = "clientMetadata", redirectUris = new[] { Redirect } }
             }
         }));
@@ -253,9 +257,14 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
     private static string Cookies(HttpResponseMessage response) =>
         string.Join("; ", response.Headers.GetValues("Set-Cookie").Select(c => c.Split(';')[0]).Where(c => !c.EndsWith('=')));
 
-    private static async Task<(string Path, string Cookies)> Begin(HttpClient first, Provider provider, string client)
+    private static async Task<(string Path, string Cookies)> Begin(HttpClient first, Provider provider,
+        string? client, string redirect = Redirect)
     {
-        using var start = await first.GetAsync(QueryHelpers.AddQueryString("/authorize", Request(client)), Ct);
+        var parameters = Request();
+        parameters["client_id"] = client;
+        parameters["redirect_uri"] = redirect;
+        using var start = await first.GetAsync(client is null ? "/connections" :
+            QueryHelpers.AddQueryString("/authorize", parameters), Ct);
         Assert.Equal(HttpStatusCode.Redirect, start.StatusCode);
         var location = start.Headers.Location!;
         Assert.Equal(Authority + "/oauth2/v2.0/authorize", location.GetLeftPart(UriPartial.Path));
@@ -287,9 +296,9 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
         return await http.SendAsync(request, Ct);
     }
 
-    private async Task<(string Csrf, string Cookie)> Wizard(string client = Client)
+    private async Task<(string Csrf, string Cookie)> Wizard(string client = Client, string redirect = Redirect)
     {
-        var callback = await Begin(first, provider, client);
+        var callback = await Begin(first, provider, client, redirect);
         using var wizard = await Send(second, callback.Path, callback.Cookies);
         Assert.Equal(HttpStatusCode.OK, wizard.StatusCode);
         Assert.Null(wizard.Headers.Location);
@@ -488,6 +497,31 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
         var token = await Redeem(second, await Code(Document), Document);
         await List(first, token, HttpStatusCode.OK);
         Assert.True(provider.MetadataReads > 0);
+    }
+
+    [Fact]
+    public async Task FixedLocalhostCallbackRequiresPreRegistrationAndExactPortOnBothLegs()
+    {
+        const string callback = "http://localhost:37841/callback";
+        foreach (var redirect in new[] { "http://localhost/callback", "http://localhost:37842/callback",
+            "http://localhost:37841/callback/", "http://other.localhost:37841/callback", "http://localhost.:37841/callback" })
+        {
+            var parameters = Request();
+            parameters["redirect_uri"] = redirect;
+            using var invalid = await first.GetAsync(QueryHelpers.AddQueryString("/authorize", parameters), Ct);
+            Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+            Assert.Null(invalid.Headers.Location);
+        }
+        foreach (var redirect in new[] { callback, "http://localhost:37842/callback", "http://127.0.0.1:37841/callback" })
+        {
+            using var finish = await Finish(await Wizard(redirect: callback));
+            var location = finish.Headers.Location!;
+            Assert.Equal(callback, location.GetLeftPart(UriPartial.Path));
+            var redemption = Redemption(QueryHelpers.ParseQuery(location.Query)["code"].ToString());
+            redemption["redirect_uri"] = redirect;
+            using var response = await Send(second, "/token", "", redemption);
+            Assert.Equal(redirect == callback ? HttpStatusCode.OK : HttpStatusCode.BadRequest, response.StatusCode);
+        }
     }
 
     [Fact]

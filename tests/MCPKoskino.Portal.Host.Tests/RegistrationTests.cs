@@ -12,6 +12,7 @@ public sealed class RegistrationTests
     [InlineData("id", "https://169.254.169.254/document")]
     [InlineData("id", "https://example.org/")]
     [InlineData("redirectUris", "http://localhost:1234/return")]
+    [InlineData("redirectUris", "http://localhost:37841/callback")]
     [InlineData("redirectUris", "https://other.example.org/return#value")]
     [InlineData("redirectUris", "http://192.168.10.1/return")]
     [InlineData("scopes", "insufficient")]

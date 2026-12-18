@@ -57,8 +57,12 @@ Register known public clients only. Check ownership of all callbacks before
 adding them. Use exact canonical HTTPS redirects without a fragment or query,
 or HTTP on `127.0.0.1` or `[::1]` with a fixed path. Only the numeric
 [loopback port](https://www.rfc-editor.org/rfc/rfc8252.html#section-7.3)
-may vary. The client must repeat the actual redirect exactly when redeeming
-its code. Metadata clients need a pinned HTTPS document URL with a path,
+may vary. Prefer numeric loopback. For [Claude Code](https://code.claude.com/docs/en/mcp#use-a-fixed-oauth-callback-port)
+a pre-registered client can also use an exact `http://localhost:37841/callback`
+with its own explicitly configured non-default port. This depends on reliable
+local name resolution. See [RFC 8252 §8.3](https://www.rfc-editor.org/rfc/rfc8252.html#section-8.3).
+No other port or path matches that registration. The client must repeat
+the actual redirect exactly when redeeming its code. Metadata clients need a pinned HTTPS document URL with a path,
 at most 100 characters. Requests to this public URL have a five-second
 timeout, a 32 KiB response limit and no redirects. The JSON must include
 a matching `client_id`, a nonempty `client_name`, the callback in
