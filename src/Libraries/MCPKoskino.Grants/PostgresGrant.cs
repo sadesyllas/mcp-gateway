@@ -127,6 +127,17 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
         return await slot.SaveAsync(slot.Until);
     }, ct);
 
+    public Task<bool> RejectAccessAsync(Guid version, CancellationToken ct) => Run(async slot =>
+    {
+        if (slot.Current is not { } current || current.Version != version || !slot.Clients.Contains(client))
+            return false;
+        if (current.Refresh == null)
+            return await DeleteAsync(slot, slot.Until, ct);
+        // Keep a pending refresh fenced by the same version. Never extend storage on refusal.
+        slot.Row!.Payload = Protect("grant", current with { AccessExpiresAt = Min(slot.Now, current.AccessExpiresAt) });
+        return await slot.SaveAsync(slot.Until);
+    }, ct);
+
     public Task<IRefreshLease?> TryLeaseAsync(Guid version, TimeSpan duration, CancellationToken ct) =>
         Run<IRefreshLease?>(async slot =>
         {
@@ -140,7 +151,7 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
                 return null;
             }
             var end = duration >= slot.Until - slot.Now ? slot.Until : slot.Now + duration;
-            var lease = new Lease(Guid.NewGuid(), client, end);
+            var lease = new Lease(Guid.NewGuid(), client, end, current.RefreshLease?.Dispatched == true);
             slot.Row!.Payload = Protect("grant", current with { RefreshLease = lease });
             return await slot.SaveAsync(end)
                 ? new RefreshLease(this, current.Generation, version, lease, current.RefreshLease != null) : null;
@@ -151,6 +162,20 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
     {
         public bool IsTakeover => takeover;
 
+        public bool RotationUncertain => lease.Dispatched;
+
+        private bool Owns(GrantRecord current, Slot slot) =>
+            current.Generation == generation && current.Version == version && current.RefreshLease?.Fence == lease.Fence &&
+            lease.End > slot.Now && slot.Clients.Contains(lease.Client);
+
+        public Task<bool> StartExchangeAsync(CancellationToken ct) => owner.Run(async slot =>
+        {
+            if (slot.Current is not { } current || !Owns(current, slot) || current.RefreshLease!.Dispatched)
+                return false;
+            slot.Row!.Payload = owner.Protect("grant", current with { RefreshLease = lease with { Dispatched = true } });
+            return await slot.SaveAsync(lease.End);
+        }, ct);
+
         public Task<bool> CommitAsync(BackendTokens tokens, CancellationToken ct) => FinishAsync(tokens, false, ct);
         public Task<bool> RevokeAsync(CancellationToken ct) => FinishAsync(null, true, ct);
         public Task<bool> ReleaseAsync(CancellationToken ct) => FinishAsync(null, false, ct);
@@ -158,8 +183,8 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
         private Task<bool> FinishAsync(BackendTokens? tokens, bool revoke, CancellationToken ct) =>
             owner.Run(async slot =>
             {
-                if (slot.Current is not { } current || current.Generation != generation || current.Version != version ||
-                    current.RefreshLease != lease || lease.End <= slot.Now || !slot.Clients.Contains(lease.Client))
+                if (slot.Current is not { } current || !Owns(current, slot) ||
+                    RotationUncertain && !revoke)
                     return false;
                 if (revoke)
                     return await owner.DeleteAsync(slot, lease.End, ct);

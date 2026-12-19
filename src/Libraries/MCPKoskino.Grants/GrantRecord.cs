@@ -8,9 +8,10 @@ namespace MCPKoskino.Grants;
 // with an incorrect database expiry cannot outlive the last successful credential write.
 internal sealed record GrantRecord(Guid Generation, Guid Version, DateTimeOffset AuthorizedAt,
     DateTimeOffset Deadline, DateTimeOffset StoredUntil, ImmutableArray<string> Scopes, string? Account,
-    string Access, DateTimeOffset AccessExpiresAt, string? Refresh, DateTimeOffset? GrantExpiresAt, GrantRecord.Lease? RefreshLease = null)
+    string Access, DateTimeOffset AccessExpiresAt, string? Refresh, DateTimeOffset? GrantExpiresAt, GrantRecord.Lease? RefreshLease = null,
+    DateTimeOffset? WrittenAt = null)
 {
-    internal sealed record Lease(Guid Fence, string Client, DateTimeOffset End);
+    internal sealed record Lease(Guid Fence, string Client, DateTimeOffset End, bool Dispatched);
 
     internal static GrantRecord? Write(DateTimeOffset now, BackendDefinition.Settings settings, BackendTokens tokens,
         ImmutableArray<string> scopes, string? account, GrantRecord? previous = null)
@@ -31,7 +32,7 @@ internal sealed record GrantRecord(Guid Generation, Guid Version, DateTimeOffset
         if (end <= now)
             return null;
         return new(previous?.Generation ?? Guid.NewGuid(), Guid.NewGuid(), previous?.AuthorizedAt ?? now,
-            deadline, end, scopes, account, tokens.Access(), tokens.ExpiresAt, tokens.Refresh(), expires);
+            deadline, end, scopes, account, tokens.Access(), tokens.ExpiresAt, tokens.Refresh(), expires, WrittenAt: now);
     }
 
     internal static DateTimeOffset Truncate(DateTimeOffset value) =>
@@ -44,7 +45,7 @@ internal sealed record GrantRecord(Guid Generation, Guid Version, DateTimeOffset
 
     internal GrantSnapshot Snapshot(bool approved, DateTimeOffset observedAt) =>
         new(Generation, Version, AuthorizedAt, Deadline, StoredUntil, AccessExpiresAt, GrantExpiresAt, Scopes, Account,
-            approved ? new BackendTokens(Access, AccessExpiresAt, Refresh, GrantExpiresAt) : null, observedAt);
+            approved ? new BackendTokens(Access, AccessExpiresAt, Refresh, GrantExpiresAt) : null, observedAt, WrittenAt ?? AuthorizedAt, RefreshLease?.End);
 
     public override string ToString() => "[protected grant]";
 }

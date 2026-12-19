@@ -8,7 +8,7 @@ namespace MCPKoskino.Core;
 /// </summary>
 public sealed class GrantSnapshot(Guid generation, Guid version, DateTimeOffset authorizedAt, DateTimeOffset deadline,
     DateTimeOffset storedUntil, DateTimeOffset accessExpiresAt, DateTimeOffset? grantExpiresAt,
-    ImmutableArray<string> scopes, string? account, BackendTokens? approvedTokens, DateTimeOffset observedAt)
+    ImmutableArray<string> scopes, string? account, BackendTokens? approvedTokens, DateTimeOffset observedAt, DateTimeOffset writtenAt, DateTimeOffset? leaseEnd)
 {
     public Guid Generation { get; } = generation;
     public Guid Version { get; } = version;
@@ -27,6 +27,22 @@ public sealed class GrantSnapshot(Guid generation, Guid version, DateTimeOffset 
     /// </summary>
     public string? Access(DateTimeOffset now) =>
         observedAt < AccessExpiresAt && now < StoredUntil && now < AccessExpiresAt ? approvedTokens?.Access() : null;
+
+    /// <summary>Wait for in-progress rotation even if this replica still sees usable access.</summary>
+    public bool RefreshPending => leaseEnd != null;
+
+    /// <summary>Use the later of primary and local time for both lease and refresh decisions.</summary>
+    public bool LeaseExpired(DateTimeOffset now) => leaseEnd <= now || leaseEnd <= observedAt;
+
+    /// <summary>Start in the last tenth of access lifetime, no more than one minute early.</summary>
+    public bool RefreshDue(DateTimeOffset now)
+    {
+        if (Refresh(now) == null)
+            return false;
+        var remaining = AccessExpiresAt - (observedAt > now ? observedAt : now);
+        return RefreshPending || remaining <= TimeSpan.Zero ||
+            remaining <= TimeSpan.FromMinutes(1) && remaining <= (AccessExpiresAt - writtenAt) / 10;
+    }
 
     /// <summary>Refresh material is never a bearer for the MCP endpoint.</summary>
     public string? Refresh(DateTimeOffset now) => now < StoredUntil ? approvedTokens?.Refresh() : null;

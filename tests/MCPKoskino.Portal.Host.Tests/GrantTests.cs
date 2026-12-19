@@ -382,6 +382,65 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
     }
 
     [Fact]
+    public async Task RefreshWindowTracksEachCredentialWriteAndInvalidTokenFencesItsVersion()
+    {
+        var grant = Open();
+        var original = await Connect(grant);
+        Assert.False(original.RefreshDue(Now.AddMinutes(29).AddTicks(-1)));
+        Assert.True(original.RefreshDue(Now.AddMinutes(29)));
+        clock.Advance(TimeSpan.FromMinutes(29));
+        Assert.True(await Rotate(grant, original.Version, new("next", Now.AddSeconds(10), "refresh")));
+        var rotated = (await grant.ReadAsync(Ct))!;
+        Assert.False(rotated.RefreshDue(Now.AddSeconds(9).AddTicks(-1)));
+        Assert.True(rotated.RefreshDue(Now.AddSeconds(9)));
+        Assert.False(await grant.RejectAccessAsync(original.Version, Ct));
+        Assert.Equal("next", (await grant.ReadAsync(Ct))!.Access(Now));
+        Assert.True(await grant.RejectAccessAsync(rotated.Version, Ct));
+        var rejected = (await grant.ReadAsync(Ct))!;
+        Assert.Null(rejected.Access(Now));
+        Assert.True(rejected.RefreshDue(Now));
+        Assert.Equal(original.Deadline, rejected.StoredUntil);
+        Assert.True(await Rotate(grant, rejected.Version, new("final", Now.AddSeconds(30))));
+        var final = (await grant.ReadAsync(Ct))!;
+        Assert.False(final.RefreshDue(Now.AddSeconds(29)));
+        Assert.True(await grant.RejectAccessAsync(final.Version, Ct));
+        Assert.Null(await grant.ReadAsync(Ct));
+    }
+
+    [Fact]
+    public async Task RefreshTakeoverDistinguishesUnsentWorkFromAnUncertainRotation()
+    {
+        var grant = Open();
+        var original = await Connect(grant);
+        var lifetime = TimeSpan.FromSeconds(30);
+        var abandoned = await grant.TryLeaseAsync(original.Version, lifetime, Ct);
+        Assert.NotNull(abandoned);
+        clock.Advance(lifetime);
+        Assert.False(await abandoned.StartExchangeAsync(Ct));
+        var owner = await Open().TryLeaseAsync(original.Version, lifetime, Ct);
+        Assert.NotNull(owner);
+        Assert.True(owner.IsTakeover);
+        Assert.False(owner.RotationUncertain);
+        Assert.True(await owner.StartExchangeAsync(Ct));
+        Assert.False(await owner.StartExchangeAsync(Ct));
+        for (var i = 0; i < 2; i++)
+        {
+            clock.Advance(lifetime);
+            var recovery = await Open().TryLeaseAsync(original.Version, lifetime, Ct);
+            Assert.NotNull(recovery);
+            Assert.True(recovery.RotationUncertain);
+            Assert.False(await recovery.StartExchangeAsync(Ct));
+            Assert.False(await recovery.CommitAsync(Tokens(), Ct));
+            Assert.False(await recovery.ReleaseAsync(Ct));
+            Assert.False(await owner.CommitAsync(Tokens(), Ct));
+            Assert.Equal(original.StoredUntil, (await grant.ReadAsync(Ct))!.StoredUntil);
+            if (i == 1)
+                Assert.True(await recovery.RevokeAsync(Ct));
+        }
+        Assert.Null(await grant.ReadAsync(Ct));
+    }
+
+    [Fact]
     public async Task ExpiringLeaseFencesLateSuccessAndRevocationAcrossTakeoverReplacementAndDisconnect()
     {
         var a = Open();

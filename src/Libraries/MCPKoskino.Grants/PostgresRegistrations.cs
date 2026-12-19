@@ -7,6 +7,15 @@ namespace MCPKoskino.Grants;
 internal sealed class PostgresRegistrations(DbContextOptions<GrantDatabase> options, IDataProtectionProvider protection)
     : IBackendRegistrationStore
 {
+    public async Task<string> ReadAsync(string binding, CancellationToken ct)
+    {
+        var key = PostgresGrantStore.Digest(binding);
+        await using var db = new GrantDatabase(options);
+        var row = await db.Set<GrantDatabase.Registration>().AsNoTracking().SingleOrDefaultAsync(r => r.Id == key, ct);
+        return protection.CreateProtector("backend-registration-v1", key)
+            .Unprotect(row?.Payload ?? throw new GrantStoreException());
+    }
+
     public async Task<string> GetOrRegisterAsync(string binding, Func<CancellationToken, Task<string>> register,
         CancellationToken ct)
     {
@@ -22,10 +31,7 @@ internal sealed class PostgresRegistrations(DbContextOptions<GrantDatabase> opti
             WHERE registrations."Payload" IS NULL AND registrations."Started" < clock_timestamp() - interval '1 minute'
             """, ct);
         if (acquired == 0)
-        {
-            var row = await db.Set<GrantDatabase.Registration>().AsNoTracking().SingleAsync(r => r.Id == key, ct);
-            return protector.Unprotect(row.Payload ?? throw new GrantStoreException());
-        }
+            return await ReadAsync(binding, ct);
         var id = await register(ct);
         var payload = protector.Protect(id);
         if (await db.Database.ExecuteSqlAsync($"""

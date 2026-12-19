@@ -54,9 +54,12 @@ the original deadline, known provider expiry and access expiry when refresh
 is impossible. Reads, approvals and refresh leases do not reset it. Credentials
 require validated access expiry. Expired state immediately loses authority.
 Each replica removes up to 100 expired rows per table per pass, every minute
-or after one second while [backlog remains](telemetry.md). Lease takeover
-fences late successes and revocations. Treat a lost rotation as uncertain
-until the provider establishes safe reuse.
+or after one second while [backlog remains](telemetry.md). The protected lease carries a random
+fence and a durable marker set immediately before a refresh POST. Takeover
+of an unmarked lease can proceed. A marked lease with no committed outcome
+requires reconnection. Neither a late response nor a late authorization
+failure can change a newer version. A refused access token is retired only
+if the credential version still matches.
 
 Preserve the key ring and wrapping certificates through
 [rotation](interactive.md#shared-state-and-rollout). Drain before changing

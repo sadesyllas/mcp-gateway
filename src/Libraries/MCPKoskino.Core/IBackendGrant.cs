@@ -27,6 +27,9 @@ public interface IBackendGrant
     /// <summary>Claim a single refresh for an approved, refreshable version. Re-read after contention.</summary>
     Task<IRefreshLease?> TryLeaseAsync(Guid version, TimeSpan duration, CancellationToken ct);
 
+    /// <summary>Stop using a refused bearer only if the submitted credential version is still current.</summary>
+    Task<bool> RejectAccessAsync(Guid version, CancellationToken ct);
+
     /// <summary>Delete the specified generation and all pending actions. Use null to cancel a first login.</summary>
     Task<bool> RemoveAsync(Guid? generation, CancellationToken ct);
 }
