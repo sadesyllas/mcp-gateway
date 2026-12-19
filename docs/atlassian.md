@@ -14,6 +14,14 @@ redirect policy refuses this address.
 | Atlassian dynamic client | `https://atlassian-mcp.mcpkoskino.test/signin-backend/atlassian` |
 | Existing public portal client | `http://127.0.0.1:38081/return` |
 
+The HTTPS backend callback returns the user from Atlassian to MCPKoskino.
+The portal derives it from its configured origin and backend ID. The
+loopback address receives a separate portal code in the local client
+after **Finish**. Changing the client's loopback registration cannot
+resolve an Atlassian consent block. An organization administrator must
+permit the HTTPS return under the organization’s MCP domain policy.
+See [Atlassian’s consent troubleshooting guide](https://support.atlassian.com/rovo/kb/fix-oauth-consent-block-for-atlassian-rovo-mcp-server-in-atlassian-cloud).
+
 The [example](../config/examples/atlassian/atlassian.json) uses the issuer
 from [v2 resource metadata](https://mcp.atlassian.com/.well-known/oauth-protected-resource/v2/mcp).
 The [path-specific issuer document](https://auth.atlassian.com/.well-known/oauth-authorization-server/VCeDsk8ZHncYF1g234fKtc4lNipbBhu3)
@@ -83,3 +91,17 @@ trial shell. This removes the trial database, containers and local image.
 Discard the temporary configuration privately. Close the trial shell to
 clear overrides. Local teardown leaves the provider registration and
 consent in place. Manage those separately at Atlassian.
+
+## Verification status on 2026-12-19
+
+A live Colima trial with the Python 3.14.6 client passed verified HTTPS,
+Entra sign-in, v2 metadata checks and dynamic public registration. The
+provider returned the exact HTTPS callback and authentication method
+`none`. The portal stored the protected public ID. Earlier registration
+attempts rejected locally may leave unused clients at the provider.
+
+Organization policy blocked the HTTPS redirect at consent. No backend
+grant was issued. Site selection, authorization with a different backend
+identity, and a real MCP 2026-07-28 list and permitted call remain unverified.
+The trial listeners, database, pending state, image and temporary configuration
+were removed. Start a fresh trial after organization approval.

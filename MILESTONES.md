@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M9 — One interactive backend
-- **Next action:** Implementer: complete the supervised [Atlassian v2 list and read-only call](docs/atlassian.md) after B002 clears.
-- **Blocker:** B002 — live profile and registration approval, callback permission, separate account sign-ins, site selection and consent.
-- **Verification:** Release, format, dependency checks, 323 Linux tests including Chromium, two Python checks and public v2 discovery passed. Live registration and use remain unverified.
+- **Next action:** Implementer: after admin approval, repeat the [supervised trial](docs/atlassian.md) with a different backend identity and confirm site, list and permitted call.
+- **Blocker:** B002 — Atlassian organization policy blocked the HTTPS callback at consent. No grant, live list or call.
+- **Verification:** Entra and live v2 registration passed. Release, format, dependency checks, 325 Linux tests including Chromium and two Python tests passed. Trial removed.
 
 ## Tracking
 
