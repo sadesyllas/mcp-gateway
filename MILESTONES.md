@@ -4,10 +4,10 @@
 
 ## Current work
 
-- **Milestone:** M8 — PostgreSQL grants and deadlines
-- **Next action:** Reviewer: verify [R24 and R25](REVIEW.md) and re-review M8 with spec-review.
+- **Milestone:** M8a — MCP tool call continuations
+- **Next action:** Have spec-exec implement bounded MCP tool call continuations.
 - **Blocker:** None.
-- **Verification:** Both new tests reproduced the findings before fixes. All 279 Linux tests (Debian Chromium 156), solution checks, 11 helper tests, [Colima smokes](docs/grant-storage.md#verification) and image checks passed. Image inventory unchanged.
+- **Verification:** M8 passed independent review. All 279 Linux tests, solution checks, [Colima smokes](docs/grant-storage.md#verification) and image checks passed. Review reran 20 grant tests, both expiry probes and 11 helper tests successfully.
 
 ## Tracking
 
@@ -23,7 +23,7 @@
 | M5 | Telemetry and credential protection | ✅ | ✅ | ✅ |
 | M6 | Single backend and explicit headers | ✅ | ✅ | ✅ |
 | M7 | Aggregation and tool policy | ✅ | ✅ | ✅ |
-| M8 | PostgreSQL grants and deadlines | ✅ | ✅ | ⬜ |
+| M8 | PostgreSQL grants and deadlines | ✅ | ✅ | ✅ |
 | M8a | MCP tool call continuations | ⬜ | ⬜ | ⬜ |
 | M9 | One interactive backend | ⬜ | ⬜ | ⬜ |
 | M10 | Refresh and recovery | ⬜ | ⬜ | ⬜ |
