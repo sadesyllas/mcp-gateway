@@ -4,10 +4,10 @@
 
 ## Current work
 
-- **Milestone:** M11c — Common Entra return and browser handoff
-- **Next action:** Reviewer: review M11c with spec-review.
-- **Blocker:** None for M11c. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
-- **Verification:** R48 and R49 fixes through 8392528 passed 459 Linux Release tests, eight repeat Chromium runs, format, package audits, seven schema tests, 18 Python tests and all three Colima profiles. Live sign-in remains in M14.
+- **Milestone:** M11d — Shared backend returns and registration binding
+- **Next action:** Use spec-exec to implement and verify M11d.
+- **Blocker:** None for M11d. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
+- **Verification:** M11c passed review through 390348e. Verified the 459-test Release run, schema and Colima checks. Independent checks passed for Chromium, two-replica handoffs, the offline cutover and TLS upgrades. Live sign-in remains in M14.
 
 ## Tracking
 
@@ -30,7 +30,7 @@
 | M11 | Sequential connections and logout | ✅ | ✅ | ✅ |
 | M11a | JSON Schemas and configuration examples | ✅ | ✅ | ✅ |
 | M11b | Portal mappings and tool policy | ✅ | ✅ | ✅ |
-| M11c | Common Entra return and browser handoff | ✅ | ✅ | ⬜ |
+| M11c | Common Entra return and browser handoff | ✅ | ✅ | ✅ |
 | M11d | Shared backend returns and registration binding | ⬜ | ⬜ | ⬜ |
 | M11e | Named connections and portal permissions | ⬜ | ⬜ | ⬜ |
 | M11f | Browser transaction isolation | ⬜ | ⬜ | ⬜ |

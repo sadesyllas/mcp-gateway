@@ -1,9 +1,9 @@
 # REVIEW — open and resolved findings
 
-> **Open findings** [R48](#r48--reenabling-interactive-login-revives-old-entra-returns) and [R49](#r49--the-upgrade-check-can-accept-a-single-name-server-certificate) for M11c, [R45](#r45--slow-grant-checks-can-occupy-every-reference-slot) for M12.
-> The fourteen resolved findings remain under [D040](DECISIONS.md).
+> **Open finding** [R45](#r45--slow-grant-checks-can-occupy-every-reference-slot) for M12.
+> The sixteen resolved findings remain under [D040](DECISIONS.md).
 
-**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `db7b646`, M12 through `718c0e9`
+**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M12 through `718c0e9`
 **Reviewer:** Codex
 **Date:** 2026-12-20
 
@@ -108,18 +108,18 @@
 ### R48 — Reenabling interactive login revives old Entra returns
 
 - **Severity:** major
-- **Where:** `src/Hosts/MCPKoskino.Portal.Host/Program.cs:55–57,85–87`, `src/Libraries/MCPKoskino.Grants/MappingRevisions.cs:62–85`, `src/Libraries/MCPKoskino.OAuth/InteractionStore.Returns.cs:57–67`, `docs/grant-storage.md:57–71`
-- **Problem:** With two empty interactive portals, I held one shared Entra callback and one post-exchange receipt. I drained all writers, restarted with empty assignments and verified the documented zero non-portal rows. I disabled OAuth on every portal, confirmed that management returned 404, then restored the original graph and primary within a minute. Direct-only startup had left the previous portal revisions intact. The old callback exchanged once and returned 302. Both its new receipt and the pre-cutover receipt opened management with 200. This revives pending work across a change to the portal's login settings.
-- **Resolution:** Retire pending Entra returns and handoffs when detaching the last interactive portal. Document and test the drained cutover, keeping direct-only startup independent of PostgreSQL. Reattach the same primary and original graph within the old lifetimes. Reject both stale handles with no exchange or completion, and verify a fresh login across replicas.
-- **Status:** open
+- **Where:** `scripts/detach-interactive.sql:1–16`, `src/Libraries/MCPKoskino.OAuth/InteractionStore.Returns.cs:57–67`, `docs/grant-storage.md:61–86`
+- **Problem:** An empty assignment list left the original portal revisions intact. Restoring interactive login on the same primary revived a pending Entra callback and receipt.
+- **Resolution:** Verified the [offline cutover](docs/grant-storage.md#disable-the-last-interactive-portal). The script refused live assignments and ran twice safely after drain. Direct-only startup worked without the database mount. After reattachment, unexpired setup, confirmation, challenge, callback and receipt handles all returned 400 with no exchange. A fresh login completed once across two replicas and an existing reference still worked.
+- **Status:** resolved
 
 ### R49 — The upgrade check can accept a single-name server certificate
 
 - **Severity:** minor
-- **Where:** `scripts/local_https.py:49–66,185–192,228–230`, `compose.https.yaml:8–9,37–38`, `docs/local-https.md:19–38`
-- **Problem:** The launcher checks the public `portal.crt` while Kestrel serves the leaf from `portal.pfx`. In a synthetic upgrade, pairing a new two-name CRT with the old single-name PFX passed `check_return`. OpenSSL confirmed the mounted leaf matched the portal and failed for `auth.mcpkoskino.test`. A partial upgrade can pass the launcher's check and break the HTTPS handoff.
-- **Resolution:** Check the leaf actually used by Kestrel against the two-name certificate before startup, validation or trust installation. Test a stale single-name PFX and a mismatched two-name pair. Refuse them without changing trust or files and keep scoped removal working for the old pair. Verify the matching pair with both names.
-- **Status:** open
+- **Where:** `scripts/local_https.py:50–79,198–208,235–249`, `compose.https.yaml:8–9,37–38`, `docs/local-https.md:19–42`
+- **Problem:** A two-name `portal.crt` passed the upgrade check while Kestrel's older `portal.pfx` lacked the callback hostname.
+- **Resolution:** Verified both hostnames against the matching bundle. Validation, launch and simulated trust installation rejected mismatched single-name and dual-name bundles before making changes. The certificate check rejected a malformed PFX and scoped removal still worked for the old installation.
+- **Status:** resolved
 
 ## M12 — Replica resilience and capacity
 
