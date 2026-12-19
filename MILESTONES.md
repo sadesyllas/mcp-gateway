@@ -4,10 +4,10 @@
 
 ## Current work
 
-- **Milestone:** M8 — Redis grants and deadlines
-- **Next action:** Reviewer: review M8 with spec-review.
-- **Blocker:** None.
-- **Verification:** Linux restore, Release build, all 272 tests, formatting and dependency checks passed. Docker image inventory unchanged.
+- **Milestone:** M8 — PostgreSQL grants and deadlines
+- **Next action:** On resumption, the implementer uses `spec-exec` to replace the existing Redis adapter behind `IGrantStore`.
+- **Blocker:** Paused at the user's request until further instruction.
+- **Verification:** Not run for revised M8. Prior checks covered only the superseded storage design.
 
 ## Tracking
 
@@ -23,7 +23,8 @@
 | M5 | Telemetry and credential protection | ✅ | ✅ | ✅ |
 | M6 | Single backend and explicit headers | ✅ | ✅ | ✅ |
 | M7 | Aggregation and tool policy | ✅ | ✅ | ✅ |
-| M8 | Redis grants and deadlines | ✅ | ✅ | ⬜ |
+| M8 | PostgreSQL grants and deadlines | ⬜ | ⬜ | ⬜ |
+| M8a | MCP tool call continuations | ⬜ | ⬜ | ⬜ |
 | M9 | One interactive backend | ⬜ | ⬜ | ⬜ |
 | M10 | Refresh and recovery | ⬜ | ⬜ | ⬜ |
 | M11 | Sequential connections and logout | ⬜ | ⬜ | ⬜ |
@@ -133,62 +134,89 @@ Each milestone runs the applicable [solution checks](SPEC.md#verification) and t
 
 On portal A, configure one controlled MCP endpoint as backend IDs `alpha` and `beta` with codes `a` and `b`, distinct synthetic credentials and different tool filters. Assign only `alpha` to portal B. Allow `search` on both IDs and `read` only on `beta`. Verify A lists `a__search`, `b__search` and `b__read`, while B lists only `a__search`. Capture discovery and direct calls to verify each ID uses its own credentials and calls use the original tool names. Reject `a__read` on both portals and all `b` calls on B without executing a tool.
 
-## M8 — Redis grants and deadlines
+## M8 — PostgreSQL grants and deadlines
 
-**Scope.** Implement protected grant and consent records, one-use transactions, shared key management, TTL computation and atomic replacement or removal.
+**Scope.** Replace Redis storage behind `IGrantStore` with [PostgreSQL grants](SPEC.md#postgresql-grants-and-lifetime) using the existing EF Core/Npgsql stack. Include `backend_auth` migrations, protected records, atomic transitions, refresh lease primitives, cleanup, diagnostics and recovery guidance. Retire the earlier Redis setup requirement in M0. Remove Redis projects, packages, runtime and secret wiring, Compose services and dependencies, examples, setup instructions, fixtures, test images and smoke-test assumptions in this milestone.
 
-**Acceptance criteria.** Matching identity, portal and backend select exactly one current grant. Other clients still require independent permission. The default 24-hour limit and overrides survive updates and restarts. A shorter Redis TTL resets only on successful credential writes and never extends the absolute session deadline. Deletion or expiry prevents stale writes.
+**Acceptance criteria.**
 
-**Required tests.** Use a controlled clock for boundary cases and real Redis for TTL and concurrent changes. Test tenant, portal, backend and client isolation, record swapping, key rotation, deployment changes, corrupt records, eviction, outage and late callbacks after deletion. Inspect stored values for plaintext secrets.
+- The shared database serves both lifecycles. Backend state uses its own schema, the existing database mount and protected key ring. Migration preserves OpenIddict sessions and keys. No additional storage service or secret is required. Configuration validation and readiness reflect actual dependencies.
+- Each authorized principal, portal and backend has at most one current grant. Only explicitly approved clients can use its credentials. Bind permissions to generation, account and scopes. Consume each browser-bound transaction once, within ten minutes and before caller authority expires. Commit only while live and current. Replacement, disconnect and revocation invalidate affected permissions and fence late callbacks, refreshes and stale writes.
+- Enforce the default 24-hour absolute cap, overrides, provider deadlines and any shorter `storageTtl` at access and conditional writes across replicas and restarts. Only successful credential writes reset the storage interval. Index expiry and delete expired state in bounded `BackgroundService` batches. Delayed cleanup never extends authority. Versioned mutations and expiring fenced leases protect concurrent work. M10 integrates provider refresh.
+
+**Required tests.**
+
+- Use a deterministic clock and real PostgreSQL. Apply migrations to empty and existing OAuth databases and restart across replicas. Exercise concurrent state consumption, approval, replacement, lease expiry and takeover, cancellation of a first login, stale commits after deletion or reinsertion, and expiry boundaries with cleanup stopped. Race multiple cleanup workers against renewal. Check indexes, batch bounds, cancellation and backlog telemetry.
+- Exercise tenant, policy, account, client and configuration isolation, denied workloads, record swapping, corrupt payloads, key rotation, unavailable storage and rollback to a stale backup in isolation. Verify invalidation before reopening, including revoked sessions, consumed transactions and disconnected grants. Inspect rows and captured telemetry for seeded secrets.
+- Run Colima Compose and controlled HTTPS and deployment smoke suites, including existing private mount conventions with synthetic files. Check the dependency graph, images, setup, examples and tests for complete removal of Redis dependencies. Verify empty and direct-only profiles still work.
 
 Use M7's shared endpoint with synthetic OAuth grants for the same principal on A/`alpha`, A/`beta` and B/`alpha`, plus a second principal on A/`alpha`. Give the two backend IDs different session caps. Verify each lookup returns only the matching credentials and client permissions. Expire or replace one grant and check that the other grants, permissions and deadlines remain unchanged.
 
+## M8a — MCP tool call continuations
+
+**Scope.** After M8, extend the reviewed M6 dispatch path and M7 policy checks for [MCP multi round-trip tool calls](SPEC.md#tool-call-continuations). Update the schema, defaults, loader, examples, guidance and telemetry. Use controlled clients and backends. M9 adds managed OAuth credentials.
+
+**Acceptance criteria.**
+
+- Continue a `tools/call` only if the negotiated protocol supports it and the matching success response contains a valid `input_required` result. Handle state alone, supported inputs with state and supported inputs without state. Return final structured results. Preserve ordinary single-round and older-client calls. Advertise only capabilities safely supported end to end.
+- Recheck authorization and bindings each round. Preserve the target, original name, arguments, required metadata and validated headers with a fresh JSON-RPC ID. Echo only the latest opaque state exactly when present. Supply matching responses to every requested input before dispatch. Protect caller resumption against tampering, replay and cross-call use across replicas.
+- With no extra configuration, allow up to four additional rounds and sixteen requested inputs total per logical call ([D025](DECISIONS.md), pending user review). Inherit shared defaults and support independent bounded overrides per backend. Carry forward elapsed time, bytes and counts. Stop safely on failure or exhaustion. No SDK or transport retry may repeat a dispatch.
+
+**Required tests.**
+
+- Capture independent wire exchanges for all three forms, including actual supported inputs, multiple keys, changing and omitted state, consecutive rounds and completion. Assert exact POST counts, ID changes, metadata, capability filtering, response keys, arguments, headers and final result. Cover both portal bearer types, fixed and mapped credentials, modern and older peers, and a client without interactive capabilities.
+- Reject wrong IDs, malformed or missing fields, duplicate keys, unsupported inputs even in otherwise valid maps, invalid responses, unsolicited state and continuation attempts on discovery, listing or incompatible protocols. Race parallel calls and replica resumption. Reject replay, expired or modified state and changes to caller, client, portal, policy, backend ID at a shared endpoint, credentials, tool or arguments.
+- Test omitted settings, shared defaults, backend overrides, invalid limits, exact boundaries and cumulative exhaustion across rounds and replicas. Inject timeout, dropped connections, partial streams, ambiguous completion, cancellation, 401/403 and protocol errors at initial and later dispatch. Assert no extra tool execution, safe errors and no seeded state, input or credential data in logs, metrics or traces.
+
 ## M9 — One interactive backend
 
-**Scope.** Connect the browser to the authenticated caller, obtain consent, complete one backend authorization and use the stored grant for discovery and execution.
+**Scope.** Connect the browser to the authenticated caller, obtain consent, complete one backend authorization and use M8’s PostgreSQL grant for discovery, execution and M8a continuations.
 
-**Acceptance criteria.** The same authorized user can complete the flow on another replica. Only the approved client can use the grant. Skipping and cancellation leave no new credential. Managed backend tokens remain server-side. The backend account may have a different email and subject from the Entra user.
+**Acceptance criteria.** The same authorized user can complete the flow on another replica. Consume backend authorization state once before provider exchange and commit conditionally afterward, without holding database locks during the exchange. Only an approved client can use the current grant on each round. Skipping and cancellation leave no new credential. Managed backend tokens remain server-side. The backend account may have a different email and subject from the Entra user.
 
-**Required tests.** Use browser automation, a controlled OAuth provider and an MCP backend. Verify exact redirects, S256, issuer, resource and scopes, browser binding, CSRF, expired and replayed state, mismatched initiating portal tenant or user, independent backend account, denied consent, client switching, token injection and sanitized callbacks. Verify [Atlassian v2](SPEC.md#first-live-backend) path-specific discovery, client registration, approved callback and site selection, then complete a real read-only list and permitted call with a different backend identity.
+**Required tests.** Use browser automation, a controlled OAuth provider and an MCP backend. Verify exact redirects, S256, issuer, resource and scopes, browser binding, CSRF, expired and replayed state, mismatched initiating portal tenant or user, independent backend account, denied consent, client switching, token injection and sanitized callbacks. Race callback completion with replacement and disconnect. Check grant expiry, withdrawn consent and login expiry between rounds, including a replica switch. Verify [Atlassian v2](SPEC.md#first-live-backend) path-specific discovery, client registration, approved callback and site selection, then complete a real read-only list and permitted call with a different backend identity.
 
 ## M10 — Refresh and recovery
 
-**Scope.** Implement demand-driven refresh, token rotation, terminal failures, absolute expiry and actionable reconnect results.
+**Scope.** Use M8’s PostgreSQL leases and version checks for demand-driven refresh, token rotation, terminal failures, absolute expiry and actionable reconnect results.
 
-**Acceptance criteria.** Concurrent consumers share a successful refresh. Healthy grants survive transient failures. Expired and revoked grants cannot dispatch calls or refresh past their deadline. Ambiguous writes cannot restore deleted access. A backend failure never causes a portal login loop.
+**Acceptance criteria.** Concurrent consumers re-read the winning refresh. Hold no transaction or database lock during provider calls. Commit only with the live lease, fencing token, grant generation and version. Discard stale successes and failures. Require recovery when rotation is uncertain and safe reuse cannot be established. Healthy grants survive transient failures. Expired and revoked grants cannot dispatch calls or refresh past their deadline. Ambiguous writes cannot restore deleted access. A backend failure never causes a portal login loop.
 
-**Required tests.** Race two replicas against a rotating provider with and without refresh tokens. Inject slow responses past lease or session expiry, owner crash, lost response, invalid grant, provider 403, Redis interruption, disconnect and replacement login. Count exchanges and tool executions. Check reconnect guidance and TTL after each transition.
+**Required tests.** Race two replicas against a rotating provider with and without refresh tokens. Inject slow responses past lease or session expiry, owner crash, lost response, invalid grant, provider 403, PostgreSQL interruption, ambiguous commit, lease takeover, disconnect and replacement login. Verify unrelated writes and disconnect can proceed during a stalled provider call. Count exchanges and tool executions, including expiry during a continuation. A refresh never replays a dispatched call. Check reconnect guidance, lease telemetry and stored deadlines after each transition.
 
 ## M11 — Sequential connections and logout
 
 **Scope.** Complete the minimal management pages and guided one-at-a-time login with independent keep, skip, disconnect and reconnect actions.
 
-**Acceptance criteria.** A user may finish with zero, some or all backends. Return the client code only after completion, including safe recovery if the client stops waiting while the wizard runs. The next visit distinguishes usable, expired and unverifiable grants. Portal logout invalidates the associated reference session across replicas while preserving backend grants. Direct Entra JWTs keep their own lifecycle. Disconnect removes the user's shared grant and associated permissions for that portal and backend across all clients. Fresh lists and stale calls reflect the change.
+**Acceptance criteria.** A user may finish with zero, some or all backends. Return the client code only after completion, including safe recovery if the client stops waiting while the wizard runs. The next visit distinguishes usable, expired and unverifiable grants. Portal logout invalidates the associated reference session across replicas and cancels pending actions while preserving independent valid backend grants in `backend_auth`. Direct Entra JWTs keep their own lifecycle. Disconnect atomically removes the user's shared grant, permissions and pending state for that portal and backend across all clients. Attempt supported provider revocation outside the transaction. Local removal survives provider failure. Fresh lists and stale calls reflect the change.
 
-**Required tests.** Run multi-backend browser scenarios across replicas, including a failed middle provider, a second client, portal sign-out, repeated login, replacement account, concurrent tabs, revocation failure and clients with and without interactive extensions. Check server-side state and visible tools after each action. Confirm that replacing a backend account invalidates old client permissions.
+**Required tests.** Run multi-backend browser scenarios across replicas, including a failed middle provider, a second client, portal sign-out, repeated login, replacement account, concurrent tabs, revocation failure and clients with and without interactive extensions. Race logout and disconnect with callbacks, refresh and continuation. Check both storage areas, rejected stale writes and visible tools after each action. Confirm that replacing a backend account invalidates old client permissions.
 
 Repeat M8's shared endpoint scenario with a controlled OAuth provider and independent browser sessions. Sign out of A and confirm B's session still works. Sign back in and disconnect `alpha` on A for the first user. Verify both of that user's clients lose its grant and permissions, fresh lists omit its tools and stale calls cannot execute. Confirm A/`beta`, B/`alpha` and the second user's A/`alpha` still work with their own credentials.
 
 ## M12 — Replica resilience and capacity
 
-**Scope.** Apply concurrency and rate controls, time and size budgets, backpressure, health and drain rules. Measure the agreed workload.
+**Scope.** Apply concurrency and rate controls, time and size budgets, backpressure, health and drain rules. Measure the agreed workload against the shared PostgreSQL primary.
 
 **Acceptance criteria.** Replicas operate without affinity. A slow dependency cannot monopolize unrelated work. Overload is bounded, failures are visible and recovery preserves isolation. Publish reproducible [two-replica measurements](SPEC.md#performance) with no numeric performance threshold.
 
-**Required tests.** Load mixed list, call and refresh scenarios through a balancer. Measure the overhead of reference token validation and direct JWT validation separately. Compare direct backend timings. Exercise restart, config cutover, traffic spikes, downstream hangs, collector loss, separate Redis and authorization store failures and stale-state recovery. Record latency distributions, throughput, saturation, resource use, failure rates and recovery time.
+**Required tests.**
+
+- Load cold and warm lists, calls, continuations, mixed identities and simultaneous refresh through a balancer. Compare direct backend timings and separate reference validation from direct JWT costs. Measure isolated and combined PostgreSQL activity for OpenIddict, grant checks, lease contention, rotation and cleanup. Record query latency and volume, pool waits, locking, cleanup lag, saturation, throughput, latency distributions, resource use, failure rates and recovery time.
+- Exercise restart, config cutover, traffic spikes, downstream hangs, collector loss, isolated access failures in each storage area, shared database unavailability, pool exhaustion and stale restore or failover. Verify readiness, bounded failure of dependent operations, isolation of unaffected paths and recovery without reviving consumed state, expired grants, revoked sessions or disconnected access.
 
 ## M13 — Docker and OpenShift delivery
 
-**Scope.** Complete Docker Compose profiles and OpenShift deployment examples for the same image, including ConfigMaps, ExternalSecret references, TLS, probes, protected key sharing across replicas, PostgreSQL migrations and rollout instructions.
+**Scope.** Complete Docker Compose profiles and OpenShift deployment examples for the same image, including ConfigMaps, ExternalSecret references, TLS, probes, protected key sharing across replicas, PostgreSQL migrations for both storage areas and rollout instructions.
 
-**Acceptance criteria.** A local operator can configure and run the complete system with Docker alone. The target deployment consumes synchronized Secret files without embedding credentials or requiring the app to call a secret store. A configuration or secret rotation has a documented, testable rollout procedure.
+**Acceptance criteria.** A local operator can configure and run the complete system with Docker alone. The target deployment consumes synchronized Secret files without embedding credentials or requiring the app to call a secret store. One PostgreSQL deployment serves both lifecycles with the existing mounts and protected key ring. Document and test migrations, configuration and secret rotation, cleanup operation and safe restore before reopening traffic.
 
-**Required tests.** Start clean with Docker Compose on Colima, verify mounted file permissions and callback URLs, and exercise key and secret rotation across two replicas. Render and validate OpenShift resources and check arbitrary UID operation, target ports, route trust and missing-secret failure. Record any live cluster checks separately from manifest validation.
+**Required tests.** Start clean with Docker Compose on Colima, verify mounted file permissions and callback URLs, and exercise key and secret rotation across two replicas. Render and validate OpenShift resources and check arbitrary UID operation, target ports, route trust and missing-secret failure. Exercise upgrade and backup recovery with synthetic records in both storage areas. Verify no former writer can restore access. Record any live cluster checks separately from manifest validation.
 
 ## M14 — Client and operator acceptance
 
 **Scope.** Verify the integrated system and deliver minimal setup, troubleshooting and recovery documentation.
 
-**Acceptance criteria.** Operators can onboard a portal and backend from examples, rotate secrets, recover safely and explain logout boundaries. Users can connect and invoke permitted tools with the agreed clients. Publish a tested compatibility matrix and outstanding limitations.
+**Acceptance criteria.** Operators can onboard a portal and backend from examples, rotate secrets, recover safely and explain logout boundaries. Users can connect and invoke permitted tools with the agreed clients. Explain grant deadlines, cleanup, shared database outages, revocation after restore, continuation limits and the ban on transport replay. Publish a tested compatibility matrix and outstanding limitations, including supported input capabilities by protocol and client.
 
-**Required tests.** Repeat the clean setup and full suite. Run end-to-end sign-in, skip, call, expiry, reconnect and disconnect with target clients, an independent protocol harness, the user-provided Entra test tenant and Atlassian v2. Verify workload access to authorized noninteractive backends separately. Validate deployment and recovery instructions, logs, metrics and traces against those runs.
+**Required tests.** Repeat the clean setup and full suite. Run end-to-end sign-in, skip, call, expiry, reconnect and disconnect with target clients, an independent protocol harness, the user-provided Entra test tenant and Atlassian v2. Verify workload access to authorized noninteractive backends separately. Use controlled wire fixtures for continuation and failure cases independent of live backend support. Validate PostgreSQL-only deployment and recovery instructions, logs, metrics and traces against those runs.
