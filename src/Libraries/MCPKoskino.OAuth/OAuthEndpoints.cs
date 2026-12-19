@@ -59,7 +59,7 @@ public static class OAuthEndpoints
             "/connections" => Operation.Connections,
             "/connections/backend" => Operation.Link,
             _ when IsBackendReturn(request) => Operation.Callback,
-            _ when request.Path.StartsWithSegments("/signin-entra") => Operation.Callback,
+            _ when EntraHandoff.IsRoute(request) => Operation.Callback,
             _ when request.Path.StartsWithSegments("/.well-known") => Operation.Discovery,
             _ => (Operation?)null
         };
@@ -100,6 +100,11 @@ public static class OAuthEndpoints
                     http.Response.StatusCode = 404;
                     return;
                 }
+                if (http.Features.Get<EntraHandoff.Resolved>() is { } resolved)
+                {
+                    await http.RequestServices.GetRequiredService<EntraHandoff>().HandleAsync(http, portal, resolved);
+                    return;
+                }
                 if (HttpMethods.IsGet(request.Method) && Metadata(path, portal) is { } metadata)
                 {
                     await http.Response.WriteAsJsonAsync(metadata, http.RequestAborted);
@@ -118,7 +123,7 @@ public static class OAuthEndpoints
                 {
                     if (HttpMethods.IsGet(request.Method))
                     {
-                        await EntraSignIn.StartAsync(http, portal, null);
+                        await http.RequestServices.GetRequiredService<EntraHandoff>().StartAsync(http, portal, null);
                         return;
                     }
                     if (await FormAsync(http) is { } selection)
@@ -230,10 +235,6 @@ public static class OAuthEndpoints
     {
         var request = http.Request;
         var config = portal.OAuth!;
-        if (request.Path.Value == EntraSignIn.Callback(portal))
-            return HttpMethods.IsGet(request.Method) && request.Query.All(pair => pair.Value.Count == 1) &&
-                request.Query.ContainsKey("state") && request.Query.ContainsKey("code") != request.Query.ContainsKey("error");
-
         if (await FormAsync(http) is { } form)
         {
             if (request.Path.Value == "/finish")
@@ -309,7 +310,7 @@ public static class OAuthEndpoints
         {
             if (http.Features.Get<InteractionStore.Pending>() is not { } pending)
             {
-                await EntraSignIn.StartAsync(http, portal, request.ClientId!);
+                await http.RequestServices.GetRequiredService<EntraHandoff>().StartAsync(http, portal, request.ClientId!);
                 return;
             }
             var owner = pending.Caller!;

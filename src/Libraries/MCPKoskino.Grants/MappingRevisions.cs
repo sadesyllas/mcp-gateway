@@ -62,7 +62,24 @@ internal sealed class MappingRevisions(PortalConfiguration graph) : IMappingRevi
             // A surviving assignment keeps its approvals. The ordered portal list
             // has a separate lifetime, even if it is empty or returns to a prior order.
             var ordered = portal.Backends.Select(b => Assignment(portal.Id, b.Id));
-            var portalKey = "portal:" + Digest(new { portal.Id, ordered });
+            // Include the complete interactive trust boundary even on an empty portal.
+            // Sorting registered clients makes the revision stable across replica processes.
+            var proxy = portal.OAuth;
+            var portalKey = "portal:" + Digest(new
+            {
+                portal.Id,
+                ordered,
+                portal.EntraReturn,
+                portal.Origin,
+                portal.Hosts,
+                portal.ApiAudiences,
+                portal.Policy,
+                ClientId = proxy?.ClientId,
+                Audience = proxy?.Audience,
+                Scopes = proxy?.Scopes,
+                ApplicationIdUri = proxy?.ApplicationIdUri,
+                Clients = proxy?.Clients.Values.OrderBy(client => client.Id, StringComparer.Ordinal)
+            });
             portals.Add(portal.Id, RetainOrCreate(portalKey).ToString("N"));
         }
         db.Mappings.RemoveRange(previous.Values);

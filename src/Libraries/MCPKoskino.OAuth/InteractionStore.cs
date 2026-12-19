@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace MCPKoskino.OAuth;
 
-internal sealed class InteractionStore(OAuthStore store, IDataProtectionProvider protection, TimeProvider time, IMappingRevisions revisions)
+internal sealed partial class InteractionStore(OAuthStore store, IDataProtectionProvider protection, TimeProvider time, IMappingRevisions revisions)
 {
     internal sealed record Pending(string Query, string? ClientId, DateTimeOffset Deadline, CallerContext? Caller = null,
         string? Session = null, CallerContext? Direct = null, BackendWizard.Selection? Selection = null,
@@ -113,13 +113,18 @@ internal sealed class InteractionStore(OAuthStore store, IDataProtectionProvider
 
     internal async Task SaveAsync(PortalDefinition portal, string stage, string key, Pending pending, CancellationToken ct)
     {
-        await store.Interactions.Where(row => row.ExpiresAt <= DateTimeOffset.UtcNow).ExecuteDeleteAsync(ct);
         var (id, protector) = Binding(portal, stage, key);
+        await InsertAsync(id, pending.Deadline, protector.Protect(JsonSerializer.Serialize(pending)), ct);
+    }
+
+    private async Task InsertAsync(string id, DateTimeOffset expires, string payload, CancellationToken ct)
+    {
+        await store.Interactions.Where(row => row.ExpiresAt <= DateTimeOffset.UtcNow).ExecuteDeleteAsync(ct);
         store.Interactions.Add(new OAuthStore.Interaction
         {
             Id = id,
-            ExpiresAt = pending.Deadline,
-            Payload = protector.Protect(JsonSerializer.Serialize(pending))
+            ExpiresAt = expires,
+            Payload = payload
         });
         await store.SaveChangesAsync(ct);
     }

@@ -42,6 +42,7 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
         await db.Database.MigrateAsync(Ct);
         File.WriteAllText(Path.Combine(graph.Secrets, "proxy_secret"), "seeded-proxy");
         var local = JsonNode.Parse(File.ReadAllText(Path.Combine(graph.Root, "local/portals/atlassian-mcp.json")))!;
+        graph.Edit("defaults", f => f["callbackOrigin"] = "https://auth.example.org");
         foreach (var portal in new[] { "east", "west" })
             graph.Edit("portals/" + portal, p =>
             {

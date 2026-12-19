@@ -7,4 +7,8 @@ namespace MCPKoskino.Configuration;
 public sealed record PortalConfiguration(
     FrozenSet<string> TrustedProxies,
     FrozenDictionary<string, PortalDefinition> Portals,
-    ImmutableArray<string> Warnings);
+    ImmutableArray<string> Warnings)
+{
+    /// <summary>Authority allowed to receive provider returns. Never grants portal access.</summary>
+    public string? CallbackAuthority { get; } = Portals.Values.FirstOrDefault(p => p.EntraReturn != null)?.EntraReturn?.Authority;
+}

@@ -186,11 +186,11 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
     internal static Task PageAsync(HttpContext http, string body, int status = 200, bool hasForm = true)
     {
         http.Response.StatusCode = status;
-        http.Response.Headers["Referrer-Policy"] = hasForm ? "strict-origin" : "no-referrer";
         http.Response.ContentType = "text/html; charset=utf-8";
         return http.Response.WriteAsync($"""
             <!doctype html>
             <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+            <meta name="referrer" content="{(hasForm ? "strict-origin" : "no-referrer")}">
             <title>MCPKoskino connections</title>
             <main><h1>MCPKoskino connections</h1>{body}</main></html>
             """, http.RequestAborted);

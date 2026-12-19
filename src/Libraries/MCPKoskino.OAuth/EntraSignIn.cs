@@ -15,21 +15,19 @@ namespace MCPKoskino.OAuth;
 
 internal static class EntraSignIn
 {
-    internal static string Callback(PortalDefinition portal) => "/signin-entra/" + portal.Id;
-    private static string Scheme(PortalDefinition portal) => "EntraSignIn:" + portal.Id;
+    internal static string Scheme(PortalDefinition portal) => "EntraSignIn:" + portal.Id;
 
     internal static void Configure(AuthenticationBuilder builder, PortalDefinition portal)
     {
         var config = portal.OAuth!;
-        var tenants = portal.Policy.AnyOf.Where(rule => !rule.IsApplication).SelectMany(r => r.Tenants).Distinct().ToArray();
-        var tenant = tenants.Length == 1 ? tenants[0].ToString() : "organizations";
+        var tenant = portal.EntraTenant;
         var authority = $"https://{EntraClaims.Environment}/{tenant}";
         builder.AddOpenIdConnect(Scheme(portal), options =>
         {
             options.Authority = authority + "/v2.0";
             options.ClientId = config.ClientId.ToString();
             options.ClientSecret = config.ClientSecret.Reveal();
-            options.CallbackPath = Callback(portal);
+            options.CallbackPath = portal.EntraReturn!.AbsolutePath;
             options.ResponseType = OpenIdConnectResponseType.Code;
             options.ResponseMode = OpenIdConnectResponseMode.Query;
             options.PushedAuthorizationBehavior = PushedAuthorizationBehavior.Disable;
@@ -74,24 +72,23 @@ internal static class EntraSignIn
                         throw new InvalidOperationException("Untrusted sign-in endpoint.");
                     return Task.CompletedTask;
                 },
-                OnAccessDenied = async context =>
+                OnAccessDenied = context =>
                 {
-                    if (context.Properties?.Items["interaction"] is { } key)
-                        await context.HttpContext.RequestServices.GetRequiredService<InteractionStore>()
-                            .TakeAsync(portal, "entra", key, context.HttpContext.RequestAborted);
                     context.HandleResponse();
                     context.Response.StatusCode = StatusCodes.Status400BadRequest;
+                    return Task.CompletedTask;
                 },
                 OnAuthorizationCodeReceived = async context =>
                 {
+                    // Discovery and correlation can take time after one-use consumption.
+                    // Check the authority deadline and exact redemption URI at dispatch.
                     var http = context.HttpContext;
-                    var store = http.RequestServices.GetRequiredService<InteractionStore>();
                     if (http.Features.Get<PortalDefinition>() != portal ||
-                        context.Properties?.Items["interaction"] is not { } key ||
-                        await store.TakeAsync(portal, "entra", key, http.RequestAborted) is not { } pending)
+                        http.Features.Get<InteractionStore.Pending>() is not { } pending ||
+                        context.TokenEndpointRequest?.RedirectUri != portal.EntraReturn.AbsoluteUri ||
+                        pending.Deadline <= await http.RequestServices.GetRequiredService<InteractionStore>()
+                            .NowAsync(http.RequestAborted))
                         context.Fail("Invalid transaction.");
-                    else
-                        http.Features.Set(pending);
                 },
                 OnTokenValidated = async context =>
                 {
@@ -113,7 +110,7 @@ internal static class EntraSignIn
                 OnTicketReceived = context =>
                 {
                     context.HandleResponse();
-                    return ShowWizardAsync(context.HttpContext, portal);
+                    return context.HttpContext.RequestServices.GetRequiredService<EntraHandoff>().CompleteAsync(context.HttpContext, portal);
                 },
                 OnRemoteFailure = async context =>
                 {
@@ -142,23 +139,8 @@ internal static class EntraSignIn
     private static bool SameId(string? value, Guid expected) =>
         string.Equals(value, expected.ToString(), StringComparison.OrdinalIgnoreCase);
 
-    internal static async Task StartAsync(HttpContext http, PortalDefinition portal, string? clientId)
+    internal static async Task ShowWizardAsync(HttpContext http, PortalDefinition portal, InteractionStore.Pending pending)
     {
-        var key = InteractionStore.RandomValue();
-        var store = http.RequestServices.GetRequiredService<InteractionStore>();
-        var started = await store.NowAsync(http.RequestAborted);
-        await store.SaveAsync(portal, "entra", key, new(http.Request.QueryString.Value!, clientId,
-            started + OAuthProxy.InteractionLifetime, Started: started), http.RequestAborted);
-        await http.ChallengeAsync(Scheme(portal), new AuthenticationProperties
-        {
-            RedirectUri = clientId is null ? "/connections" : "/finish",
-            Items = { ["interaction"] = key }
-        });
-    }
-
-    private static async Task ShowWizardAsync(HttpContext http, PortalDefinition portal)
-    {
-        var pending = http.Features.GetRequiredFeature<InteractionStore.Pending>();
         var now = http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
         if (pending.Deadline <= now || pending.Caller is not { } caller ||
             !await http.RequestServices.GetRequiredService<InteractionStore>().CurrentAsync(portal, pending, http.RequestAborted) ||
@@ -195,11 +177,11 @@ internal static class EntraSignIn
             .IssueFormAsync(http, portal, "wizard", pending);
         // A no-referrer document posts Origin: null. Keep the same-origin form verifiable
         // without ever sending the callback path, authorization code or state as a referrer.
-        http.Response.Headers["Referrer-Policy"] = "strict-origin";
         http.Response.ContentType = "text/html; charset=utf-8";
         await http.Response.WriteAsync($"""
             <!doctype html>
             <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+            <meta name="referrer" content="strict-origin">
             <title>Authorize MCPKoskino</title>
             <main><h1>Authorize MCPKoskino</h1>
             <p>Allow <strong>{HtmlEncoder.Default.Encode(pending.ClientId!)}</strong> to access this portal?</p>

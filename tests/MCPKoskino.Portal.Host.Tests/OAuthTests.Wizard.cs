@@ -20,6 +20,7 @@ public sealed partial class OAuthTests
 
     private void SharedGraph()
     {
+        graph.Edit("defaults", f => f["callbackOrigin"] = Origin.TrimEnd('/'));
         BackendGraph();
         foreach (var id in new[] { "alpha", "middle", "beta" })
         {

@@ -64,6 +64,7 @@ public static class OAuthProxy
             return;
         var portals = graph.Portals.Values.DistinctBy(p => p.Id).Where(p => p.OAuth is not null).ToArray();
         services.AddScoped<InteractionStore>();
+        services.AddScoped<EntraHandoff>();
         services.AddScoped<DirectRequests>();
         services.AddKeyedSingleton(typeof(ConnectionRequests), (_, _) =>
             new ConcurrencyLimiter(new() { PermitLimit = 16, QueueLimit = 0 }));

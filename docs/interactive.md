@@ -41,9 +41,9 @@ in `portals/east.json`. Replace all sample registrations before use.
    (`https://east.example.org/mcp` here), omit the field to retain that default.
    This setting only qualifies delegated scopes for Entra sign-in and
    `/connections`. It never selects an endpoint or adds a JWT audience.
-2. Register a separate web application with callback
-   `https://east.example.org/signin-entra/east`. The path ends with the portal
-   ID. Grant it the listed delegated scopes on that API. The proxy requests
+2. Register a separate web application with the [exact Web redirect](#shared-entra-return).
+   For this single portal without `callbackOrigin`, use
+   `https://east.example.org/signin-entra/east`. Grant it the listed delegated scopes on that API. The proxy requests
    `openid`, `profile` and the qualified API scopes such as
    `api://55555555-5555-4555-8555-555555555555/mcp.access`. Set `clientId` to this web
    application's GUID and mount its client secret under the named file.
@@ -52,6 +52,54 @@ in `portals/east.json`. Replace all sample registrations before use.
    is identified separately by the public client ID or metadata URL.
    A single delegated tenant uses its specific v2 authority. Multiple tenants
    use the organizations authority with issuer and policy checks.
+
+## Shared Entra return
+
+Set `callbackOrigin` at the top level of `defaults.json` for two or more
+interactive portals. It is optional with one. Use a lowercase canonical
+HTTPS DNS origin without a trailing slash, path, wildcard, query, credentials
+or fragment. Include a port only if nondefault. Choose a portal's canonical
+origin or a separate host, never an alias. For example, with
+`"callbackOrigin": "https://auth.example.org"`, register these exact Web
+redirects on the respective proxy applications.
+
+| Delegated authorities across interactive portals | Web redirect |
+| --- | --- |
+| One authority, including several portals using it | `https://auth.example.org/signin-entra` |
+| Several authorities, portal using one tenant | `https://auth.example.org/signin-entra/<lowercase-tenant-guid>` |
+| Several authorities, portal accepting multiple tenants | `https://auth.example.org/signin-entra/organizations` |
+
+Count distinct authorities after applying each portal's delegated policy.
+A portal with multiple delegated tenants always counts as one organizations
+authority. Without `callbackOrigin`, a single interactive portal uses its own
+origin and `/signin-entra/<portal-id>`. Keep the actual Entra application,
+audience, delegated scopes and permitted tenants on each portal. Separate
+registrations can use the same return. MCP clients continue to discover,
+authorize and redeem only on their own portal.
+
+Provide trusted DNS and TLS on both origins. Forward only the exact sign-in
+paths and `/entra/setup` and `/entra/challenge` on a dedicated host. On the
+portal allow `/entra/confirm` and `/entra/resume` alongside the ordinary
+routes. Preserve the path and overwrite forwarding headers at the trusted
+ingress. Exclude query strings, cookies, redirect locations and form data
+from logs on both hosts. Keep health probes on internal listeners.
+When adding an authority or moving a return, register the resulting paths
+before switching the graph, including **all** redirects that change when
+crossing between one and several authorities. Validate, drain old replicas,
+restart together and retire obsolete redirects. Pending browser actions
+must restart after this upgrade or changes to the portal's login settings.
+
+For a separate host, first-party browser navigation verifies independent
+secure host-only cookies on both origins before the Entra challenge.
+Each hop carries a random one-use handle valid for at most one minute.
+Entra receives opaque state for the original ten-minute transaction.
+Protected PostgreSQL records bind these handles to the portal, authority,
+registration, browser and request. The sign-in host redeems the code with
+PKCE and verifies identity and nonce. Only a fresh receipt goes back to the
+original portal, which verifies the initiating browser, expiry, cancellation
+and policy before showing the next page. Keep the same browser throughout.
+A missing binding or stale request requires restarting. A database outage
+returns a temporary error. No domain-wide sign-in cookie is issued.
 
 ## MCP client contract
 

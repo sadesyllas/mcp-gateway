@@ -71,6 +71,7 @@ public sealed partial class OAuthTests
     public async Task AnotherPortalCannotUseOrRevokeTheReferenceEvenWithTheSameClient()
     {
         var token = await Redeem(first, await Code());
+        graph.Edit("defaults", f => f["callbackOrigin"] = Origin.TrimEnd('/'));
         graph.Edit("portals/west", p => p["oauth"] = JsonSerializer.SerializeToNode(new
         {
             clientId = Proxy,

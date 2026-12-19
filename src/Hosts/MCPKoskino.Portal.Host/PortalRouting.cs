@@ -1,3 +1,5 @@
+using MCPKoskino.OAuth;
+using Microsoft.AspNetCore.Http.Features;
 using MCPKoskino.Observability;
 using MCPKoskino.Configuration;
 
@@ -7,8 +9,8 @@ internal static class PortalRouting
 {
     internal static Task InvokeAsync(HttpContext context, PortalConfiguration? graph, RequestDelegate next)
     {
-        if (context.GetEndpoint()?.Metadata.GetMetadata<Program.Probe>() is not null)
-            return next(context);
+        if (EntraHandoff.IsRoute(context.Request))
+            OAuthEndpoints.PrepareRoute(context);
         using (var decision = PortalTelemetry.Begin(Operation.Routing))
         {
             var status = Route(context, graph);
@@ -26,8 +28,9 @@ internal static class PortalRouting
 
     private static int Route(HttpContext context, PortalConfiguration? graph)
     {
+        var probe = context.GetEndpoint()?.Metadata.GetMetadata<Program.Probe>() != null;
         if (graph is null)
-            return StatusCodes.Status503ServiceUnavailable;
+            return probe ? StatusCodes.Status200OK : StatusCodes.Status503ServiceUnavailable;
 
         var request = context.Request;
         var headers = request.Headers;
@@ -38,9 +41,9 @@ internal static class PortalRouting
         {
             // Accept exactly one hop. The configured proxy must overwrite client-supplied fields.
             // Inspect individual values because joining headers can discard empty duplicates.
-            if (headers.TryGetValue("X-Forwarded-Host", out var host))
+            if (headers.TryGetValue("X-Forwarded-Host", out var forwarded))
             {
-                if (host is not [string singleHost])
+                if (forwarded is not [string singleHost])
                     return StatusCodes.Status400BadRequest;
                 authority = singleHost;
             }
@@ -50,24 +53,41 @@ internal static class PortalRouting
 
         if (authority.EndsWith(":443", StringComparison.Ordinal) && authority.IndexOf(':') == authority.Length - 4)
             authority = authority[..^4];
-        if (!graph.Portals.TryGetValue(authority, out var portal))
+        graph.Portals.TryGetValue(authority, out var portal);
+        if (probe)
+            return portal == null && authority.Equals(graph.CallbackAuthority, StringComparison.OrdinalIgnoreCase)
+                ? StatusCodes.Status404NotFound : StatusCodes.Status200OK;
+        var handoff = EntraHandoff.IsRoute(request);
+        var path = request.Path.Value!;
+        if (handoff && context.Features.Get<IHttpRequestFeature>()?.RawTarget?.Split('?', 2)[0] != path)
+            return StatusCodes.Status400BadRequest;
+        var callback = handoff && EntraHandoff.OnCallbackHost(path);
+        if (callback ? !authority.Equals(graph.CallbackAuthority, StringComparison.OrdinalIgnoreCase) :
+            portal == null || handoff && !authority.Equals(portal.Origin.Authority, StringComparison.OrdinalIgnoreCase))
             return StatusCodes.Status404NotFound;
         if (!https)
             return StatusCodes.Status400BadRequest;
 
-        var canonical = portal.Origin.GetLeftPart(UriPartial.Authority);
+        var host = callback ? graph.CallbackAuthority! : portal!.Origin.Authority;
+        var canonical = "https://" + host;
         if (headers.TryGetValue("Origin", out var origin) &&
             (origin is not [string value] || !value.Equals(canonical, StringComparison.OrdinalIgnoreCase)))
             return StatusCodes.Status403Forbidden;
+
+        // A host-only login cookie must be set on the canonical portal.
+        if (!handoff && portal?.OAuth != null && path is "/connections" or "/authorize" &&
+            !authority.Equals(host, StringComparison.OrdinalIgnoreCase))
+            return StatusCodes.Status400BadRequest;
 
         // Downstream URL generation must never see raw forwarding data or public aliases.
         headers.Remove("Forwarded");
         headers.Remove("X-Forwarded-Host");
         headers.Remove("X-Forwarded-Proto");
         headers.Remove("X-Forwarded-Prefix");
-        request.Scheme = portal.Origin.Scheme;
-        request.Host = new HostString(portal.Origin.Authority);
-        context.Features.Set(portal);
+        request.Scheme = Uri.UriSchemeHttps;
+        request.Host = new HostString(host);
+        if (!handoff)
+            context.Features.Set(portal);
         return StatusCodes.Status200OK;
     }
 }

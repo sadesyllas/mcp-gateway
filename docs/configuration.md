@@ -112,7 +112,9 @@ changes, drain the previous revision before opening traffic to the new one.
 
 ## File layout
 
-- `defaults.json` supplies shared backend settings and optional trusted ingress IPs.
+- `defaults.json` supplies shared backend settings, optional trusted ingress IPs
+  and the [shared Entra return](interactive.md#shared-entra-return).
+  Set top-level `callbackOrigin` for multiple interactive portals or a dedicated host.
   Durations use `[days.]hh:mm:ss[.fffffff]`. The session cap defaults to 24 hours.
   If no storage TTL is supplied at either level, it follows the effective cap.
 - `backends/<id>.json` defines one endpoint and authentication mode. Each omitted

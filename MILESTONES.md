@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11c — Common Entra return and browser handoff
-- **Next action:** Implement D061 shared routing and protected browser handoffs, then verify on isolated profiles.
+- **Next action:** Recheck final Entra expiry and origin guards, synthetic browser flows and Colima profiles.
 - **Blocker:** None for M11c. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
-- **Verification:** M11b passed independent review at f70e0ba. Verified 454 Linux tests and reran 182 targeted checks, 7 schema/editor/loader checks and 3 synthetic client tests. [R46 and R47](REVIEW.md#m11b--portal-mappings-and-tool-policy) resolved.
+- **Verification:** M11c first run passed 458 Linux tests, seven schema checks and dual-host HTTPS. Rerun after pre-exchange and probe checks.
 
 ## Tracking
 

@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http.Features;
 using System.Threading.RateLimiting;
 using MCPKoskino.Configuration;
 using MCPKoskino.Core;
@@ -32,6 +33,7 @@ internal sealed class Admission(IHostApplicationLifetime lifetime) : IDisposable
             PartitionedRateLimiter.Create<string, string>(id => Concurrent(id, perPortal)),
             PartitionedRateLimiter.Create<string, int>(_ => Concurrent(0, total)));
 
+    private readonly PartitionedRateLimiter<string> sharedReturns = Limits(8, 8);
     private readonly PartitionedRateLimiter<string> store = Limits(32, 64);
     private readonly PartitionedRateLimiter<string> interactive = Limits(16, 32);
     private readonly PartitionedRateLimiter<string> decisions = Limits(4, 8);
@@ -56,7 +58,8 @@ internal sealed class Admission(IHostApplicationLifetime lifetime) : IDisposable
 
     internal async Task AdmitAsync(HttpContext http, RequestDelegate next)
     {
-        if (http.Features.Get<PortalDefinition>() is not { } portal)
+        var shared = http.Features.Get<PortalDefinition>() == null && EntraHandoff.IsRoute(http.Request);
+        if (!shared && http.Features.Get<PortalDefinition>() == null)
         {
             await next(http);
             return;
@@ -72,6 +75,38 @@ internal sealed class Admission(IHostApplicationLifetime lifetime) : IDisposable
             http.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
             return;
         }
+        // Abort even if an upload or response write does not observe cooperative cancellation.
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        await using var abort = deadline.Token.UnsafeRegister(static context => ((HttpContext)context!).Abort(), http);
+        if (shared)
+        {
+            using var routing = sharedReturns.AttemptAcquire("return");
+            if (!routing.IsAcquired)
+            {
+                Reject(http);
+                return;
+            }
+            try
+            {
+                using var decision = PortalTelemetry.Begin(Operation.Routing);
+                var graph = http.RequestServices.GetRequiredService<PortalConfiguration>();
+                if (graph.CallbackAuthority == null ||
+                    !await http.RequestServices.GetRequiredService<EntraHandoff>().ResolveAsync(http, graph))
+                {
+                    http.Response.StatusCode = StatusCodes.Status400BadRequest;
+                    decision?.Complete(http.Response.StatusCode);
+                    return;
+                }
+                decision?.Routed(http.Features.GetRequiredFeature<PortalDefinition>());
+                decision?.Complete(StatusCodes.Status200OK);
+            }
+            catch (Exception ex) when (OAuthStore.IsUnavailable(ex) || ex is InvalidOperationException)
+            {
+                OAuthEndpoints.Unavailable(http.Response);
+                return;
+            }
+        }
+        var portal = http.Features.GetRequiredFeature<PortalDefinition>();
         using var request = requests.AttemptAcquire(portal.Id);
         if (!request.IsAcquired)
         {
@@ -111,9 +146,6 @@ internal sealed class Admission(IHostApplicationLifetime lifetime) : IDisposable
             }
             http.Features.Set(new Authenticating(validation));
         }
-        // Abort even if an upload or response write does not observe cooperative cancellation.
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        await using var abort = deadline.Token.UnsafeRegister(static context => ((HttpContext)context!).Abort(), http);
         try
         {
             await next(http);
@@ -146,6 +178,7 @@ internal sealed class Admission(IHostApplicationLifetime lifetime) : IDisposable
 
     public void Dispose()
     {
+        sharedReturns.Dispose();
         callers.Dispose();
         direct.Dispose();
         management.Dispose();

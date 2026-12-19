@@ -89,6 +89,7 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
     private sealed class Provider : HttpMessageHandler
     {
         private readonly RSA key = RSA.Create(2048);
+        internal readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Challenge, string Nonce, string Proxy, string Audience)> Codes = new();
         internal string BrowserCallback = Callback;
         internal string? Nonce;
         internal string? Challenge;
@@ -179,18 +180,23 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
                     })
                 };
             }
-            Assert.Equal("seeded-entra-code", body["code"].ToString());
-            Assert.Equal(Proxy, body["client_id"].ToString());
+            var code = body["code"].ToString();
+            var issued = Codes.TryRemove(code, out var ticket);
+            if (!issued)
+                Assert.Equal("seeded-entra-code", code);
+            var expected = issued ? ticket.Proxy : Proxy;
+            Assert.Equal(expected, body["client_id"].ToString());
             Assert.Equal("seeded-entra-secret", body["client_secret"].ToString());
-            Assert.Equal(BrowserCallback, body["redirect_uri"].ToString());
-            Assert.Equal(Challenge, Pkce(body["code_verifier"].ToString()));
-            Exchanges++;
+            Assert.Equal(issued ? SharedReturn : BrowserCallback, body["redirect_uri"].ToString());
+            Assert.Equal(issued ? ticket.Challenge : Challenge, Pkce(body["code_verifier"].ToString()));
+            Interlocked.Increment(ref Exchanges);
             var user = common.DeepClone();
             user["iss"] = IdIssuer;
-            user["aud"] = Proxy;
-            user["nonce"] = Nonce;
+            user["aud"] = expected;
+            user["nonce"] = issued ? ticket.Nonce : Nonce;
             common["exp"] = now + Lifetime;
-            common["azp"] = Proxy;
+            common["azp"] = expected;
+            common["aud"] = issued ? ticket.Audience : Audience;
             common["scp"] = Scope;
             common["roles"] = new JsonArray("Operator");
             common["groups"] = new JsonArray("22222222-2222-4222-8222-222222222222");
@@ -298,7 +304,8 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
         var location = start.Headers.Location!;
         Assert.Equal(Authority + "/oauth2/v2.0/authorize", location.GetLeftPart(UriPartial.Path));
         var query = QueryHelpers.ParseQuery(location.Query);
-        Assert.Equal(Callback, query["redirect_uri"].ToString());
+        provider.BrowserCallback = query["redirect_uri"].ToString();
+        Assert.Contains(provider.BrowserCallback, new[] { Callback, Origin + "signin-entra" });
         Assert.Equal(["openid", "profile", prefix + "/mcp.access"], query["scope"].ToString().Split(' '));
         Assert.False(query.ContainsKey("prompt"));
         Assert.Equal("S256", query["code_challenge_method"].ToString());
@@ -308,7 +315,7 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
         Assert.NotEqual(Pkce(Verifier), provider.Challenge);
         provider.Nonce = query["nonce"].ToString();
         Assert.NotEmpty(provider.Nonce);
-        return ("/signin-entra/atlassian-mcp?code=seeded-entra-code&state=" + Uri.EscapeDataString(query["state"].ToString()), Cookies(start));
+        return (new Uri(provider.BrowserCallback).AbsolutePath + "?code=seeded-entra-code&state=" + Uri.EscapeDataString(query["state"].ToString()), Cookies(start));
     }
 
     private static async Task<HttpResponseMessage> Send(HttpClient http, string path, string cookies,
@@ -337,7 +344,7 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
         Assert.DoesNotContain(provider.AccessToken!, html);
         var csrf = Regex.Match(html, "name=\"csrf\" value=\"([^\"]+)\"").Groups[1].Value;
         Assert.True(wizard.Headers.CacheControl!.NoStore);
-        Assert.Equal("strict-origin", Assert.Single(wizard.Headers.GetValues("Referrer-Policy")));
+        Assert.Equal("no-referrer", Assert.Single(wizard.Headers.GetValues("Referrer-Policy")));
         return (csrf, Cookies(wizard));
     }
 
@@ -353,8 +360,20 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
         var endpoints = builder.Build();
         endpoints.MapGet("/" + Tenant + "/oauth2/v2.0/authorize", (HttpRequest request) =>
         {
+            Assert.Equal(0, request.Headers.Cookie.Count);
+            Assert.Equal(0, request.Headers.Referer.Count);
+            if (request.Query["redirect_uri"] == SharedReturn)
+            {
+                var code = "seeded-code-" + Guid.NewGuid().ToString("N");
+                var proxy = request.Query["client_id"].ToString();
+                var audience = proxy == Proxy ? Api : WestApi;
+                Assert.Equal($"openid profile api://{audience}/mcp.access", request.Query["scope"].ToString());
+                Assert.True(provider.Codes.TryAdd(code, (request.Query["code_challenge"].ToString(),
+                    request.Query["nonce"].ToString(), proxy, audience)));
+                return Results.Redirect(SharedReturn + "?code=" + code + "&state=" + request.Query["state"]);
+            }
             provider.BrowserCallback = request.Query["redirect_uri"].ToString();
-            Assert.Contains(provider.BrowserCallback, new[] { Callback, West + "signin-entra/west" });
+            Assert.Contains(provider.BrowserCallback, new[] { Callback, Origin + "signin-entra" });
             provider.Nonce = request.Query["nonce"];
             provider.Challenge = request.Query["code_challenge"];
             return Results.Redirect(QueryHelpers.AddQueryString(provider.BrowserCallback + "?code=seeded-entra-code", "state",
@@ -383,7 +402,7 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
         {
             Channel = Environment.GetEnvironmentVariable("MCPKOSKINO_BROWSER_CHANNEL") ?? "chrome",
             Args = ["--no-proxy-server", $"--host-resolver-rules=MAP {Host} 127.0.0.1:{appPort}, " +
-                $"MAP west.example.org 127.0.0.1:{appPort}, MAP login.microsoftonline.com 127.0.0.1:{testPort}, MAP client.example.org 127.0.0.1:{testPort}, MAP login.example.org 127.0.0.1:{testPort}, MAP * ~NOTFOUND"]
+                $"MAP {SharedHost} 127.0.0.1:{appPort}, MAP west.example.org 127.0.0.1:{appPort}, MAP login.microsoftonline.com 127.0.0.1:{testPort}, MAP client.example.org 127.0.0.1:{testPort}, MAP login.example.org 127.0.0.1:{testPort}, MAP * ~NOTFOUND"]
         });
     }
 

@@ -19,6 +19,7 @@ for a fleet-wide quota. Size PostgreSQL and the backend services separately.
 | Applied in order | Limit per replica |
 | --- | --- |
 | Valid routed request | 1 MiB request body. Each portal admits up to 2,400 starts per one-second fixed window, including attempts later refused. |
+| Entra return and handoff routing | Eight concurrent lookups before portal selection. No handle is consumed until the originating portal also admits the request. |
 | Concurrent requests | 64 per configured portal, 128 total |
 | Interactive routes and reference validation | 32 per portal and 64 total before authentication, reserving room for direct traffic |
 | Interactive OAuth routes | Within the preceding limit, 16 per portal and 32 total across authorization, connection, callback, token and revocation routes |
@@ -35,7 +36,7 @@ bearer needs. A stalled Entra configuration fetch or interactive client
 metadata lookup cannot occupy every reference validation slot. Even
 early refusals on OAuth routes suppress caching and referrers.
 
-The browser limits apply before the portal reads one-use state and last
+The browser limits apply before the portal consumes one-use state and last
 through the response. A page may inspect multiple grants or move to the
 next backend after a decision. For that reason each browser group shares
 its limit across backend IDs. A user can receive 429 even if their own

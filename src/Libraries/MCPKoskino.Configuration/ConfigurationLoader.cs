@@ -18,7 +18,7 @@ public static partial class ConfigurationLoader
     public static PortalConfiguration Load(string directory, string secretDirectory)
     {
         var defaults = Document(Path.Combine(directory, "defaults.json"), "defaults");
-        defaults.Object("version", "trustedProxies", "settings");
+        defaults.Object("version", "trustedProxies", "settings", "callbackOrigin");
         var proxies = defaults["trustedProxies"].List(ProxyAddress, optional: true, allowEmpty: true);
 
         var shared = defaults["settings"];
@@ -85,7 +85,35 @@ public static partial class ConfigurationLoader
         });
         if (lookup.Count == 0)
             throw new ConfigurationException("portals", "at least one portal is required");
+        BindReturns(defaults["callbackOrigin"], lookup);
         return new(proxies.ToFrozenSet(), lookup.ToFrozenDictionary(lookup.Comparer), warnings.ToImmutable());
+    }
+
+    private static void BindReturns(Field field, Dictionary<string, PortalDefinition> lookup)
+    {
+        var portals = lookup.Values.Where(p => p.OAuth != null).DistinctBy(p => p.Id).ToArray();
+        Uri? origin = null;
+        if (!field.Missing)
+        {
+            origin = Destination.Https(field, origin: true);
+            if (origin.HostNameType != UriHostNameType.Dns || origin.Host.Contains('_') ||
+                origin.Host.Split('.').Any(label => label.Length is 0 or > 63 || label.StartsWith('-') || label.EndsWith('-')) ||
+                origin.Host.Length > 253 || field.Token() != origin.GetLeftPart(UriPartial.Authority) ||
+                lookup.TryGetValue(origin.Authority, out var owner) && owner.Origin != origin)
+                throw field.Error("expected a canonical HTTPS DNS origin, not an alias");
+        }
+        else if (portals.Length > 1)
+            throw field.Error("required for multiple interactive portals");
+
+        var separate = portals.Select(p => p.EntraTenant).Distinct().Skip(1).Any();
+        foreach (var portal in portals)
+        {
+            var path = origin == null ? "/signin-entra/" + portal.Id :
+                separate ? "/signin-entra/" + portal.EntraTenant : "/signin-entra";
+            var bound = portal with { EntraReturn = new Uri(origin ?? portal.Origin, path) };
+            foreach (var host in bound.Hosts)
+                lookup[host] = bound;
+        }
     }
 
     private static string ToolCode(Field field)
