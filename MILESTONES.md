@@ -4,10 +4,10 @@
 
 ## Current work
 
-- **Milestone:** M6 — Single backend and explicit headers
-- **Next action:** Reviewer: review M6 with spec-review
+- **Milestone:** M7 — Aggregation and tool policy
+- **Next action:** Implement and test M7 with spec-exec.
 - **Blocker:** None.
-- **Verification:** [R22](REVIEW.md) fix passed 12 focused checks, Linux restore, Release build, all 240 tests, format and package checks.
+- **Verification:** M6 passed independent review. Verified 240 Linux tests and package checks. Reran Release build, formatting, 116 focused tests and 10 additional wire checks successfully.
 
 ## Tracking
 
@@ -21,7 +21,7 @@
 | M3b | Private local environment and configurable mounts | ✅ | ✅ | ✅ |
 | M4 | Revocation and client compatibility | ✅ | ✅ | ✅ |
 | M5 | Telemetry and credential protection | ✅ | ✅ | ✅ |
-| M6 | Single backend and explicit headers | ✅ | ✅ | ⬜ |
+| M6 | Single backend and explicit headers | ✅ | ✅ | ✅ |
 | M7 | Aggregation and tool policy | ⬜ | ⬜ | ⬜ |
 | M8 | Redis grants and deadlines | ⬜ | ⬜ | ⬜ |
 | M9 | One interactive backend | ⬜ | ⬜ | ⬜ |
