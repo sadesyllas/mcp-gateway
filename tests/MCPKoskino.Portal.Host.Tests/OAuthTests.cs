@@ -55,6 +55,9 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
         await one.DisposeAsync();
         await two.DisposeAsync();
         provider.Dispose();
+        // Each test has a unique disposable database. Do not retain its idle
+        // connections against the shared test server's connection limit.
+        NpgsqlConnection.ClearPool(db);
         await db.DisposeAsync();
         graph.Dispose();
     }
