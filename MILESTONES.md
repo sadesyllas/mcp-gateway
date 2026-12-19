@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M12 — Replica resilience and capacity
-- **Next action:** Reviewer: review M12 with `spec-review`.
-- **Blocker:** None.
-- **Verification:** Linux Release restore/build, 426 tests, format, package checks, six offline configuration checks and three Python tests passed. [Two-replica sample and limits](docs/capacity.md).
+- **Next action:** Use `spec-exec` to fix and retest [R42–R44](REVIEW.md#m12--replica-resilience-and-capacity) before independent re-review.
+- **Blocker:** M12 admission findings remain open.
+- **Verification:** Linux Release build, nine focused repository tests and a 60-second cancellation check passed. Five additional checks reproduced [R42–R44](REVIEW.md#m12--replica-resilience-and-capacity).
 
 ## Tracking
 

@@ -1,9 +1,9 @@
-# REVIEW — resolved findings
+# REVIEW — open and resolved findings
 
-> **No open findings.** The reviewer verified closure of all nine findings
-> for M10, M11 and M11a. The review record is preserved under [D040](DECISIONS.md).
+> **Open findings** [R42–R44](#m12--replica-resilience-and-capacity) for M12.
+> The nine resolved findings for M10, M11 and M11a remain under [D040](DECISIONS.md).
 
-**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`
+**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M12 through `1c05756`
 **Reviewer:** Codex
 **Date:** 2026-12-19
 
@@ -84,3 +84,29 @@
 - **Problem:** Completion suggested literal values for sensitive headers, credentials incompatible with the selected OAuth registration and delegated scopes for application policies.
 - **Resolution:** Verified that completion follows the selected header, registration and caller kind in both workspaces. Public literals, mounted secret references and delegated scopes remain available where permitted. The editor and draft 2020-12 validator agreed on 68 additional valid and invalid combinations.
 - **Status:** resolved
+
+## M12 — Replica resilience and capacity
+
+### R42 — A stalled authentication dependency blocks unrelated reference requests
+
+- **Severity:** major
+- **Where:** `src/Hosts/MCPKoskino.Portal.Host/Admission.cs:25–32,56–78`, `src/Libraries/MCPKoskino.OAuth/OAuthEndpoints.cs:37–50,266–268`
+- **Problem:** In controlled Kestrel checks, 32 sign-ins waiting on one client metadata endpoint occupied every interactive slot. A previously working reference list for a different, pre-registered client returned 429 while direct access still worked. Separately, 64 direct requests waiting on Entra configuration occupied every portal slot before the caller limit ran. References again received 429 despite healthy PostgreSQL and no need for either stalled dependency.
+- **Resolution:** Bound concurrent requests waiting on these dependencies so independent reference work retains capacity. Preserve the aggregate ceilings, immediate refusal with retry guidance, and direct access during store outages. Test both stalls through real requests, verify unrelated work during the stall and recovery afterward, and document the resulting limits.
+- **Status:** open
+
+### R43 — Saturation turns an ineligible backend into a catalog failure
+
+- **Severity:** major
+- **Where:** `src/Libraries/MCPKoskino.Gateway/ToolGateway.cs:86–88,154–168,194–199`
+- **Problem:** Backend admission reports overload and marks the portal degraded before checking credential eligibility. With a single relay backend a caller lacking the required header received an empty list. While two other principals held 16 calls with valid relay headers, that same caller received 429. Workloads excluded from interactive backends also encounter the limiter first.
+- **Resolution:** Preserve the empty catalog and ordinary unavailable-tool response for ineligible callers under saturation. Avoid reporting degradation for skipped sources. Verify missing relay credentials and an app-only caller on an interactive backend, alongside eligible callers receiving 429 with retry guidance and healthy partial results. Keep dependency work bounded and preserve one-use continuation state on refusal.
+- **Status:** open
+
+### R44 — Early admission responses lose callback privacy protections
+
+- **Severity:** major
+- **Where:** `src/Hosts/MCPKoskino.Portal.Host/Program.cs:159–162`, `src/Hosts/MCPKoskino.Portal.Host/Admission.cs:46–67`, `src/Libraries/MCPKoskino.OAuth/OAuthEndpoints.cs:84–88`
+- **Problem:** Admission returns before the OAuth middleware sets response headers. A backend callback carrying synthetic code and state returned neither `Cache-Control: no-store` nor `Referrer-Policy: no-referrer` when the portal refused it with 429 or 413. The shutdown response takes the same early path.
+- **Resolution:** Apply the existing privacy protections to early refusals on OAuth and connection routes. Verify the headers on a rate-limited callback, oversized request and drain refusal, retaining their statuses and retry guidance without echoing or consuming credentials.
+- **Status:** open
