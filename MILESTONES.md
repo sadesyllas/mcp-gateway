@@ -131,6 +131,8 @@ Each milestone runs the applicable [solution checks](SPEC.md#verification) and t
 
 **Required tests.** Vary portal, principal, credentials, policy and order. Exercise cross-version calls, name boundaries, duplicate tools, deny precedence, stale and foreign cursors, page loops, empty lists, all-failed outage, slow discovery and header reconstruction. Verify unauthorized calls produce no downstream tool execution.
 
+On portal A, configure one controlled MCP endpoint as backend IDs `alpha` and `beta` with codes `a` and `b`, distinct synthetic credentials and different tool filters. Assign only `alpha` to portal B. Allow `search` on both IDs and `read` only on `beta`. Verify A lists `a__search`, `b__search` and `b__read`, while B lists only `a__search`. Capture discovery and direct calls to verify each ID uses its own credentials and calls use the original tool names. Reject `a__read` on both portals and all `b` calls on B without executing a tool.
+
 ## M8 — Redis grants and deadlines
 
 **Scope.** Implement protected grant and consent records, one-use transactions, shared key management, TTL computation and atomic replacement or removal.
@@ -138,6 +140,8 @@ Each milestone runs the applicable [solution checks](SPEC.md#verification) and t
 **Acceptance criteria.** Matching identity, portal and backend select exactly one current grant. Other clients still require independent permission. The default 24-hour limit and overrides survive updates and restarts. A shorter Redis TTL resets only on successful credential writes and never extends the absolute session deadline. Deletion or expiry prevents stale writes.
 
 **Required tests.** Use a controlled clock for boundary cases and real Redis for TTL and concurrent changes. Test tenant, portal, backend and client isolation, record swapping, key rotation, deployment changes, corrupt records, eviction, outage and late callbacks after deletion. Inspect stored values for plaintext secrets.
+
+Use M7's shared endpoint with synthetic OAuth grants for the same principal on A/`alpha`, A/`beta` and B/`alpha`, plus a second principal on A/`alpha`. Give the two backend IDs different session caps. Verify each lookup returns only the matching credentials and client permissions. Expire or replace one grant and check that the other grants, permissions and deadlines remain unchanged.
 
 ## M9 — One interactive backend
 
@@ -162,6 +166,8 @@ Each milestone runs the applicable [solution checks](SPEC.md#verification) and t
 **Acceptance criteria.** A user may finish with zero, some or all backends. Return the client code only after completion, including safe recovery if the client stops waiting while the wizard runs. The next visit distinguishes usable, expired and unverifiable grants. Portal logout invalidates the associated reference session across replicas while preserving backend grants. Direct Entra JWTs keep their own lifecycle. Disconnect removes the user's shared grant and associated permissions for that portal and backend across all clients. Fresh lists and stale calls reflect the change.
 
 **Required tests.** Run multi-backend browser scenarios across replicas, including a failed middle provider, a second client, portal sign-out, repeated login, replacement account, concurrent tabs, revocation failure and clients with and without interactive extensions. Check server-side state and visible tools after each action. Confirm that replacing a backend account invalidates old client permissions.
+
+Repeat M8's shared endpoint scenario with a controlled OAuth provider and independent browser sessions. Sign out of A and confirm B's session still works. Sign back in and disconnect `alpha` on A for the first user. Verify both of that user's clients lose its grant and permissions, fresh lists omit its tools and stale calls cannot execute. Confirm A/`beta`, B/`alpha` and the second user's A/`alpha` still work with their own credentials.
 
 ## M12 — Replica resilience and capacity
 
