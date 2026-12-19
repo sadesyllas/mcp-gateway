@@ -3,6 +3,7 @@
 
 import argparse
 import ipaddress
+import json
 import os
 from pathlib import Path
 import re
@@ -20,6 +21,8 @@ from local_profile import (CLIENT, CONFIG, DEPLOYMENT, LEGACY, LOCAL, PROXY, ROO
                            migrate, private_directory, save)
 
 HOST = "atlassian-mcp.mcpkoskino.test"
+CALLBACK = "auth.mcpkoskino.test"
+NAMES = (HOST, CALLBACK)
 OPENSSL = os.environ.get("OPENSSL", "openssl")
 
 
@@ -32,7 +35,8 @@ def certificate(folder, name):
     dns = HOST if name == "portal" else name
     extensions = ["-addext", "basicConstraints=critical,CA:FALSE"]
     if name == "portal":
-        extensions += ["-addext", "subjectAltName=DNS:" + HOST, "-addext", "extendedKeyUsage=serverAuth",
+        extensions += ["-addext", "subjectAltName=" + ",".join("DNS:" + host for host in NAMES),
+                       "-addext", "extendedKeyUsage=serverAuth",
                        "-addext", "keyUsage=critical,digitalSignature,keyEncipherment"]
     run(OPENSSL, "req", "-newkey", "rsa:2048", "-nodes", "-x509", "-sha256", "-days", "30",
         "-subj", "/CN=" + dns, "-keyout", key, "-out", cert, *extensions, stderr=subprocess.PIPE)
@@ -40,6 +44,26 @@ def certificate(folder, name):
         run(OPENSSL, "pkcs12", "-export", "-inkey", key, "-in", cert, "-out", folder / (name + ".pfx"),
             "-passout", "pass:", "-keypbe", "AES-256-CBC", "-certpbe", "AES-256-CBC")
         key.unlink()
+
+
+def check_certificate(folder):
+    # Never rotate the leaf while a trust marker or an old project can refer to it.
+    cert = folder / "portal.crt"
+    result = run(OPENSSL, "x509", "-in", cert, "-noout", "-text",
+                 stdout=subprocess.PIPE, text=True)
+    names = {name.strip() for line in result.stdout.splitlines() if "DNS:" in line for name in line.split(",")}
+    if names != {"DNS:" + name for name in NAMES} or "CA:FALSE" not in result.stdout:
+        raise SystemExit("Expected the two-name non-CA TLS leaf. See the safe upgrade in docs/local-https.md.")
+
+
+def check_return(config, tls):
+    try:
+        defaults = json.loads((config / "defaults.json").read_text())
+    except (OSError, ValueError):
+        raise SystemExit("Cannot read local defaults.json.") from None
+    if not isinstance(defaults, dict) or defaults.get("callbackOrigin") != "https://" + CALLBACK:
+        raise SystemExit("Set the shared callbackOrigin before startup. See docs/local-https.md.")
+    check_certificate(tls)
 
 
 def create_project(folder):
@@ -162,6 +186,7 @@ def up(folder):
     if folder != DEPLOYMENT:
         prepare(folder)
         check_mount(folder / "config")
+    check_return(CONFIG if folder == DEPLOYMENT else folder / "config", TLS if folder == DEPLOYMENT else folder)
     compose(folder, "up", "-d", "--build", "--wait", "--wait-timeout", "90")
     compose(folder, "exec", "-T", "portal", "dotnet", "MCPKoskino.Portal.Host.dll", "--validate")
     forward(folder)
@@ -201,6 +226,7 @@ def main():
         elif args.action == "save-workload":
             save(CLIENT / WORKLOAD)
         elif args.action == "validate":
+            check_return(CONFIG, TLS)
             compose(DEPLOYMENT, "run", "--build", "--no-deps", "--rm", "-T", "portal", "--validate")
         else:
             up(DEPLOYMENT)

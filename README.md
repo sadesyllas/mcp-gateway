@@ -28,7 +28,12 @@ disabled. See [telemetry](docs/telemetry.md) to enable OTLP logs, traces and
 metrics and configure safe ingress logging.
 
 For an interactive empty catalog at `https://atlassian-mcp.mcpkoskino.test/mcp`,
-use the [local HTTPS setup on Colima](docs/local-https.md).
+use the [local HTTPS setup on Colima](docs/local-https.md). Its proxy Web
+redirect is `https://auth.mcpkoskino.test/signin-entra`. Follow the
+[upgrade steps](docs/local-https.md#upgrade-a-single-name-installation)
+before reusing a single-name certificate. For multiple interactive portals,
+configure a [shared Entra return](docs/interactive.md#shared-entra-return)
+in `defaults.json`. Each portal keeps its own issuer, clients and sessions.
 The [private environment](docs/local-https.md#private-local-environment) guide
 covers migration and hidden credential prompts. The [OpenShift mount example](docs/configuration.md#openshift-file-mounts)
 uses the same image and independent application paths.

@@ -7,6 +7,9 @@ services:
       SecretDirectory: /run/secrets
       ASPNETCORE_HTTPS_PORTS: 8443
       Kestrel__Certificates__Default__Path: /run/secrets/portal.pfx
+    # Both portal and callback origins use the same dual-SAN listener via the SSH tunnel.
+    expose:
+      - "8443"
     # Lima can expose even guest-loopback publishes on wildcard Mac listeners.
     ports: !override []
     volumes: !override

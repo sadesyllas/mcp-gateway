@@ -8,7 +8,7 @@ uses backend ID `cloudflare` and tool prefix `cf`.
 
 | Browser step | Exact return address |
 | --- | --- |
-| Entra sign-in to the portal | `https://atlassian-mcp.mcpkoskino.test/signin-entra/atlassian-mcp` |
+| Entra sign-in to the portal | `https://auth.mcpkoskino.test/signin-entra` |
 | Cloudflare to the portal | `https://atlassian-mcp.mcpkoskino.test/signin-backend/cloudflare` |
 | Portal to the local client after **Finish** | `http://127.0.0.1:38081/return` |
 

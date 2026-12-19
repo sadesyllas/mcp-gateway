@@ -10,7 +10,7 @@ redirect policy refuses this address.
 
 | Purpose | Exact callback |
 | --- | --- |
-| Entra proxy web sign-in | `https://atlassian-mcp.mcpkoskino.test/signin-entra/atlassian-mcp` |
+| Entra proxy web sign-in | `https://auth.mcpkoskino.test/signin-entra` |
 | Atlassian dynamic client | `https://atlassian-mcp.mcpkoskino.test/signin-backend/atlassian` |
 | Existing public portal client | `http://127.0.0.1:38081/return` |
 

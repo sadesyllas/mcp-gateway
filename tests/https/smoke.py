@@ -18,9 +18,10 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from local_https import HOST, LOCAL, OPENSSL, ROOT, compose, down, run, up
+from local_https import CALLBACK, HOST, LOCAL, OPENSSL, ROOT, compose, down, run, up
 
 ORIGIN = "https://" + HOST
+SHARED = "https://" + CALLBACK
 TENANT = "11111111-1111-4111-8111-111111111111"
 AUTHORITY = "https://login.microsoftonline.com/" + TENANT
 API = "55555555-5555-4555-8555-555555555555"
@@ -46,10 +47,10 @@ def check(folder):
     # sends the canonical Host, verifies SNI/hostname and trusts only this TLS leaf.
     tls = ssl.create_default_context(cafile=str(folder / "portal.crt"))
 
-    def request(path, status=200, headers=None, body=None):
-        client = http.client.HTTPSConnection(HOST, context=tls, timeout=10)
+    def request(path, status=200, headers=None, body=None, host=HOST):
+        client = http.client.HTTPSConnection(host, context=tls, timeout=10)
         with socket.create_connection(("127.0.0.1", 18443), timeout=10) as raw:
-            with tls.wrap_socket(raw, server_hostname=HOST) as client.sock:
+            with tls.wrap_socket(raw, server_hostname=host) as client.sock:
                 client.request("GET" if body is None else "POST", path, body=body, headers=headers or {})
                 response = client.getresponse()
                 data = response.read()
@@ -80,6 +81,11 @@ def check(folder):
     assert issuer["issuer"] == ORIGIN + "/"
     assert issuer["authorization_endpoint"] == ORIGIN + "/authorize"
     assert issuer["token_endpoint"] == ORIGIN + "/token"
+    for path in ("/mcp", "/authorize", "/connections", metadata):
+        request(path, 404, forged, host=CALLBACK)
+    request("/signin-entra", 404, {"X-Forwarded-Host": CALLBACK})
+    request("/signin-entra", 403, {"Origin": ORIGIN}, host=CALLBACK)
+    request("/signin-entra", 400, host=CALLBACK)
     state = secrets.token_urlsafe(32)
     challenge = encode(hashlib.sha256(secrets.token_bytes(32)).digest()).decode()
     params = {"client_id": "cli", "response_type": "code", "redirect_uri": "http://127.0.0.1:38081/return",
@@ -88,11 +94,25 @@ def check(folder):
     markers = [state, challenge]
     for path in ("/authorize?" + urlencode(params), "/connections"):
         headers, _ = request(path, 302)
+        portal_cookie = headers["Set-Cookie"].split(";")[0]
+        auth_cookie = None
+        for host, stage in [(CALLBACK, "setup"), (HOST, "confirm"), (CALLBACK, "challenge")]:
+            endpoint = urlsplit(headers["Location"])
+            assert endpoint._replace(query="").geturl() == f"https://{host}/entra/{stage}"
+            assert headers["Cache-Control"] == "no-store" and headers["Referrer-Policy"] == "no-referrer"
+            assert set(parse_qs(endpoint.query)) == {"handoff"}
+            markers.append(parse_qs(endpoint.query)["handoff"][0])
+            route = endpoint.path + "?" + endpoint.query
+            cookie = portal_cookie if host == HOST else auth_cookie
+            headers, _ = request(route, 302, {"Cookie": cookie} if cookie else {}, host=host)
+            if stage == "setup":
+                auth_cookie = headers["Set-Cookie"].split(";")[0]
+            request(route, 400, {"Cookie": cookie} if cookie else {}, host=host)
         endpoint = urlsplit(headers["Location"])
         assert endpoint._replace(query="").geturl() == AUTHORITY + "/oauth2/v2.0/authorize"
         query = parse_qs(endpoint.query)
         assert query["client_id"] == [CLIENT]
-        assert query["redirect_uri"] == [ORIGIN + "/signin-entra/atlassian-mcp"]
+        assert query["redirect_uri"] == [SHARED + "/signin-entra"]
         assert query["scope"] == ["openid profile api://" + API + "/mcp.access"]
         markers.extend([query["state"][0], query["nonce"][0], query["code_challenge"][0]])
     token = access_token(folder)

@@ -119,6 +119,18 @@ class ProfileTests(unittest.TestCase):
         self.cli("prepare")
         self.assertTrue((second / "secrets/oauth_database").exists())
 
+    def test_old_graph_is_preserved_until_callback_origin_is_selected(self):
+        defaults = self.old / "config/defaults.json"
+        value = json.loads(defaults.read_text())
+        del value["callbackOrigin"]
+        defaults.write_text(json.dumps(value))
+        self.cli("migrate")
+        self.cli("prepare")
+        before = snapshot(self.new)
+        self.assertIn(b"callbackOrigin", self.cli("validate", False))
+        self.assertEqual(snapshot(self.new), before)
+        self.assertEqual(json.loads((self.new / "config/defaults.json").read_text()), value)
+
     def test_move_restore_and_retry(self):
         config = self.old / "config"
         portal = config / "portals/atlassian-mcp.json"

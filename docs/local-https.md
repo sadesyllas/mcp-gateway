@@ -4,7 +4,10 @@ The [synthetic example](../config/examples/local) serves one portal, `atlassian-
 with no backends. Its canonical MCP resource is
 `https://atlassian-mcp.mcpkoskino.test/mcp`. The issuer is
 `https://atlassian-mcp.mcpkoskino.test/` and the Entra web callback is
-`https://atlassian-mcp.mcpkoskino.test/signin-entra/atlassian-mcp`.
+`https://auth.mcpkoskino.test/signin-entra`.
+The operator confirmed this Web redirect was added to the proxy app.
+Live sign-in through the new address remains to be verified. The portal
+and callback host share a TLS listener and have separate browser cookies.
 The API requests use `api://<API-app-guid>/mcp.access`. Keep the HTTPS resource
 in both the MCP authorization and token requests.
 
@@ -12,6 +15,31 @@ Use the default Colima profile with Docker, Compose supporting `!override`,
 Python 3.9+, OpenSSL with `req -addext`, OpenSSH and curl. Run the commands
 from the repository root as the Mac user who owns Colima. No host .NET SDK
 or live account is needed for the Compose checks.
+
+## Upgrade a single-name installation
+
+The launcher refuses an older single-name leaf or a graph missing the
+local shared return. It never silently replaces existing trust or configuration.
+
+1. Stop the foreground relay and both projects. Preserve any needed local
+   database data before using `down`, which removes disposable volumes.
+   If Mac integration was installed, run `scripts/mac_client.py remove`
+   while the old fingerprint, certificate and project ID are still in place.
+2. Move the old **controlled** folder `~/.mcpkoskino/atlassian-mcp` to an
+   unused private backup location. Leave the private deployment, OAuth
+   certificates and credential files in place. Run `scripts/local_https.py up`
+   to generate the two-name leaf and a fresh controlled project. Run
+   `tests/https/smoke.py --running` and then `scripts/local_https.py down`.
+3. Back up the private graph outside all mounts. Add
+   `"callbackOrigin": "https://auth.mcpkoskino.test"` at the top level
+   of its `defaults.json`. Retain the existing policies, portals, backend
+   assignments and secret references. Check the [Web redirects](interactive.md#shared-entra-return)
+   before starting. The local example uses a single delegated authority.
+   Custom TLS folders must contain the matching `portal.crt` and `portal.pfx`.
+4. Reinstall optional Mac integration only after verifying the fresh profile.
+   For rollback, stop the new projects, remove the new integration first,
+   set the new controlled folder aside and restore the old folder and graph
+   with the corresponding code and registered redirects.
 
 ## Test without changing Mac trust or DNS
 
@@ -27,10 +55,10 @@ The first command exercises host-file ownership on a temporary file and
 simulates the keychain commands. The second runs two complete setup and
 teardown cycles in a temporary private directory outside the checkout.
 It validates the graph, checks published ports and the actual Mac listener,
-and verifies TLS using the generated leaf, the canonical hostname and SNI.
+and verifies TLS using the generated leaf, both canonical hostnames and SNI.
 It checks readiness, the MCP challenge, both resource metadata paths, issuer
-discovery, Host, Origin and forwarding handling, both first redirects and
-an empty `tools/list` with a signed synthetic JWT. It checks logs and Git for
+discovery, Host, Origin and forwarding handling, both browser handoffs
+up to the Entra redirect and an empty `tools/list` with a signed synthetic JWT. It checks logs and Git for
 credential markers. For the ordinary direct-only stack, run `tests/compose-smoke.sh`.
 
 For a reusable controlled portal, run
@@ -70,9 +98,9 @@ scripts/mac_client.py install
 sudo "$(command -v socat)" "TCP4-LISTEN:443,bind=127.0.0.1,reuseaddr,fork,su=$(id -un)" TCP4:127.0.0.1:18443
 ```
 
-The installer reuses a matching loopback mapping or appends a project-tagged
-line to `/etc/hosts`. It refuses conflicting mappings. It trusts just the
-self-signed non-CA TLS leaf for this hostname and SSL in the user's login
+For each name the installer reuses a matching loopback mapping or appends a
+project-tagged line to `/etc/hosts`. It checks both names for conflicts first.
+It trusts just the two-name self-signed non-CA TLS leaf for SSL in the user's login
 keychain. Approve only that certificate. The relay binds IPv4 loopback and
 passes TLS through to Kestrel. Stop it with **Ctrl+C** before stopping the
 portal. Do not leave a relay pointing at an unused local port.
@@ -81,15 +109,16 @@ In a second terminal, check the exact name and actual bindings.
 
 ```sh
 dscacheutil -q host -a name atlassian-mcp.mcpkoskino.test
+dscacheutil -q host -a name auth.mcpkoskino.test
 netstat -an -p tcp | grep -E '\.(443|18443) +.*LISTEN'
 CURL_SSL_BACKEND=SecureTransport /usr/bin/curl -q --noproxy '*' -fsS \
   https://atlassian-mcp.mcpkoskino.test/health/ready
 ```
 
-Expect `127.0.0.1`, both listeners only on that address, and `MCPKoskino ready`.
+Expect `127.0.0.1` for both names, both listeners only on that address, and `MCPKoskino ready`.
 Clients with their own trust stores may need the public `portal.crt` explicitly.
 For LibreSSL curl, use `--cacert "$HOME/.mcpkoskino/atlassian-mcp/portal.crt"`.
-Keep certificate checks enabled. Exclude this test name from any outbound proxy.
+Keep certificate checks enabled. Exclude both test names from any outbound proxy.
 
 ## Stop, undo and renew
 
@@ -99,7 +128,7 @@ database volumes. Generated files and any Mac integration remain available
 for the next `up`. No shared Colima or Docker service needs restarting.
 
 To undo Mac integration, run `scripts/mac_client.py remove` before moving any
-files. This removes only the exact tagged line and the recorded SHA-256
+files. This removes only the exact tagged lines and the recorded SHA-256
 certificate from the login keychain with its trust entry. Existing matching
 hosts entries stay in place. The installer records the fingerprint before
 requesting trust. If setup is interrupted, run the same removal command.
@@ -137,9 +166,10 @@ The script refuses conflicting destinations, backups, links or proxy files.
 For a new installation, create the private graph directly under `config/`.
 Use the [graph layout](configuration.md#file-layout), including
 `defaults.json`, `policies/`, `portals/` and `backends/`. An empty
-`backends/` directory and `"backends": []` are valid. Configure the exact
-origin and callback above, the API GUID, delegated `mcp.access`, the Entra
-proxy registration with `"clientSecret": "entra_proxy_secret"`, authorized
+`backends/` directory and `"backends": []` are valid. Set
+`"callbackOrigin": "https://auth.mcpkoskino.test"` at the top level of
+`defaults.json`. In the portal file, configure the original portal origin,
+the API GUID, delegated `mcp.access`, the Entra proxy registration with `"clientSecret": "entra_proxy_secret"`, authorized
 callers and [client registrations](client-verification.md#prepare-a-live-run).
 The controlled example retains its own `proxy_secret` name.
 
@@ -215,7 +245,7 @@ Use the launcher for these checks before Compose creates any mounts.
 | `MCPKOSKINO_LOCAL_DIR` | `$HOME/.mcpkoskino/environments/local` | Project ID, SSH tunnel, `client-secrets/` and defaults below |
 | `MCPKOSKINO_CONFIG_DIR` | `$MCPKOSKINO_LOCAL_DIR/config` | Entire graph, read-only at `/app/config` |
 | `MCPKOSKINO_SECRET_DIR` | `$MCPKOSKINO_LOCAL_DIR/secrets` | Selected files only at `/run/secrets` in each service |
-| `MCPKOSKINO_TLS_DIR` | `$HOME/.mcpkoskino/atlassian-mcp` | Portal TLS bundle only. Keep the trusted hostname and certificate pair. |
+| `MCPKOSKINO_TLS_DIR` | `$HOME/.mcpkoskino/atlassian-mcp` | Two-name leaf and matching bundle. Only the bundle is mounted. |
 
 For example, with a second graph and credentials already provisioned,
 

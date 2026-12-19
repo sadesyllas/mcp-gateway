@@ -15,7 +15,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import mac_client
 import local_https
-from local_https import HOST, certificate, create_project
+from local_https import CALLBACK, HOST, certificate, create_project
 
 
 class MacClientTests(unittest.TestCase):
@@ -37,6 +37,7 @@ class MacClientTests(unittest.TestCase):
             for _ in range(2):
                 mac_client.mapping(self.folder, True)
             self.assertEqual(self.hosts.read_bytes().count(HOST.encode()), 1)
+            self.assertEqual(self.hosts.read_bytes().count(CALLBACK.encode()), 1)
             with self.hosts.open("ab") as stream:
                 stream.write(b"# user change\n")
             for _ in range(2):
@@ -50,6 +51,27 @@ class MacClientTests(unittest.TestCase):
             self.hosts.write_text(f"192.0.2.1 {HOST}\n")
             with self.assertRaises(SystemExit):
                 mac_client.mapping(self.folder, True)
+
+            conflict = f"192.0.2.1 {CALLBACK}\n"
+            self.hosts.write_text(conflict)
+            with self.assertRaises(SystemExit):
+                mac_client.mapping(self.folder, True)
+            self.assertEqual(self.hosts.read_text(), conflict)
+
+    def test_upgrade_preserves_old_leaf_and_trust_until_explicit_teardown(self):
+        with patch.object(local_https, "NAMES", (HOST,)):
+            self.simulate_keychain()
+        marker = self.folder / "trusted"
+        marker.write_text(self.digest)
+        self.entries.add(self.digest)
+        old = self.cert.read_bytes()
+        with self.assertRaises(SystemExit):
+            mac_client.trust(self.folder, True)
+        self.assertEqual(self.cert.read_bytes(), old)
+        self.assertTrue(marker.exists())
+        mac_client.trust(self.folder, False)
+        self.assertEqual(self.entries, {self.other})
+        self.assertFalse(marker.exists())
 
     def test_failed_ssh_exit_never_unlinks_a_live_listener(self):
         path = self.folder / "tunnel.sock"
@@ -83,7 +105,7 @@ class MacClientTests(unittest.TestCase):
             if action == "find-certificate":
                 return subprocess.CompletedProcess(args, 0, stdout="\n".join(self.entries).encode())
             if action == "add-trusted-cert":
-                self.assertEqual(args, ("-r", "trustRoot", "-p", "ssl", "-s", HOST, "-k", mac_client.KEYCHAIN, self.cert))
+                self.assertEqual(args, ("-r", "trustRoot", "-p", "ssl", "-k", mac_client.KEYCHAIN, self.cert))
                 self.assertNotIn(self.digest, self.entries)
                 if self.failure == "before":
                     raise subprocess.CalledProcessError(1, args)
