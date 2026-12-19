@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11d — Shared backend returns and registration binding
-- **Next action:** Finish the M11d Release rerun and controlled HTTPS checks, then pause before review.
-- **Blocker:** None for M11d. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
-- **Verification:** Shared returns, registration, capacity, schema and profile checks passed. Repeating the suite after a PostgreSQL test setup timeout.
+- **Next action:** Reviewer: review M11d with spec-review when the user resumes.
+- **Blocker:** Paused before review at the user's request. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
+- **Verification:** All 471 Release tests, formatting, dependency checks, 7 schema tests, 18 Python tests and Colima HTTPS, deployment and Compose checks passed. Live sign-in remains in M14.
 
 ## Tracking
 
@@ -31,7 +31,7 @@
 | M11a | JSON Schemas and configuration examples | ✅ | ✅ | ✅ |
 | M11b | Portal mappings and tool policy | ✅ | ✅ | ✅ |
 | M11c | Common Entra return and browser handoff | ✅ | ✅ | ✅ |
-| M11d | Shared backend returns and registration binding | ⬜ | ⬜ | ⬜ |
+| M11d | Shared backend returns and registration binding | ✅ | ✅ | ⬜ |
 | M11e | Named connections and portal permissions | ⬜ | ⬜ | ⬜ |
 | M11f | Browser transaction isolation | ⬜ | ⬜ | ⬜ |
 | M12 | Replica resilience and capacity | ✅ | ✅ | ⬜ |
