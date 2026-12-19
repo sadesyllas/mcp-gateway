@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11 — Sequential connections and logout
-- **Next action:** Complete Linux verification for the R37–R39 fixes and hand M11 back for independent review.
+- **Next action:** Reviewer: review M11 with `spec-review`, including [R37–R39](REVIEW.md#m11--sequential-connections-and-logout).
 - **Blocker:** None.
-- **Verification:** Eight focused Linux regressions passed before extending malformed callback coverage. Local restore, Release build, format and 14 Python tests passed. Full suite in progress.
+- **Verification:** At `65d9786`, restore, Release build, 418 Linux tests (no skips), format, dependency and seeded log checks, 14 Python tests and diff checks passed. Includes 10 new regressions and two-replica Chromium coverage. Docker image inventory unchanged.
 
 ## Tracking
 
@@ -27,7 +27,7 @@
 | M8a | MCP tool call continuations | ✅ | ✅ | ✅ |
 | M9 | One interactive backend | ✅ | ✅ | ✅ |
 | M10 | Refresh and recovery | ✅ | ✅ | ✅ |
-| M11 | Sequential connections and logout | ✅ | ⬜ | ⬜ |
+| M11 | Sequential connections and logout | ✅ | ✅ | ⬜ |
 | M12 | Replica resilience and capacity | ⬜ | ⬜ | ⬜ |
 | M13 | Docker and OpenShift delivery | ⬜ | ⬜ | ⬜ |
 | M14 | Client and operator acceptance | ⬜ | ⬜ | ⬜ |
