@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M5 — Telemetry and credential protection
-- **Next action:** Reviewer: review M5 with spec-review.
-- **Blocker:** None.
-- **Verification:** Linux restore, Release build, all 196 tests, format and package checks passed, including OTLP capture, collector loss and PostgreSQL outage.
+- **Next action:** Have spec-exec fix [R19 and R20](REVIEW.md), then request M5 re-review.
+- **Blocker:** [M5 review findings](REVIEW.md).
+- **Verification:** Linux Release, format, package checks and all three telemetry tests passed. Additional SDK and exporter configuration checks failed.
 
 ## Tracking
 
