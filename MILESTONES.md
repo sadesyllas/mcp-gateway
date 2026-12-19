@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M4 — Revocation and client compatibility
-- **Next action:** Reviewer: verify [R17 and R18](REVIEW.md) and re-review M4 with spec-review.
-- **Blocker:** None.
-- **Verification:** Linux Release build, all 187 tests including six new regressions, format and package checks passed. [Live client evidence](docs/client-verification.md#live-tenant-checks-on-2026-12-19) predates these fixes.
+- **Next action:** Have spec-exec fix [R18](REVIEW.md), then request independent M4 re-review.
+- **Blocker:** [R18](REVIEW.md) remains open.
+- **Verification:** Linux Release build, 187 tests, format and package checks passed. R17 verified. A full store outage on a fresh replica reproduced R18 in three runs.
 
 ## Tracking
 
