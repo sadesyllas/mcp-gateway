@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <ItemGroup>
+    <InternalsVisibleTo Include="MCPKoskino.Portal.Host.Tests" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" />
     <ProjectReference Include="../../Libraries/MCPKoskino.Gateway/MCPKoskino.Gateway.csproj" />
     <ProjectReference Include="../../Libraries/MCPKoskino.Identity/MCPKoskino.Identity.csproj" />

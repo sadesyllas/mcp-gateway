@@ -19,7 +19,7 @@ internal sealed class OtlpReceiver : IAsyncDisposable
     internal TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal string Raw => string.Join("\n", received.Select(item => Encoding.UTF8.GetString(item.Body)));
 
-    internal OtlpReceiver(bool stall = false)
+    internal OtlpReceiver(bool stall = false, bool rejectStartup = false)
     {
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
@@ -31,6 +31,8 @@ internal sealed class OtlpReceiver : IAsyncDisposable
                 return Results.BadRequest();
             using var body = new MemoryStream();
             await http.Request.Body.CopyToAsync(body, http.RequestAborted);
+            if (rejectStartup && signal == "logs" && Encoding.UTF8.GetString(body.ToArray()).Contains("OTLP export"))
+                return Results.StatusCode(503);
             if (stall && !Release.Task.IsCompleted)
             {
                 Blocked.TrySetResult();

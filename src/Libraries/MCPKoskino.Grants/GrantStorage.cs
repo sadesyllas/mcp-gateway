@@ -9,7 +9,7 @@ namespace MCPKoskino.Grants;
 public static class GrantStorage
 {
     /// <summary>Use the shared database for configured grants and resumable calls.</summary>
-    public static void AddGrants(this IServiceCollection services, PortalConfiguration graph, string connection)
+    public static void AddGrants(this IServiceCollection services, PortalConfiguration graph, string connection, string migrationConnection)
     {
         var grants = graph.Portals.Values.Any(p => p.OAuth != null && p.Backends.Any(b => b.Auth is BackendAuthentication.OAuth));
         if (!grants && !graph.Portals.Values.Any(p => p.Backends.Any(b => b.Auth is BackendAuthentication.Headers)))
@@ -21,7 +21,9 @@ public static class GrantStorage
             services.AddSingleton<IGrantStore, PostgresGrantStore>();
             services.AddSingleton<IBackendRegistrationStore, PostgresRegistrations>();
         }
-        services.AddHostedService<GrantCleanup>();
+        services.AddHostedService(provider => new GrantCleanup(
+            provider.GetRequiredService<DbContextOptions<GrantDatabase>>(), provider.GetRequiredService<TimeProvider>(),
+            provider.GetRequiredService<Observability.PortalTelemetry>(), GrantDatabase.Options(migrationConnection)));
     }
 
     /// <summary>Join a short browser action on the same primary. The caller owns commit or rollback.

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Threading.RateLimiting;
 using System.Text.Json.Nodes;
 using MCPKoskino.Backends;
 using MCPKoskino.Configuration;
@@ -14,8 +15,26 @@ namespace MCPKoskino.Gateway;
 
 /// <summary>Stateless MCP handlers. Invoke only after routing and portal authorization.</summary>
 public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient clients, CatalogHealth health,
-    IDataProtectionProvider protection, TimeProvider time)
+    IDataProtectionProvider protection, TimeProvider time) : IDisposable
 {
+    private readonly PartitionedRateLimiter<string> backends = PartitionedRateLimiter.Create<string, string>(id =>
+        RateLimitPartition.GetConcurrencyLimiter(id, _ => new() { PermitLimit = 16, QueueLimit = 0 }));
+    private readonly ConcurrencyLimiter managed = new(new() { PermitLimit = 32, QueueLimit = 0 });
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        backends.Dispose();
+        managed.Dispose();
+    }
+
+    private void Busy()
+    {
+        Http.Response.Headers.RetryAfter = "1";
+        Http.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        throw new McpProtocolException("Backend busy.", McpErrorCode.InternalError);
+    }
+
     private const int DiscoveryConcurrency = 4;
     private static readonly TimeSpan ListTimeout = TimeSpan.FromSeconds(30);
     private HttpContext Http => contexts.HttpContext ?? throw new InvalidOperationException();
@@ -65,6 +84,8 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
         // source cannot consume another's share. Check the combined size before
         // materializing the list even when individual limits are very large.
         var successful = results.Select(r => r.Tools).OfType<ICollection<Tool>>().ToArray();
+        if (successful.Length == 0 && results.Any(r => r.Limited))
+            Busy();
         if (successful.Sum(t => (long)t.Count) > Array.MaxLength ||
             (successful.Length == 0 && results.Any(r => r.Failed)))
             throw new McpProtocolException("Catalog temporarily unavailable. Retry listing.", McpErrorCode.InternalError);
@@ -87,11 +108,9 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
                     break;
                 var request = new Request(Portal, Http.Features.GetRequiredFeature<CallerContext>(), Http.Request.Headers, Http.RequestAborted);
                 var invocation = new ToolOperation(Http, Portal, backend, name, call, message, time);
-                Result result;
-                do
-                {
-                    result = await ExecuteAsync(request, backend, invocation, ct);
-                } while (result.Continue);
+                var result = await ExecuteAsync(request, backend, invocation, ct);
+                if (result.Limited)
+                    Busy();
                 if (result.Input != null)
                     throw result.Input;
                 if (result.HeaderMismatch)
@@ -126,13 +145,39 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
 
     private sealed record Result(ICollection<Tool>? Tools = null, byte[]? Binding = null,
         CallToolResult? Call = null, bool Failed = false, bool HeaderMismatch = false,
-        bool Continue = false, InputRequiredException? Input = null, bool Reconnect = false);
+        bool Continue = false, InputRequiredException? Input = null, bool Reconnect = false, bool Limited = false);
 
     // The timer API has a maximum representable delay, even for a larger configured limit.
     internal static TimeSpan Timeout(BackendDefinition backend) =>
         TimeSpan.FromMilliseconds(Math.Min(backend.Options.Timeout.TotalMilliseconds, uint.MaxValue - 1));
 
     private async Task<Result> ExecuteAsync(Request request, BackendDefinition backend, ToolOperation? invocation,
+        CancellationToken ct)
+    {
+        using var slot = backends.AttemptAcquire(backend.Id);
+        // Reference requests already hold a store permit from before authentication.
+        using var database = request.Caller.OAuthClientId == null &&
+            (backend.Auth is BackendAuthentication.OAuth && request.Caller.InteractivePrincipal != null ||
+            invocation is { Forms: true } or { Resuming: true }) ? managed.AttemptAcquire() : null;
+        if (!slot.IsAcquired || database is { IsAcquired: false })
+        {
+            using var admission = PortalTelemetry.Begin(Operation.Admission, backend: backend);
+            admission?.Complete(Outcome.RateLimited);
+            if (invocation == null)
+                health.Failed(request.Portal);
+            return new(Limited: true);
+        }
+        // Keep the reservation through immediate protocol continuations. A 429 must never
+        // suggest retrying a request whose first round has already reached the backend.
+        Result result;
+        do
+        {
+            result = await RoundAsync(request, backend, invocation, ct);
+        } while (result.Continue);
+        return result;
+    }
+
+    private async Task<Result> RoundAsync(Request request, BackendDefinition backend, ToolOperation? invocation,
         CancellationToken ct)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct, request.Aborted, request.ListLimit);

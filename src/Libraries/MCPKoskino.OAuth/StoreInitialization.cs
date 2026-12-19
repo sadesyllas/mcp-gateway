@@ -9,7 +9,7 @@ namespace MCPKoskino.OAuth;
 
 // Migrate before serving traffic. Serialize seeding across replicas. OpenIddict stores one row per
 // client ID, while every request additionally checks the registration for the selected portal.
-internal sealed class StoreInitialization(IServiceScopeFactory services, PortalConfiguration graph) : IHostedService
+internal sealed class StoreInitialization(IServiceScopeFactory services, PortalConfiguration graph, OAuthCredentials credentials) : IHostedService
 {
     public async Task StartAsync(CancellationToken cancellationToken)
     {
@@ -17,7 +17,9 @@ internal sealed class StoreInitialization(IServiceScopeFactory services, PortalC
         {
             await using var scope = services.CreateAsyncScope();
             var store = scope.ServiceProvider.GetRequiredService<OAuthStore>();
-            await store.Database.MigrateAsync(cancellationToken);
+            await using (var migration = new OAuthStore(new DbContextOptionsBuilder<OAuthStore>()
+                .UseNpgsql(credentials.ConnectionString).Options))
+                await migration.Database.MigrateAsync(cancellationToken);
             await using var transaction = await store.Database.BeginTransactionAsync(cancellationToken);
             await store.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(112443)", cancellationToken);
             var manager = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();

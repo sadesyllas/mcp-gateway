@@ -11,10 +11,12 @@ namespace MCPKoskino.Portal.Host.Tests;
 
 public sealed partial class EntraTests
 {
-    [Fact]
-    public async Task CorrelateOnlyAllowedFieldsAcrossConsoleAndOtlp()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CorrelateOnlyAllowedFieldsAcrossConsoleAndOtlp(bool rejectStartup)
     {
-        await using var receiver = new OtlpReceiver();
+        await using var receiver = new OtlpReceiver(rejectStartup: rejectStartup);
         await receiver.StartAsync();
         const string trace = "ebe09e1f98f45ffdacdd716d5410e4a5";
         const string parent = "882eb6b57db724b3";
@@ -89,6 +91,7 @@ public sealed partial class EntraTests
         var metrics = receiver.Records("metrics").ToArray();
         foreach (var name in new[] { "portal.operations", "portal.operation.duration", "portal.active" })
             Assert.Contains(metrics, row => Text(row, 1) == name);
+        var losses = new HashSet<string>();
         foreach (var row in metrics)
         {
             var histogram = Text(row, 1) == "portal.operation.duration";
@@ -97,6 +100,14 @@ public sealed partial class EntraTests
             foreach (var point in points)
             {
                 var labels = Attributes(point, histogram ? 9 : 7);
+                if (Text(row, 1) == "portal.telemetry.dropped")
+                {
+                    Assert.Single(labels);
+                    Assert.Contains(labels["signal"], new[] { "logs", "traces", "metrics", "console" });
+                    losses.Add(labels["signal"]);
+                    continue;
+                }
+                Assert.Contains(Text(row, 1), new[] { "portal.operations", "portal.operation.duration", "portal.active" });
                 Assert.Contains(labels["operation"], Enum.GetNames<Operation>());
                 if (Text(row, 1) == "portal.active")
                     Assert.Single(labels);
@@ -108,6 +119,8 @@ public sealed partial class EntraTests
                 }
             }
         }
+        if (rejectStartup)
+            Assert.Contains("logs", losses);
     }
 
     [Fact]

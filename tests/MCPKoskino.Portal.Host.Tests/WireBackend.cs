@@ -199,6 +199,11 @@ internal sealed class WireBackend : IAsyncDisposable
         Assert.Equal(expected, response.StatusCode);
         Assert.DoesNotContain("seeded-", response.Headers + raw);
         Assert.DoesNotContain(token, response.Headers + raw);
+        if (expected == HttpStatusCode.TooManyRequests)
+        {
+            Assert.Equal(TimeSpan.FromSeconds(1), response.Headers.RetryAfter?.Delta);
+            return new JsonObject();
+        }
         if (expected is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
         {
             Assert.Empty(raw);

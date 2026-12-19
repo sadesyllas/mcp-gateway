@@ -12,6 +12,19 @@ public sealed class OAuthCredentials
     internal X509Certificate2[] Signing { get; init; } = null!;
     internal X509Certificate2[] Encryption { get; init; } = null!;
 
+    // Both stores share a bounded runtime pool. Migration contexts keep the mounted settings.
+    internal string RuntimeConnection { get; init; } = null!;
+
+    private static string Bounded(string connection)
+    {
+        var settings = new NpgsqlConnectionStringBuilder(connection);
+        if (settings.Timeout is 0 or > 3)
+            settings.Timeout = 3;
+        if (settings.CommandTimeout is 0 or > 5)
+            settings.CommandTimeout = 5;
+        return settings.ConnectionString;
+    }
+
     /// <summary>Read the current and optional retiring RSA private keys, and validate the PostgreSQL settings.</summary>
     public static OAuthCredentials Load(string directory)
     {
@@ -38,7 +51,13 @@ public sealed class OAuthCredentials
                 signing.Concat(encryption).Select(c => c.GetPublicKeyString()).Distinct().Count() != signing.Length + encryption.Length)
                 throw new CryptographicException();
 
-            return new() { ConnectionString = connection.ConnectionString, Signing = signing, Encryption = encryption };
+            return new()
+            {
+                ConnectionString = connection.ConnectionString,
+                RuntimeConnection = Bounded(connection.ConnectionString),
+                Signing = signing,
+                Encryption = encryption
+            };
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException
             or ArgumentException or FormatException or OverflowException)

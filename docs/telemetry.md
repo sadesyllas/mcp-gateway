@@ -46,6 +46,8 @@ caller-supplied IDs as untrusted. They confer no permissions.
 
 | Operation and outcome | What to check |
 | --- | --- |
+| `Admission` with `RateLimited` | Check [replica limits](capacity.md). A backend ID identifies saturated work, including omissions from a partial list. |
+| `Store` with `RateLimited` | Optional handoff write capacity was full. A later discovery can record the request. |
 | `Routing` with `Rejected` or `Forbidden` | Portal host, HTTPS, proxy trust and Origin. The portal label stays `unknown` until routing succeeds. |
 | `DirectAuthentication` or `ReferenceAuthentication` with `Unauthorized` | Missing or invalid credentials, token lifetime or revoked session. Obtain a fresh credential if necessary. |
 | `Policy` with `Forbidden` | Verify the current portal policy and assigned permissions. |

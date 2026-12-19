@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M12 — Replica resilience and capacity
-- **Next action:** Have `spec-exec` implement M12 and measure two replicas against controlled backends and shared PostgreSQL.
+- **Next action:** Exercise faults and measure two replicas with shared PostgreSQL.
 - **Blocker:** None.
-- **Verification:** M11a passed review at `a25c1a6`. Verified the 419-test suite evidence and reran Linux Release, 83 configuration tests and six [configuration checks](docs/configuration.md#check-the-examples). Independent editor checks confirmed the [R40 and R41 fixes](REVIEW.md#m11a--json-schemas-and-configuration-examples).
+- **Verification:** 15 focused Linux checks passed including admission, telemetry loss, migration and outage. Full verification pending.
 
 ## Tracking
 

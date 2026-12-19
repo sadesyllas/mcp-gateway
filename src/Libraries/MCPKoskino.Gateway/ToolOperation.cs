@@ -29,6 +29,7 @@ internal sealed class ToolOperation(HttpContext http, PortalDefinition portal, B
     private Step? step;
 
     internal bool Discovered { get; set; }
+    internal bool Resuming => original.RequestState != null || original.InputResponses != null;
     internal bool Forms => store != null && http.Request.Headers["MCP-Protocol-Version"] == "2026-07-28" &&
         request.Context?.ClientCapabilities?.Elicitation?.Form != null;
 
@@ -80,7 +81,7 @@ internal sealed class ToolOperation(HttpContext http, PortalDefinition portal, B
         }
 
         Arm(step?.Deadline ?? initialDeadline);
-        if (step != null || original.RequestState == null && original.InputResponses == null)
+        if (step != null || !Resuming)
             return;
         if (!Forms || original.RequestState == null || original.InputResponses == null)
             throw new InvalidDataException();

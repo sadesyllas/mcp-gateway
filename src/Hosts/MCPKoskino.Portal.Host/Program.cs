@@ -37,6 +37,8 @@ public static class Program
         var builder = WebApplication.CreateBuilder(args);
         // Framework request logging can expose query strings and other caller-supplied data.
         builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(server => server.Limits.MaxRequestBodySize = Admission.BodyLimit);
+        builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(65));
         // Keep ASPNETCORE_FORWARDEDHEADERS_ENABLED from rewriting the peer before our trust check.
         builder.Services.PostConfigure<ForwardedHeadersOptions>(options => options.ForwardedHeaders = ForwardedHeaders.None);
         return builder;
@@ -79,9 +81,10 @@ public static class Program
         if (graph is not null)
         {
             builder.Services.AddSingleton(graph);
+            builder.Services.AddSingleton<Admission>();
             builder.Services.AddPortalAuthentication(graph, credentials);
             if (credentials != null)
-                builder.Services.AddGrants(graph, credentials.ConnectionString);
+                builder.Services.AddGrants(graph, credentials.RuntimeConnection, credentials.ConnectionString);
             BackendClient.Register(builder.Services, graph);
             builder.Services.AddHttpContextAccessor();
             builder.Services.AddSingleton<CatalogHealth>();
@@ -153,16 +156,29 @@ public static class Program
         app.Use((context, next) => PortalRouting.InvokeAsync(context, graph, next));
         if (graph is not null)
         {
+            var admission = app.Services.GetRequiredService<Admission>();
+            app.Use(admission.AdmitAsync);
             app.UsePortalAuthentication();
             app.UseAuthorization();
+            app.Use(admission.AuthorizedAsync);
             app.MapMcp("/mcp").RequireAuthorization(DirectEntra.Policy);
         }
         app.MapGet("/health/live", () => Results.Text($"{Product.Name} live")).WithMetadata(new Probe());
-        app.MapGet("/health/ready", async (IHostApplicationLifetime lifetime, CancellationToken ct) =>
-            failure is not null || lifetime.ApplicationStopping.IsCancellationRequested ||
-                !await OAuthProxy.ReadyAsync(app.Services, ct) || !await GrantStorage.ReadyAsync(app.Services, ct)
-                ? Results.Text(failure, statusCode: StatusCodes.Status503ServiceUnavailable)
-                : Results.Text($"{Product.Name} ready")).WithMetadata(new Probe());
+        app.MapGet("/health/ready", async (CancellationToken ct) =>
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            deadline.CancelAfter(TimeSpan.FromSeconds(2));
+            try
+            {
+                if (failure == null && !app.Lifetime.ApplicationStopping.IsCancellationRequested &&
+                    await OAuthProxy.ReadyAsync(app.Services, deadline.Token) &&
+                    await GrantStorage.ReadyAsync(app.Services, deadline.Token) &&
+                    !app.Lifetime.ApplicationStopping.IsCancellationRequested)
+                    return Results.Text($"{Product.Name} ready");
+            }
+            catch (OperationCanceledException) when (deadline.IsCancellationRequested) { }
+            return Results.Text(failure, statusCode: StatusCodes.Status503ServiceUnavailable);
+        }).WithMetadata(new Probe());
 
         return app;
     }

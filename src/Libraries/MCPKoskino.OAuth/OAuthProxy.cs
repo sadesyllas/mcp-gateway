@@ -1,3 +1,4 @@
+using System.Threading.RateLimiting;
 using MCPKoskino.Observability;
 using MCPKoskino.Configuration;
 using MCPKoskino.Core;
@@ -64,6 +65,8 @@ public static class OAuthProxy
         var portals = graph.Portals.Values.DistinctBy(p => p.Id).Where(p => p.OAuth is not null).ToArray();
         services.AddScoped<InteractionStore>();
         services.AddScoped<DirectRequests>();
+        services.AddKeyedSingleton(typeof(ConnectionRequests), (_, _) =>
+            new ConcurrencyLimiter(new() { PermitLimit = 16, QueueLimit = 0 }));
         services.AddScoped<ConnectionsPage>();
         if (portals.Any(BackendWizard.Enabled))
         {
@@ -79,7 +82,8 @@ public static class OAuthProxy
         var browser = services.AddAuthentication().AddCookie("Browser");
         foreach (var portal in portals)
             EntraSignIn.Configure(browser, portal);
-        services.AddDbContext<OAuthStore>(options => options.UseNpgsql(credentials.ConnectionString)
+        services.AddSingleton(credentials);
+        services.AddDbContext<OAuthStore>(options => options.UseNpgsql(credentials.RuntimeConnection)
             .LogTo((id, _) => id == RelationalEventId.CommandExecuted || id == RelationalEventId.CommandError ||
                 id == RelationalEventId.CommandCanceled || id == RelationalEventId.ConnectionError, ObserveStore));
         services.AddHostedService<StoreInitialization>();

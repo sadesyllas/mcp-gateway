@@ -33,18 +33,11 @@ public static class OAuthEndpoints
         app.Use(CompleteAsync);
     }
 
-    private static async Task PrepareAsync(HttpContext http, RequestDelegate next)
-    {
-        var request = http.Request;
-        var portal = http.Features.Get<PortalDefinition>();
-        if (portal is null)
-        {
-            await next(http);
-            return;
-        }
+    internal static bool RequiresStore(HttpContext http) =>
+        Classify(http.Request) is not (null or Operation.Discovery) || ReferenceBearer.Select(http) != null;
 
-        var path = request.Path.Value!;
-        var operation = path.TrimEnd('/').ToLowerInvariant() switch
+    private static Operation? Classify(HttpRequest request) =>
+        request.Path.Value!.TrimEnd('/').ToLowerInvariant() switch
         {
             "/authorize" => Operation.Authorize,
             "/finish" => Operation.Finish,
@@ -58,6 +51,19 @@ public static class OAuthEndpoints
             _ when request.Path.StartsWithSegments("/.well-known") => Operation.Discovery,
             _ => (Operation?)null
         };
+
+    private static async Task PrepareAsync(HttpContext http, RequestDelegate next)
+    {
+        var request = http.Request;
+        var portal = http.Features.Get<PortalDefinition>();
+        if (portal is null)
+        {
+            await next(http);
+            return;
+        }
+
+        var path = request.Path.Value!;
+        var operation = Classify(request);
         var oauth = operation.HasValue;
         if (!oauth && ReferenceBearer.Select(http) is null)
         {

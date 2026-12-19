@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Threading.RateLimiting;
 using MCPKoskino.Configuration;
 using MCPKoskino.Core;
 using Microsoft.AspNetCore.Http;
@@ -28,6 +29,13 @@ public static class ConnectionRequests
         if (http.Features.Get<CallerContext>() is not { InteractivePrincipal: not null, OAuthClientId: null } caller ||
             http.Features.Get<PortalDefinition>() is not { OAuth: not null } portal)
             return;
+        using var lease = http.RequestServices.GetRequiredKeyedService<ConcurrencyLimiter>(typeof(ConnectionRequests)).AttemptAcquire();
+        if (!lease.IsAcquired)
+        {
+            using var store = Observability.PortalTelemetry.Begin(Observability.Operation.Store);
+            store?.Complete(Observability.Outcome.RateLimited);
+            return;
+        }
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(1));
         try

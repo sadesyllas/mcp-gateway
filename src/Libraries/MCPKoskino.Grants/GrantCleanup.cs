@@ -5,7 +5,7 @@ using Microsoft.Extensions.Hosting;
 namespace MCPKoskino.Grants;
 
 internal sealed class GrantCleanup(DbContextOptions<GrantDatabase> options, TimeProvider time,
-    PortalTelemetry telemetry) : BackgroundService
+    PortalTelemetry telemetry, DbContextOptions<GrantDatabase>? migration = null) : BackgroundService
 {
     internal const int BatchSize = 100;
 
@@ -13,7 +13,7 @@ internal sealed class GrantCleanup(DbContextOptions<GrantDatabase> options, Time
     {
         try
         {
-            await using var db = new GrantDatabase(options);
+            await using var db = new GrantDatabase(migration ?? options);
             await db.Database.MigrateAsync(cancellationToken);
         }
         catch (Exception e) when (e is not OperationCanceledException)

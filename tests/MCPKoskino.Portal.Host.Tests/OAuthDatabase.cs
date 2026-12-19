@@ -18,7 +18,7 @@ public sealed class OAuthDatabase : IAsyncLifetime
         var name = "test" + Guid.NewGuid().ToString("N");
         await using var command = new NpgsqlCommand("CREATE DATABASE " + name, db);
         await command.ExecuteNonQueryAsync(ct);
-        return new NpgsqlConnectionStringBuilder(container.GetConnectionString()) { Database = name }.ConnectionString;
+        return new NpgsqlConnectionStringBuilder(container.GetConnectionString()) { Database = name, Timeout = 3, CommandTimeout = 5 }.ConnectionString;
     }
 
     internal async Task AllowConnectionsAsync(string name, bool enabled, CancellationToken ct)
