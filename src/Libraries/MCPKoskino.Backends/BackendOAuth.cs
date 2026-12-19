@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -64,14 +65,14 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
             if (response.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.Created) ||
                 !string.Equals(response.Content.Headers.ContentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase))
                 throw new HttpRequestException("Provider request failed.");
-            var result = await ObjectAsync(response.Content, ct);
+            var result = ParseObject(await response.Content.ReadAsByteArrayAsync(ct));
             return result.TryGetProperty("error", out _) ? throw new InvalidDataException() : result;
         }
     }
 
-    private static async Task<JsonElement> ObjectAsync(HttpContent content, CancellationToken ct)
+    private static JsonElement ParseObject(byte[] body)
     {
-        using var json = JsonDocument.Parse(await content.ReadAsByteArrayAsync(ct),
+        using var json = JsonDocument.Parse(body,
             new() { AllowDuplicateProperties = false, MaxDepth = 16 });
         return json.RootElement.ValueKind == JsonValueKind.Object ? json.RootElement.Clone() : throw new InvalidDataException();
     }
@@ -282,25 +283,24 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
             ct.ThrowIfCancellationRequested();
             dispatched = true;
             using var response = await client.SendAsync(request, ct);
-            if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
+            var body = await response.Content.ReadAsByteArrayAsync(ct);
+            if (body.Length == 0 && IsRejection(response.StatusCode))
                 return (RefreshStatus.Unavailable, null);
             if (!string.Equals(response.Content.Headers.ContentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase))
                 return (RefreshStatus.Uncertain, null);
-            var result = await ObjectAsync(response.Content, ct);
-            if (result.TryGetProperty("error", out var error) && !result.TryGetProperty("access_token", out _) &&
-                !result.TryGetProperty("refresh_token", out _))
-            {
-                if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized &&
-                    error.GetString() is { Length: > 0 } code)
-                    return (code == "invalid_grant" ? RefreshStatus.InvalidGrant : RefreshStatus.Unavailable, null);
-                if (!response.IsSuccessStatusCode && error.GetString() is "temporarily_unavailable" or "server_error")
-                    return (RefreshStatus.Unavailable, null);
-            }
+            var result = ParseObject(body);
             if (response.StatusCode != HttpStatusCode.OK || result.TryGetProperty("error", out _))
-                return (RefreshStatus.Uncertain, null);
+                return (RefreshFailure(response.StatusCode, result), null);
             using var validation = PortalTelemetry.Begin(Operation.BackendOAuth, backend: backend);
             var (tokens, _) = ParseTokens(backend, current.Scopes, result, started, refresh, validation);
             return (RefreshStatus.Success, tokens);
+        }
+        catch (HttpRequestException ex) when (ex.HttpRequestError == HttpRequestError.NameResolutionError ||
+            ex is { HttpRequestError: HttpRequestError.ConnectionError, InnerException: SocketException { SocketErrorCode: SocketError.ConnectionRefused } })
+        {
+            // DNS failure and refused TCP connect prove the direct transport never
+            // connected. Generic connection errors can also occur after submission.
+            return (RefreshStatus.Unavailable, null);
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
@@ -308,5 +308,24 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
             // dispatch fence may hide a successful rotation, even on a timeout.
             return (dispatched ? RefreshStatus.Uncertain : RefreshStatus.Unavailable, null);
         }
+    }
+
+    private static bool IsRejection(HttpStatusCode status) =>
+        status is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests;
+
+    private static RefreshStatus RefreshFailure(HttpStatusCode status, JsonElement result)
+    {
+        // An error status does not rule out rotation. Never permit reuse when
+        // a response carries credentials, including alongside an OAuth error.
+        if (result.TryGetProperty("access_token", out _) || result.TryGetProperty("refresh_token", out _))
+            return RefreshStatus.Uncertain;
+        var error = result.TryGetProperty("error", out _) ? Text(result, "error") : null;
+        if (error == "invalid_grant")
+            return RefreshStatus.InvalidGrant;
+        if (IsRejection(status) ||
+            status is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized && error != null ||
+            (int)status >= 400 && error is "temporarily_unavailable" or "server_error")
+            return RefreshStatus.Unavailable;
+        return RefreshStatus.Uncertain;
     }
 }

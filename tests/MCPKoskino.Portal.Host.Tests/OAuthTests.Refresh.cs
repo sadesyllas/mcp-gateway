@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.Sockets;
 using System.Text.Json.Nodes;
 using MCPKoskino.Core;
 using Microsoft.AspNetCore.Builder;
@@ -196,13 +197,18 @@ public sealed partial class OAuthTests
     }
 
     [Theory]
-    [InlineData("invalid_grant")]
+    [InlineData("invalid_grant", 400)]
+    [InlineData("invalid_grant", 403)]
+    [InlineData("invalid_grant", 429)]
+    [InlineData("contradiction", 403)]
+    [InlineData("contradiction", 429)]
     [InlineData("lost")]
+    [InlineData("reset")]
     [InlineData("malformed")]
     [InlineData("expansion")]
     [InlineData("expiry")]
     [InlineData("server")]
-    public async Task RefreshUncertainOrInvalidCannotBeRepeatedByAnotherReplica(string fault)
+    public async Task RefreshUncertainOrInvalidCannotBeRepeatedByAnotherReplica(string fault, int status = 400)
     {
         await using var receiver = new OtlpReceiver();
         await receiver.StartAsync();
@@ -213,11 +219,17 @@ public sealed partial class OAuthTests
             pair.Provider.Refresh = _ => Task.FromResult(fault switch
             {
                 "lost" => throw new HttpRequestException("seeded-lost-response"),
+                "reset" => throw new HttpRequestException(HttpRequestError.ConnectionError,
+                    "seeded-connection-reset", new SocketException((int)SocketError.ConnectionReset)),
                 "malformed" => Refreshed("seeded-bad,token"),
                 "expansion" => Refreshed(scope: "issues.read issues.write"),
                 "expiry" => Refreshed(lifetime: 0),
                 "server" => new HttpResponseMessage(HttpStatusCode.BadGateway),
-                _ => Rejection(HttpStatusCode.BadRequest, "invalid_grant")
+                "contradiction" => new HttpResponseMessage((HttpStatusCode)status)
+                {
+                    Content = JsonContent.Create(new { access_token = NextBearer, refresh_token = Rotated, expires_in = 60, token_type = "Bearer" })
+                },
+                _ => Rejection((HttpStatusCode)status, "invalid_grant")
             });
             AssertReconnect(await Call(pair.A, pair.Reference));
             Assert.Null(await pair.Grant.ReadAsync(Ct));
@@ -231,18 +243,21 @@ public sealed partial class OAuthTests
     }
 
     [Theory]
+    [InlineData(403, true)]
+    [InlineData(429, true)]
     [InlineData(403)]
     [InlineData(429)]
     [InlineData(503)]
     [InlineData(0)]
-    public async Task RefreshClearFailurePreservesDeadlinesAndDoesNotTriggerFallback(int status)
+    public async Task RefreshClearFailurePreservesDeadlinesAndDoesNotTriggerFallback(int status, bool empty = false)
     {
         await using var pair = new RefreshPair(this);
         await pair.StartAsync();
         pair.Clock.Advance(55);
         if (status == 0)
             pair.Provider.Fault = "issuer";
-        pair.Provider.Refresh = _ => Task.FromResult(Rejection((HttpStatusCode)status, "temporarily_unavailable"));
+        pair.Provider.Refresh = _ => Task.FromResult(empty ? new HttpResponseMessage((HttpStatusCode)status) :
+            Rejection((HttpStatusCode)status, "temporarily_unavailable"));
         var result = await WireBackend.SendAsync(pair.A, pair.Reference);
         Assert.Contains("temporarily unavailable", (string?)result["error"]!["message"]);
         Assert.Empty(pair.Target.Messages);
@@ -461,7 +476,11 @@ public sealed partial class OAuthTests
         await using var pair = new RefreshPair(this);
         await pair.StartAsync();
         pair.Clock.Advance(61);
-        pair.Provider.OnMetadata = () => pair.Clock.Advance(31);
+        pair.Provider.OnMetadata = _ =>
+        {
+            pair.Clock.Advance(31);
+            return Task.CompletedTask;
+        };
         pair.Provider.Refresh = _ => Task.FromResult(Refreshed());
         Assert.NotNull((await Call(pair.A, pair.Reference))["error"]);
         Assert.Empty(pair.Provider.Submitted);
@@ -494,5 +513,93 @@ public sealed partial class OAuthTests
         AssertReconnect(await Call(pair.B, pair.Reference));
         Assert.Single(pair.Target.Calls);
         Assert.Empty(pair.Provider.Submitted);
+    }
+
+    [Theory]
+    [InlineData(SocketError.HostNotFound)]
+    [InlineData(SocketError.ConnectionRefused)]
+    public async Task RefreshTokenEndpointConnectFailurePreservesTheGrantUntilNextDemand(SocketError error)
+    {
+        await using var pair = new RefreshPair(this);
+        await pair.StartAsync();
+        pair.Clock.Advance(55);
+        var attempts = 0;
+        using var transport = new HttpMessageInvoker(new SocketsHttpHandler
+        {
+            UseProxy = false,
+            ConnectCallback = (_, _) =>
+            {
+                Interlocked.Increment(ref attempts);
+                throw new SocketException((int)error);
+            }
+        });
+        pair.Provider.TokenTransport = transport;
+        var response = await WireBackend.SendAsync(pair.A, pair.Reference);
+        Assert.Equal(1, attempts);
+        Assert.Empty(pair.Provider.Submitted);
+        Assert.Empty(pair.Target.Messages);
+        Assert.NotNull(response["error"]);
+        Assert.Contains("temporarily unavailable", (string?)response["error"]!["message"]);
+        var retained = await pair.Grant.ReadAsync(Ct);
+        Assert.NotNull(retained);
+        Assert.True(retained.Approved);
+        Assert.False(retained.RefreshPending);
+        Assert.Equal(pair.Original.Generation, retained.Generation);
+        Assert.Equal(pair.Original.Version, retained.Version);
+        Assert.Equal(pair.Original.Deadline, retained.Deadline);
+        Assert.Equal(pair.Original.StoredUntil, retained.StoredUntil);
+        Assert.Equal(pair.Original.AccessExpiresAt, retained.AccessExpiresAt);
+        Assert.Equal(FirstRefresh, retained.Refresh(pair.Now));
+        Assert.False((await SearchGrant(pair.Right, Document).ReadAsync(Ct))!.Approved);
+
+        pair.Provider.TokenTransport = null;
+        pair.Provider.Refresh = _ => Task.FromResult(Refreshed());
+        Assert.NotNull((await Call(pair.B, pair.Reference))["result"]);
+        Assert.Equal(FirstRefresh, Assert.Single(pair.Provider.Submitted));
+        Assert.Equal("Bearer " + NextBearer, Assert.Single(pair.Target.Calls).Headers["Authorization"]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RefreshStaleOwnerReadsSameGenerationWinnerWithoutAnotherExchange(bool stillRefreshing)
+    {
+        await using var pair = new RefreshPair(this);
+        await pair.StartAsync();
+        pair.Clock.Advance(61);
+        var metadata = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        pair.Provider.OnMetadata = async ct =>
+        {
+            pair.Provider.OnMetadata = null;
+            metadata.SetResult();
+            await resume.Task.WaitAsync(ct);
+        };
+        var firstOwner = Call(pair.A, pair.Reference);
+        await metadata.Task.WaitAsync(TimeSpan.FromSeconds(4), Ct);
+        pair.Clock.Advance(31);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        pair.StallUntil(finish);
+        var winner = Call(pair.B, pair.Reference);
+        await pair.Entered.Task.WaitAsync(TimeSpan.FromSeconds(4), Ct);
+        if (stillRefreshing)
+        {
+            resume.SetResult();
+            await Task.Delay(150, Ct);
+            Assert.False(firstOwner.IsCompleted);
+            Assert.Empty(pair.Target.Messages);
+        }
+        finish.SetResult();
+        Assert.NotNull((await winner)["result"]);
+        resume.TrySetResult();
+        Assert.NotNull((await firstOwner)["result"]);
+        Assert.Equal(FirstRefresh, Assert.Single(pair.Provider.Submitted));
+        Assert.Equal(2, pair.Target.Calls.Count());
+        Assert.All(pair.Target.Messages, m => Assert.Equal("Bearer " + NextBearer, m.Headers["Authorization"]));
+        var final = (await pair.Grant.ReadAsync(Ct))!;
+        Assert.Equal(pair.Original.Generation, final.Generation);
+        Assert.NotEqual(pair.Original.Version, final.Version);
+        Assert.Equal(pair.Original.Deadline, final.StoredUntil);
+        Assert.Equal(Rotated, final.Refresh(pair.Now));
     }
 }

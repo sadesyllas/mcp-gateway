@@ -65,7 +65,9 @@ Each [on-demand refresh](interactive.md#refresh-and-recovery) claims a
 30-second lease capped by caller authority and the grant's current storage
 deadline. The owner checks its fence again after discovery. No transaction
 or lock spans provider HTTP. Contenders wait within their own request budgets
-and reread from the primary. Only a successful fenced credential write
+and reread from the primary. An owner that loses its lease also checks for
+a winning refresh of the same approved generation. It cannot adopt a new
+connection or resubmit its own exchange. Only a successful fenced credential write
 advances the version and storage interval. A known transient rejection
 releases ownership. After a lost database acknowledgement, the next request
 reads authoritative state and never repeats an uncertain rotation.

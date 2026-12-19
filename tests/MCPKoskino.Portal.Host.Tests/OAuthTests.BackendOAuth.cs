@@ -42,7 +42,8 @@ public sealed partial class OAuthTests
         private string ClientId => Metadata ? Document : "controlled-client";
         internal int Lifetime { get; set; } = 3600;
         internal bool IssueRefresh { get; set; } = true;
-        internal Action? OnMetadata { get; set; }
+        internal Func<CancellationToken, Task>? OnMetadata { get; set; }
+        internal HttpMessageInvoker? TokenTransport { get; set; }
         internal Func<CancellationToken, Task<HttpResponseMessage>>? Refresh { get; set; }
         internal System.Collections.Concurrent.ConcurrentQueue<string> Submitted { get; } = new();
         internal int Registrations;
@@ -104,7 +105,8 @@ public sealed partial class OAuthTests
                 case CloudflareIssuer + "/.well-known/oauth-authorization-server" when Cloudflare:
                 case "https://login.example.org/.well-known/oauth-authorization-server/tenant" when !Cloudflare:
                     Assert.Equal(HttpMethod.Get, request.Method);
-                    OnMetadata?.Invoke();
+                    if (OnMetadata != null)
+                        await OnMetadata(ct);
                     var server = JsonSerializer.SerializeToNode(new
                     {
                         issuer = Fault == "issuer" ? Issuer : Authority,
@@ -145,6 +147,8 @@ public sealed partial class OAuthTests
                 default:
                     Assert.Equal(Token, request.RequestUri.AbsoluteUri);
                     Assert.Equal(HttpMethod.Post, request.Method);
+                    if (TokenTransport != null)
+                        return await TokenTransport.SendAsync(request, ct);
                     var form = QueryHelpers.ParseQuery(await request.Content!.ReadAsStringAsync(ct));
                     if (Method != "client_secret_basic")
                         Assert.Equal(ClientId, form["client_id"].ToString());

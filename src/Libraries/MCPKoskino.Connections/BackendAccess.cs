@@ -113,7 +113,7 @@ public sealed class BackendAccess
             if (lease != null)
             {
                 var outcome = await ExchangeAsync(initial, lease, ct);
-                if (outcome != Outcome.Success)
+                if (outcome is not (Outcome.Success or Outcome.Stale))
                 {
                     operation?.Complete(outcome);
                     if (outcome == Outcome.Unavailable)
@@ -122,11 +122,12 @@ public sealed class BackendAccess
                 }
             }
 
-            // Owners also read back from the primary. No provider response directly authorizes a send.
+            // Stale owners follow the same approved generation as waiters. Another
+            // replica may be refreshing it or may already have committed a winner.
             while (true)
             {
                 var current = await ReadAsync(ct);
-                if (current == null || current.Version != initial.Version)
+                if (current == null || current.Version != initial.Version && !current.RefreshPending)
                 {
                     operation?.Complete(current == null ? Outcome.Stale : Outcome.Success);
                     return current;
@@ -138,7 +139,14 @@ public sealed class BackendAccess
                     throw new HttpRequestException();
                 }
                 if (current.LeaseExpired)
-                    break;
+                {
+                    if (lease == null && current.Version == initial.Version)
+                        break;
+                    // A former owner must not retry its own failed exchange. Leave
+                    // recovery to a new demand, without claiming the grant was lost.
+                    operation?.Complete(Outcome.Stale);
+                    throw new HttpRequestException();
+                }
                 await Task.Delay(delay, ct);
                 delay = Math.Min(250, delay * 2);
             }

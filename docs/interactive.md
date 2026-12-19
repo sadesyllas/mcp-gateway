@@ -230,8 +230,11 @@ An invalid response or a lost reply can leave rotation uncertain. In that case
 the portal requires a new connection. It also requires one on `invalid_grant`,
 expiry without refresh or the end of storage or session lifetime.
 
-A transient rejection leaves the grant intact. A backend 403 alone leaves
-its credential unchanged. An explicit Bearer `invalid_token` on a 401
+A transient rejection, failed token endpoint DNS lookup or refused TCP
+connection leaves the grant intact for a later request. A 403 or 429 from
+the token endpoint with new credentials is an uncertain rotation. An
+explicit `invalid_grant` requires reconnection even on those statuses.
+A backend 403 alone leaves its credential unchanged. An explicit Bearer `invalid_token` on a 401
 retires the refused version's access. A later request can refresh when
 eligible. The portal never converts a backend refusal to a portal login
 challenge. Check the outcome before submitting any new tool call, especially
