@@ -29,23 +29,40 @@ public sealed class PortalTelemetry : IDisposable
     {
         // The SDK's disable switch also applies to the separate Serilog OTLP path.
         var disabled = bool.TryParse(Environment.GetEnvironmentVariable("OTEL_SDK_DISABLED"), out var value) && value;
-        var collector = new Collector(meter.CreateCounter<long>("portal.telemetry.dropped"), disabled ? null : endpoint);
+        var dropped = meter.CreateCounter<long>("portal.telemetry.dropped");
         duration = meter.CreateHistogram<double>("portal.operation.duration", "s");
         operations = meter.CreateCounter<long>("portal.operations");
         active = meter.CreateUpDownCounter<long>("portal.active");
-        if (!disabled)
+        string status;
+        try
         {
-            var resource = ResourceBuilder.CreateEmpty().AddService(Product.Name, autoGenerateServiceInstanceId: false);
-            var tracing = Sdk.CreateTracerProviderBuilder().SetResourceBuilder(resource)
-                .AddSource(source.Name).SetSampler(new AlwaysOnSampler());
-            var metering = Sdk.CreateMeterProviderBuilder().SetResourceBuilder(resource)
-                .AddMeter(meter.Name).AddView(i => i.Meter == meter ? null : MetricStreamConfiguration.Drop);
-            collector.Configure(source, tracing, metering);
-            traces = tracing.Build();
-            metrics = metering.Build();
+            var collector = new Collector(dropped, disabled ? null : endpoint);
+            if (!disabled)
+            {
+                var resource = ResourceBuilder.CreateEmpty().AddService(Product.Name, autoGenerateServiceInstanceId: false);
+                var tracing = Sdk.CreateTracerProviderBuilder().SetResourceBuilder(resource)
+                    .AddSource(source.Name).SetSampler(new AlwaysOnSampler());
+                var metering = Sdk.CreateMeterProviderBuilder().SetResourceBuilder(resource)
+                    .AddMeter(meter.Name).AddView(i => i.Meter == meter ? null : MetricStreamConfiguration.Drop);
+                collector.Configure(source, tracing, metering);
+                traces = tracing.Build();
+                metrics = metering.Build();
+            }
+            log = collector.CreateLogger();
+            status = collector.Status;
         }
-        log = collector.CreateLogger();
-        log.Information("MCPKoskino OTLP export {status}", collector.Status);
+        catch (Exception)
+        {
+            // OTLP constructors also parse ambient settings. Keep configuration values
+            // and exception text out of diagnostics and release any partial pipeline.
+            traces?.Dispose();
+            metrics?.Dispose();
+            traces = null;
+            metrics = null;
+            log = new Collector(dropped, null).CreateLogger();
+            status = "invalid";
+        }
+        log.Information("MCPKoskino OTLP export {status}", status);
     }
 
     /// <summary>Start one inbound request, accepting only well-formed W3C IDs, without baggage or tracestate.</summary>

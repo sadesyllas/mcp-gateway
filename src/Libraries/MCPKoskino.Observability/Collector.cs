@@ -26,8 +26,7 @@ internal sealed class Collector(Counter<long> dropped, string? address)
 
     internal Logger CreateLogger()
     {
-        var console = new LoggerConfiguration().WriteTo.Console(new JsonFormatter()).CreateLogger();
-        var logs = new LoggerConfiguration().WriteTo.Sink(new QueuedSink(console, n => Drop("console", n)));
+        var logs = new LoggerConfiguration();
         if (root is not null)
         {
             // AuditTo propagates failures to the queue worker for accounting. It runs only there.
@@ -41,7 +40,8 @@ internal sealed class Collector(Counter<long> dropped, string? address)
             }).CreateLogger();
             logs.WriteTo.Sink(new QueuedSink(otlp, n => Drop("logs", n)));
         }
-        return logs.CreateLogger();
+        var console = new LoggerConfiguration().WriteTo.Console(new JsonFormatter()).CreateLogger();
+        return logs.WriteTo.Sink(new QueuedSink(console, n => Drop("console", n))).CreateLogger();
     }
 
     private sealed class QueuedSink(Logger target, Action<int> lost) : ILogEventSink, IDisposable
@@ -87,8 +87,9 @@ internal sealed class Collector(Counter<long> dropped, string? address)
     {
         if (root is null)
             return;
-        traces.AddProcessor(new TraceProcessor(source, new OtlpTraceExporter(Options("traces")), n => Drop("traces", n)));
-        metrics.AddReader(new PeriodicExportingMetricReader(new MetricsExporter(Options("metrics"),
+        // Defer creating workers until their provider builds and can own their lifetime.
+        traces.AddProcessor(_ => new TraceProcessor(source, new OtlpTraceExporter(Options("traces")), n => Drop("traces", n)));
+        metrics.AddReader(_ => new PeriodicExportingMetricReader(new MetricsExporter(Options("metrics"),
             n => Drop("metrics", n)), exportIntervalMilliseconds: 5000, exportTimeoutMilliseconds: 1500));
     }
 

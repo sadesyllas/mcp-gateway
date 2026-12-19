@@ -11,7 +11,8 @@ public sealed class TelemetryStartupTests
     [Theory]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public async Task DisabledSdkPreservesAuthenticationAndLocalAudit(bool disabled, bool endpoint)
+    [InlineData(false, true)]
+    public async Task TelemetrySettingsPreserveAuthenticationAndLocalAudit(bool disabled, bool endpoint)
     {
         var runner = new ProcessStartInfo(Environment.ProcessPath!)
         {
@@ -29,6 +30,7 @@ public sealed class TelemetryStartupTests
         }
         runner.Environment["OTEL_SDK_DISABLED"] = disabled.ToString().ToLowerInvariant();
         runner.Environment["OTEL_EXPORTER_OTLP_ENDPOINT"] = endpoint ? "http://127.0.0.1:1" : null;
+        runner.Environment["OTEL_EXPORTER_OTLP_HEADERS"] = disabled ? null : "x-test=seeded-synthetic,invalid";
         using var child = Process.Start(runner)!;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
@@ -48,7 +50,7 @@ public sealed class TelemetryStartupTests
         foreach (var value in new[] { "seeded-", "127.0.0.1:1", "alias.example.org", "Exception" })
             Assert.DoesNotContain(value, output);
         var events = output.Split('\n').Where(line => line.StartsWith('{')).Select(line => JsonNode.Parse(line)!).ToArray();
-        Assert.Contains(events, e => (string?)e["Properties"]!["status"] == "disabled");
+        Assert.Contains(events, e => (string?)e["Properties"]!["status"] == (disabled ? "disabled" : "invalid"));
         var list = events.First(e => (string?)e["Properties"]!["operation"] == "List");
         Assert.Equal("Success", (string?)list["Properties"]!["outcome"]);
         var trace = (string)list["TraceId"]!;

@@ -9,7 +9,10 @@ also emits bounded diagnostics on stderr. On startup, check the
 and instrumentation active without network export. The portal never prints
 the supplied endpoint. Setting `OTEL_SDK_DISABLED=true` also reports
 `disabled` and turns off all three export paths, even with an endpoint set.
-Local audit events retain their correlation IDs.
+Local audit events retain their correlation IDs. If exporter initialization
+fails, for example because of a malformed `OTEL_EXPORTER_OTLP_HEADERS` value,
+the portal reports `invalid` and continues with local audit logs. Check
+the exporter settings and restart the replica to restore delivery.
 
 For production, set `OTEL_EXPORTER_OTLP_ENDPOINT` on each portal replica
 to a trusted Collector's OTLP/HTTP base URL and restart the replica. For
