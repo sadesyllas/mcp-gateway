@@ -267,4 +267,21 @@ public sealed partial class EntraTests
         Assert.True((bool)tools[0]!["outputSchema"]!);
         Assert.Equal("array", (string?)tools[1]!["outputSchema"]!["type"]);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BackendInputRequestCannotContinueAnIssuedCall(bool eventStream)
+    {
+        await using var backend = new WireBackend { EventStream = eventStream, RequireInput = true };
+        await using var portal = await StartBackend(backend);
+        using var client = BackendHttp(portal);
+        var response = await WireBackend.SendAsync(client, Token(), "find__search");
+        var call = Assert.Single(backend.Calls);
+        Assert.Null(call.Body["params"]!["requestState"]);
+        var result = response["result"]!;
+        Assert.True((bool)result["isError"]!);
+        Assert.Contains("unsupported interaction", (string?)result["content"]![0]!["text"]);
+        Assert.Null(result["requestState"]);
+    }
 }

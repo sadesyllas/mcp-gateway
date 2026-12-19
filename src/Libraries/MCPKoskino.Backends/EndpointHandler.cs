@@ -10,12 +10,21 @@ internal sealed class EndpointHandler(BackendDefinition backend, Dictionary<stri
 {
     private bool failed;
     private long remaining = backend.Options.MaxBytes;
+    private int dispatchPosts;
+    internal bool Dispatching { get; set; }
+    internal bool ContinuationBlocked => Volatile.Read(ref dispatchPosts) > 1;
     internal bool Refused { get; private set; }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         if (failed || request.RequestUri?.AbsoluteUri != backend.Endpoint.AbsoluteUri)
             throw new HttpRequestException("Untrusted backend request.");
+
+        // The MCP client can automatically POST a continuation even when HTTP
+        // retries are disabled. Once discovery is complete this session can
+        // dispatch just one POST, including on versions without Mcp-Method.
+        if (Dispatching && request.Method == HttpMethod.Post && Interlocked.Increment(ref dispatchPosts) > 1)
+            throw new HttpRequestException("Backend continuation is unsupported.");
 
         foreach (var field in fields)
             if (request.Headers.Contains(field.Key) || !request.Headers.TryAddWithoutValidation(field.Key, field.Value))

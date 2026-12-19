@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http.Resilience;
 using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
 using Polly;
 
 namespace MCPKoskino.Backends;
@@ -79,6 +80,20 @@ public sealed class BackendClient(IHttpMessageHandlerFactory handlers)
         /// <summary>Negotiate the newest mutually supported MCP revision without a background stream.</summary>
         public Task<McpClient> ConnectAsync(CancellationToken ct) =>
             McpClient.CreateAsync(transport, cancellationToken: ct);
+
+        /// <summary>Finish discovery and allow a single POST. Null indicates an unsupported continuation.</summary>
+        public async Task<CallToolResult?> CallOnceAsync(McpClient client, CallToolRequestParams call, CancellationToken ct)
+        {
+            handler.Dispatching = true;
+            try
+            {
+                return await client.CallToolAsync(call, ct);
+            }
+            catch (Exception) when (handler.ContinuationBlocked && !ct.IsCancellationRequested)
+            {
+                return null;
+            }
+        }
 
         /// <inheritdoc/>
         public async ValueTask DisposeAsync()

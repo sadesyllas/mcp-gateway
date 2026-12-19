@@ -111,7 +111,16 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
             operation?.Dispose();
             operation = PortalTelemetry.Begin(Operation.BackendCall, backend: backend);
             dispatched = true;
-            var value = await client.CallToolAsync(call, token);
+            var value = await session.CallOnceAsync(client, call, token);
+            if (value == null)
+            {
+                operation?.Complete(Outcome.Rejected);
+                return new(Call: new CallToolResult
+                {
+                    IsError = true,
+                    Content = [new TextContentBlock { Text = "This tool requires an unsupported interaction." }]
+                });
+            }
             if (value.IsError == true)
                 return new(Failed: true);
             operation?.Complete(Outcome.Success);

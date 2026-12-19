@@ -28,6 +28,7 @@ internal sealed class WireBackend : IAsyncDisposable
     internal int Status { get; set; }
     internal string FailOn { get; set; } = "tools/call";
     internal bool EventStream { get; set; }
+    internal bool RequireInput { get; init; }
     internal bool Stall { get; set; }
     internal TaskCompletionSource Dispatched { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal TaskCompletionSource Cancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -105,6 +106,8 @@ internal sealed class WireBackend : IAsyncDisposable
                 "capabilities":{"tools":{}},"ttlMs":0,"cacheScope":"private"}
                 """,
             "tools/list" => "{\"tools\":" + Tools + "}",
+            "tools/call" when RequireInput && body!["params"]!["requestState"] == null =>
+                """{"resultType":"input_required","requestState":"seeded-private-state"}""",
             "tools/call" => """{"content":[{"type":"text","text":"found one"}],"structuredContent":{"count":1}}""",
             _ => throw new InvalidOperationException()
         };
