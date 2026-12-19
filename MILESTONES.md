@@ -31,6 +31,8 @@
 | M12 | Replica resilience and capacity | ⬜ | ⬜ | ⬜ |
 | M13 | Docker and OpenShift delivery | ⬜ | ⬜ | ⬜ |
 | M14 | Client and operator acceptance | ⬜ | ⬜ | ⬜ |
+| M15 | Animated portal screens with custom Rive artwork | ⬜ | ⬜ | ⬜ |
+| M16 | Illustrated README and operator runbook | ⬜ | ⬜ | ⬜ |
 
 - **Done** means the implementer has implemented the acceptance criteria.
 - **Tested** means the implementer has passed the required verification.
@@ -227,3 +229,35 @@ Repeat M8's shared endpoint scenario with a controlled OAuth provider and indepe
 **Acceptance criteria.** Operators can onboard a portal and backend from examples, rotate secrets, recover safely and explain logout boundaries. Users can connect and invoke permitted tools with the agreed clients. Explain grant deadlines, cleanup, shared database outages, revocation after restore, continuation limits and the ban on transport replay. Publish a tested compatibility matrix and outstanding limitations, including supported input capabilities by protocol and client.
 
 **Required tests.** Repeat the clean setup and full suite. Run end-to-end sign-in, skip, filtered list, permitted read-only call, expiry, reconnect and disconnect with target clients, an independent protocol harness, the user-provided Entra test tenant and the [personal Cloudflare OAuth connection](SPEC.md#live-backend-acceptance). Verify the minimum permissions and exact M9 tool policy. Exclude personal data and tool output from evidence and telemetry. Report optional Atlassian results separately. Verify workload access to authorized noninteractive backends separately. Use controlled wire fixtures for continuation and failure cases independent of live backend support. Validate PostgreSQL-only deployment and recovery instructions, logs, metrics and traces against those runs.
+
+## M15 — Animated portal screens with custom Rive artwork
+
+**Scope.** After M14, replace the minimal presentation across [all portal screens](SPEC.md#animated-portal-screens). Obtain or author bespoke animated illustrations, integrate Rive into the shipped image and update the README and browser guidance. Preserve the existing flows and provider handoffs.
+
+**Acceptance criteria.**
+
+- Map every rendered screen and state to its route and user action. Cover connections, direct client selection and confirmation, session management, each backend consent step, authorization and direct summaries, cancellation, recovery, disconnect and sign-out. Include empty, pending, degraded, expired, refused, failed and mixed outcomes. Each step has a distinct illustrated theme within one responsive design.
+- Original custom `.riv` artwork plays in the portal with the packaged runtime. Record source, provenance, licenses, supported export procedure and distribution rights. If a shippable asset cannot be obtained within authorization, record the blocker. Previews and fallback art alone cannot pass.
+- Users can read the relevant identities, scopes, connection status and consequences and complete each action by keyboard or touch. Reduced motion, missing assets and disabled scripts retain the full server-rendered flow. Page resources stay on the portal origin. No changes to permissions, redirects, protocol replies, session or grant behavior.
+
+**Required tests.**
+
+- Use the Rive CLI for local builds and preview checks. Inspect the exported asset in the actual web runtime and verify visible motion across frames. Smoke-test the packaged Docker image over HTTPS, including script, WASM and artwork loading and a completed browser flow. Capture resource traffic and check for third-party requests, sensitive referrers or data in asset URLs and diagnostics.
+- With controlled providers, inspect sanitized desktop and mobile captures of every state. Check theme, hierarchy, contrast, keyboard order, visible focus, accessible names and status text, long identities, zoom, wrapping and touch targets. Exercise reduced motion, disabled JavaScript, failed asset requests and runtime initialization failure. Confirm decisions remain visible and usable without motion.
+- Repeat direct and interactive browser journeys across replicas, including zero and multiple backends, keep, approve, skip, withdraw, replace, failure, cancellation, expiry, disconnect and logout. Verify issued codes, effective access, relisting and isolation. Retest hostile display values, CSRF, replay, origin, cookie, caching and referrer protections.
+
+## M16 — Illustrated README and operator runbook
+
+**Scope.** After M15, deliver the [root README and RUNBOOK](SPEC.md#readme-and-operator-runbook), rendered infographics and maintainable sources. Reconcile linked client, deployment and operational guidance with the final product.
+
+**Acceptance criteria.**
+
+- The README gives a working quick start, explains the finished browser journey and links to setup, compatibility evidence and limitations. Accessible infographics render in the repository with legible labels, directional arrows, trust boundaries and text equivalents. Readers can trace direct and interactive identities, consent, credentials, tool discovery, dispatch and continuations, session and grant storage, expiry, refresh, revocation and telemetry boundaries.
+- `RUNBOOK.md` takes an operator through Docker Compose, private local HTTPS and OpenShift with Vault, ExternalSecret and mounted files. Include prerequisites, Entra and backend callbacks, onboarding, migration, probes, functional checks, rollout, rollback, rotation, monitoring, troubleshooting, safe restore and teardown. Identify expected outcomes and actions for common failures.
+- Cover every supported setting and override, including CLI, environment, Compose, scripts, telemetry, deployment paths and all JSON fields. State consumers, types, defaults, required conditions, units, limits, precedence, inheritance, restart behavior and handling of secrets. Provide usable sanitized examples and distinguish live prerequisites from controlled checks.
+
+**Required tests.**
+
+- Compare the reference with the final schema, loader, host, scripts, image, Compose files and OpenShift manifests. Validate example graphs with `--validate`. Exercise defaults, inheritance, explicit overrides and precedence, including independent config and secret directories. Verify invalid settings fail as described.
+- Follow the documented clean Docker and local HTTPS procedures in isolation with synthetic credentials. Verify readiness, discovery, authorization, a permitted call, teardown and troubleshooting. Render and validate OpenShift resources and trace the Vault-to-file mappings against the tested mounts. Check recovery and rollout steps against M13 evidence. Report live checks separately.
+- Render the README and runbook, regenerate the diagrams from source and compare them with the committed visuals and actual request and storage flows. Check readability, text equivalents, links, anchors, commands and asset paths. Scan examples, graphics, source files and captured output for secrets and private data.
