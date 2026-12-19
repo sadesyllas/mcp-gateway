@@ -26,6 +26,7 @@ for a fleet-wide quota. Size PostgreSQL and the backend services separately.
 | Authorized MCP principal | 200 starts per one-second fixed window and 8 concurrent per portal, shared across clients of the same identity |
 | Optional direct browser handoff | 16 concurrent writes. Skip immediately when full. |
 | Backend work | 16 concurrent per backend ID across portals. Direct grant or form work has an additional shared ceiling of 32. |
+| Initial grant checks | 16 concurrent per backend ID across portals, shared by direct and reference callers. At most four of these may check eligibility without a backend slot. |
 | List | Four discoveries at a time for at most 30 seconds. Per-backend response byte, tool and page budgets still apply. |
 
 The authentication scheme selector also determines which reservation a
@@ -35,11 +36,12 @@ early refusals on OAuth routes suppress caching and referrers.
 
 Admission never waits in a queue. HTTP 429 carries `Retry-After: 1`.
 Partial lists omit a saturated backend while retaining healthy members.
-A busy backend still skips callers without required relay headers,
-workloads on an interactive backend and clients without an approved
-grant. Eligibility checks may read a grant under a store reservation.
-They perform no provider exchange or refresh. If the store reservation
-itself is unavailable, the portal cannot establish grant eligibility.
+A busy backend still skips callers without required relay headers and
+workloads on an interactive backend. A grant check also skips clients
+without approval. These checks use a store reservation and perform no
+provider exchange or refresh. If a store or check slot is unavailable,
+the portal cannot establish eligibility. Even a client without approval
+may then receive 429.
 If all eligible discoveries are unavailable and at least one is saturated,
 the list returns 429. A refusal leaves a one-use form handle unconsumed.
 Immediate continuation rounds keep their reservation.
@@ -222,6 +224,14 @@ also hold 16 interactive sign-ins and 32 direct validations open on
 one host. Reference lists and readiness continue while excess sign-ins
 and validation requests receive 429. These tests check refusal and
 recovery separately from the workload measurements.
+
+The [grant admission tests](../tests/MCPKoskino.Portal.Host.Tests/OAuthTests.AdmissionGrants.cs)
+lock grant rows in PostgreSQL while four principals send 32 managed
+requests. At most 16 checks wait on locks. With 16 calls already stalled
+at the provider, only four checks wait. Excess calls receive 429. Another
+reference client can still discover the server, call the fixed backend
+and list its tools. The tests cancel one blocked request, unlock the
+rows and confirm that a refused form can resume exactly once.
 
 All four storage failures made the affected replicas unready while liveness
 continued. The isolation checks deliberately addressed those hosts in the

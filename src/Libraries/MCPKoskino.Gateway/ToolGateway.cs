@@ -17,14 +17,22 @@ namespace MCPKoskino.Gateway;
 public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient clients, CatalogHealth health,
     IDataProtectionProvider protection, TimeProvider time) : IDisposable
 {
-    private readonly PartitionedRateLimiter<string> backends = PartitionedRateLimiter.Create<string, string>(id =>
-        RateLimitPartition.GetConcurrencyLimiter(id, _ => new() { PermitLimit = 16, QueueLimit = 0 }));
+    private const int BackendConcurrency = 16;
+    private readonly PartitionedRateLimiter<string> backends = BackendLimit(BackendConcurrency);
+    private readonly PartitionedRateLimiter<string> grantChecks = BackendLimit(BackendConcurrency);
+    private readonly PartitionedRateLimiter<string> busyProbes = BackendLimit(4);
     private readonly ConcurrencyLimiter managed = new(new() { PermitLimit = 32, QueueLimit = 0 });
+
+    private static PartitionedRateLimiter<string> BackendLimit(int limit) =>
+        PartitionedRateLimiter.Create<string, string>(id =>
+            RateLimitPartition.GetConcurrencyLimiter(id, _ => new() { PermitLimit = limit, QueueLimit = 0 }));
 
     /// <inheritdoc/>
     public void Dispose()
     {
         backends.Dispose();
+        grantChecks.Dispose();
+        busyProbes.Dispose();
         managed.Dispose();
     }
 
@@ -166,11 +174,9 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
         var limited = !slot.IsAcquired || database is { IsAcquired: false };
         // Keep the reservation through immediate protocol continuations. A 429 must never
         // suggest retrying a request whose first round has already reached the backend.
-        Result result;
-        do
-        {
-            result = await RoundAsync(request, backend, invocation, limited, ct);
-        } while (result.Continue);
+        var result = await RoundAsync(request, backend, invocation, limited, grantLookup, ct);
+        while (result.Continue)
+            result = await RoundAsync(request, backend, invocation, limited: false, initialGrantCheck: false, ct);
         return result;
     }
 
@@ -184,7 +190,7 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
     }
 
     private async Task<Result> RoundAsync(Request request, BackendDefinition backend, ToolOperation? invocation,
-        bool limited, CancellationToken ct)
+        bool limited, bool initialGrantCheck, CancellationToken ct)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct, request.Aborted, request.ListLimit);
         var token = deadline.Token;
@@ -193,14 +199,25 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
         BackendClient.Session? session = null;
         try
         {
-            // A busy source still has to be eligible for this caller. Selection validates
-            // headers or reads the approved grant, without refresh or any backend traffic.
-            // Do not consume a one-use form handle until the reservation succeeds.
-            if (invocation == null || limited)
-                deadline.CancelAfter(Timeout(backend));
-            else
-                await invocation.BeginRoundAsync(deadline);
-            await using var selection = session = await clients.SelectAsync(request.Portal, request.Caller, backend, request.Headers, token);
+            // A busy source still needs an eligibility check before we can skip it.
+            // Count those probes within the initial grant checks. Keep both short-lived
+            // so a slow provider cannot crowd out checks for ineligible callers.
+            using (var probe = initialGrantCheck && limited ? busyProbes.AttemptAcquire(backend.Id) : null)
+            using (var check = initialGrantCheck ? grantChecks.AttemptAcquire(backend.Id) : null)
+            {
+                if (probe is { IsAcquired: false } || check is { IsAcquired: false })
+                {
+                    operation?.Complete(Outcome.RateLimited);
+                    return Limited(request, backend, invocation);
+                }
+                // Only consume a one-use form handle after admission succeeds.
+                if (invocation == null || limited)
+                    deadline.CancelAfter(Timeout(backend));
+                else
+                    await invocation.BeginRoundAsync(deadline);
+                session = await clients.SelectAsync(request.Portal, request.Caller, backend, request.Headers, token);
+            }
+            await using var selection = session;
             if (session == null)
             {
                 operation?.Complete(Outcome.Rejected);

@@ -16,6 +16,18 @@ public sealed partial class OAuthTests
     private const string Fixed = "issue__search";
     private const string Managed = "find__search";
 
+    private void AddFixedBackend()
+    {
+        graph.Edit("portals/atlassian-mcp", p => p["backends"] = new JsonArray("issues", "search"));
+        graph.Edit("backends/issues", f =>
+        {
+            f["auth"] = JsonNode.Parse("""
+                {"mode":"fixedHeaders","headers":[{"name":"Authorization","secret":"search_token"}]}
+                """);
+            f["settings"]!["allow"] = new JsonArray("search");
+        });
+    }
+
     // Distinct pool keys model two processes while the test can still observe both EF pipelines.
     private async Task<string[]> StartReplicas(RefreshPair pair, string collector = "")
     {
@@ -26,14 +38,7 @@ public sealed partial class OAuthTests
         var settings = new NpgsqlConnectionStringBuilder(File.ReadAllText(path)) { MaxPoolSize = PoolSize };
         await pair.StartAsync(collector, timeout: 5, configure: index =>
         {
-            graph.Edit("portals/atlassian-mcp", p => p["backends"] = new JsonArray("issues", "search"));
-            graph.Edit("backends/issues", f =>
-            {
-                f["auth"] = JsonNode.Parse("""
-                    {"mode":"fixedHeaders","headers":[{"name":"Authorization","secret":"search_token"}]}
-                    """);
-                f["settings"]!["allow"] = new JsonArray("search");
-            });
+            AddFixedBackend();
             settings.ApplicationName = "replica" + index;
             pools[index - 1] = settings.ConnectionString;
             File.WriteAllText(path, settings.ConnectionString);
