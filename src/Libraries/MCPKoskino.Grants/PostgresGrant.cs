@@ -28,8 +28,17 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
 
     private string Transaction(string browser, string state) => Digest(new { key, binding, client, browser, state });
 
-    public Task<string?> BeginAsync(string browser, string verifier, CancellationToken ct) => Run(async slot =>
+    public Task<string?> BeginAsync(string browser, string verifier, CancellationToken ct) =>
+        BeginAsync(false, null, browser, verifier, ct);
+
+    public Task<string?> BeginIfCurrentAsync(Guid? displayed, string browser, string verifier, CancellationToken ct) =>
+        BeginAsync(true, displayed, browser, verifier, ct);
+
+    private Task<string?> BeginAsync(bool conditional, Guid? displayed, string browser, string verifier, CancellationToken ct) =>
+        Run(async slot =>
     {
+        if (conditional && displayed != slot.Current?.Generation)
+            return null;
         ArgumentException.ThrowIfNullOrWhiteSpace(browser);
         ArgumentException.ThrowIfNullOrWhiteSpace(verifier);
         var end = Truncate(Min(slot.Now.AddMinutes(10), slot.Until));

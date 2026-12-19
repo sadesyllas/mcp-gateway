@@ -21,6 +21,32 @@ public sealed partial class OAuthTests
     private void EnableGrants() => graph.Edit("portals/atlassian-mcp", p => p["backends"] = new JsonArray("issues"));
 
     [Fact]
+    public async Task BackendOAuthReplicasShareProtectedRegistrationAndFenceConsent()
+    {
+        EnableGrants();
+        await using var a = await StartAsync(graph, provider);
+        await using var b = await StartAsync(graph, provider);
+        var left = a.Services.GetRequiredService<IBackendRegistrationStore>();
+        var right = b.Services.GetRequiredService<IBackendRegistrationStore>();
+        var id = await left.GetOrRegisterAsync("binding", async ct =>
+        {
+            await Assert.ThrowsAsync<GrantStoreException>(() =>
+                right.GetOrRegisterAsync("binding", _ => throw new InvalidOperationException(), ct));
+            return "seeded-client-id";
+        }, Ct);
+        Assert.Equal("seeded-client-id", id);
+        Assert.Equal(id, await right.GetOrRegisterAsync("binding", _ => throw new InvalidOperationException(), Ct));
+        Assert.DoesNotContain("seeded", (string)(await Sql("""SELECT "Payload" FROM backend_auth.registrations"""))!);
+        var state = await Grant(a).BeginIfCurrentAsync(null, "browser", "seeded-verifier", Ct);
+        Assert.NotNull(state);
+        var login = await Grant(b).TakeAsync("browser", state, Ct);
+        Assert.NotNull(login);
+        Assert.True(await login.CommitAsync(new BackendTokens("seeded-access", DateTimeOffset.UtcNow.AddMinutes(2)),
+            ["issues.read"], null, Ct));
+        Assert.Null(await Grant(a).BeginIfCurrentAsync(null, "browser", "seeded-verifier", Ct));
+    }
+
+    [Fact]
     public async Task GrantStorageUsesExistingMountsAndReadinessChecksOnlyRequiredStores()
     {
         Assert.Null(one.Services.GetService<IGrantStore>());

@@ -17,7 +17,10 @@ public static class GrantStorage
         services.AddSingleton(GrantDatabase.Options(connection));
         services.AddSingleton<IContinuationStore, PostgresContinuations>();
         if (grants)
+        {
             services.AddSingleton<IGrantStore, PostgresGrantStore>();
+            services.AddSingleton<IBackendRegistrationStore, PostgresRegistrations>();
+        }
         services.AddHostedService<GrantCleanup>();
     }
 
@@ -31,7 +34,7 @@ public static class GrantStorage
         {
             await db.Database.ExecuteSqlRawAsync("SELECT 1 FROM backend_auth.continuations WHERE false FOR UPDATE", ct);
             if (services.GetService<IGrantStore>() != null)
-                await db.Database.ExecuteSqlRawAsync("SELECT 1 FROM backend_auth.grants, backend_auth.logins WHERE false FOR UPDATE", ct);
+                await db.Database.ExecuteSqlRawAsync("SELECT 1 FROM backend_auth.grants, backend_auth.logins, backend_auth.registrations WHERE false FOR UPDATE", ct);
             return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

@@ -16,7 +16,7 @@ partial class GrantDatabaseModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219124841_ToolContinuations";
+    public override string LastMigrationId => "20261219133749_BackendRegistrations";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -97,6 +97,25 @@ partial class GrantDatabaseModelSnapshot : ModelSnapshot
                 b.HasIndex("Owner");
 
                 b.ToTable("logins", "backend_auth");
+            });
+
+        modelBuilder.Entity("MCPKoskino.Grants.GrantDatabase+Registration", b =>
+            {
+                b.Property<string>("Id")
+                    .HasColumnType("text");
+
+                b.Property<Guid>("Claim")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Payload")
+                    .HasColumnType("text");
+
+                b.Property<DateTimeOffset>("Started")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("Id");
+
+                b.ToTable("registrations", "backend_auth");
             });
 #pragma warning restore 612, 618
     }
