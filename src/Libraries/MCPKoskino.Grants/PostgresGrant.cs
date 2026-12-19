@@ -160,6 +160,7 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
     private sealed class RefreshLease(PostgresGrant owner, Guid generation, Guid version, Lease lease,
         bool takeover) : IRefreshLease
     {
+        public DateTimeOffset ExpiresAt => lease.End;
         public bool IsTakeover => takeover;
 
         public bool RotationUncertain => lease.Dispatched;

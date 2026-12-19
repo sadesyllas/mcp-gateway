@@ -101,6 +101,16 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
                 }
                 if (result.Call != null)
                     return result.Call;
+                if (result.Reconnect && request.Caller.InteractivePrincipal != null &&
+                    (invocation.Discovered || backend.Options.Allow.Contains(name)))
+                {
+                    using var reconnect = PortalTelemetry.Begin(Operation.Reconnect, backend: backend);
+                    reconnect?.Complete(Outcome.Rejected);
+                    var guidance = request.Caller.OAuthClientId == null
+                        ? $"List tools and reconnect at {Portal.Origin}connections. Then list tools again."
+                        : "Reconnect the backend through your client's portal authorization flow, then list tools again.";
+                    throw new McpProtocolException(guidance, McpErrorCode.InvalidParams);
+                }
                 if (result.Failed)
                     throw new McpProtocolException("Backend operation failed.", McpErrorCode.InternalError);
                 break;
@@ -116,7 +126,7 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
 
     private sealed record Result(ICollection<Tool>? Tools = null, byte[]? Binding = null,
         CallToolResult? Call = null, bool Failed = false, bool HeaderMismatch = false,
-        bool Continue = false, InputRequiredException? Input = null);
+        bool Continue = false, InputRequiredException? Input = null, bool Reconnect = false);
 
     // The timer API has a maximum representable delay, even for a larger configured limit.
     internal static TimeSpan Timeout(BackendDefinition backend) =>
@@ -140,7 +150,7 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
             if (session == null)
             {
                 operation?.Complete(Outcome.Rejected);
-                return new();
+                return new(Reconnect: backend.Auth is BackendAuthentication.OAuth);
             }
             var call = invocation == null ? null : await invocation.PrepareAsync(session, token);
             token.ThrowIfCancellationRequested();
@@ -154,6 +164,7 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
                 return new(Tools: tools.Values, Binding: session.CredentialBinding(request.PageKey!));
             if (!tools.TryGetValue(call.Name, out var tool))
                 return new();
+            invocation!.Discovered = true;
             if (request.Headers["MCP-Protocol-Version"] == "2026-07-28" &&
                 !ParameterHeaders.Match(tool.InputSchema, call.Arguments, request.Headers))
             {
@@ -168,7 +179,7 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
             if (session.RemainingBytes <= 0)
                 throw new InvalidDataException();
             await invocation!.AuthorizeAsync(token);
-            var (value, pending) = await session.CallOnceAsync(client, call, invocation.Forms, token);
+            var (value, pending) = await session.CallOnceAsync(client, call, invocation.Forms, invocation.AuthorizeAsync, token);
             token.ThrowIfCancellationRequested();
             if (pending != null)
             {
@@ -186,10 +197,13 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
             // Provider exceptions may contain credentials, caller data or raw JSON-RPC errors.
             var cancelled = ct.IsCancellationRequested || request.Aborted.IsCancellationRequested;
             var refused = session?.Refused == true;
+            var reconnect = session?.Reconnect == true;
             operation?.Complete(cancelled ? Outcome.Cancelled : token.IsCancellationRequested ? Outcome.Timeout :
-                refused ? Outcome.Forbidden : Outcome.Unavailable);
+                refused ? Outcome.Forbidden : reconnect ? Outcome.Rejected : Outcome.Unavailable);
             if (cancelled)
                 throw new OperationCanceledException(token);
+            if (reconnect)
+                return new(Reconnect: true);
             if (discovering && !refused)
                 health.Failed(request.Portal);
             return new(Failed: !discovering || !refused);

@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text;
 using System.Text.Json.Nodes;
 using MCPKoskino.Core;
@@ -5,6 +6,7 @@ using MCPKoskino.Observability;
 using MCPKoskino.Grants;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
 using Xunit;
 
@@ -379,6 +381,45 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
         Assert.Contains("Unavailable", receiver.Raw);
         foreach (var secret in new[] { state, "seeded-", user.Identity.ObjectId.ToString(), user.ClientKey, "backend_auth" })
             Assert.DoesNotContain(secret, capture + receiver.Raw);
+    }
+
+    private sealed class LostCommitReply : DbTransactionInterceptor
+    {
+        internal bool LoseNextReply;
+
+        public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
+            CancellationToken cancellationToken = default)
+        {
+            if (LoseNextReply)
+            {
+                LoseNextReply = false;
+                throw new TimeoutException("seeded-ambiguous-commit");
+            }
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
+    public async Task RefreshLostCommitReplyCannotReopenTheLeaseOrRestoreDisconnectedAccess()
+    {
+        var interceptor = new LostCommitReply();
+        var faulty = new DbContextOptionsBuilder<GrantDatabase>(options).AddInterceptors(interceptor).Options;
+        var owner = new PostgresGrantStore(faulty, ring, graph.Load(), clock).Open("east", "alpha", user);
+        var replica = Open();
+        var original = await Connect(replica);
+        var lease = await owner.TryLeaseAsync(original.Version, TimeSpan.FromSeconds(30), Ct);
+        Assert.NotNull(lease);
+        Assert.True(await lease.StartExchangeAsync(Ct));
+        interceptor.LoseNextReply = true;
+        await Assert.ThrowsAsync<GrantStoreException>(() => lease.CommitAsync(Tokens("rotated"), Ct));
+        var committed = (await replica.ReadAsync(Ct))!;
+        Assert.Equal("seeded-refresh-rotated", committed.Refresh(Now));
+        Assert.False(committed.RefreshPending);
+        Assert.Equal(original.Deadline, committed.StoredUntil);
+        Assert.False(await lease.ReleaseAsync(Ct));
+        Assert.True(await replica.RemoveAsync(committed.Generation, Ct));
+        Assert.False(await lease.CommitAsync(Tokens(), Ct));
+        Assert.Null(await owner.ReadAsync(Ct));
     }
 
     [Fact]

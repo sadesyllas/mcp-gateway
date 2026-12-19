@@ -171,8 +171,8 @@ clients’ permissions. **Skip** and declining provider consent leave existing
 permissions unchanged. **Cancel login** before connecting ends the flow.
 If you cancel portal login after completing a connection, that connection
 survives but the client receives no portal code. Finish the portal flow
-and list tools again. Until refresh is available, authorize again when the
-backend access token expires.
+and list tools again. See [refresh and recovery](#refresh-and-recovery) for
+access expiry and reconnection.
 
 Configure the exact HTTPS issuer and explicit OAuth scope names in the
 backend file. No extra scopes are added. Providers must support path-specific
@@ -210,3 +210,38 @@ operation. Its token cache can persist credentials, but that cannot transfer a
 waiting callback between replicas. MCPKoskino handles authorization separately
 and supplies only the approved bearer to each MCP transport send.
 See the [Cloudflare guide](cloudflare.md) and [optional Atlassian example](atlassian.md).
+
+## Refresh and recovery
+
+Before each send the portal checks the approved grant on PostgreSQL. If it
+has a refresh token, it refreshes on demand in the final tenth of the access
+lifetime (at most one minute early) or after the access token expires.
+Lists, calls and each protocol continuation share this rule. A refresh
+cannot extend the [backend session cap](grant-storage.md#lifecycle), reset
+a call's timeout or repeat a dispatched tool. The current tool must still
+be allowed and discovered for the same grant generation.
+
+The portal repeats trusted metadata discovery and uses the existing client
+registration, resource and original permissions. It never requests more
+scopes on refresh. The same [opaque bearer checks](#connect-one-backend)
+apply to renewed access. A valid response can rotate the refresh token or
+omit it to retain the current one under [RFC 6749 §6](https://www.rfc-editor.org/rfc/rfc6749#section-6).
+An invalid response or a lost reply can leave rotation uncertain. In that case
+the portal requires a new connection. It also requires one on `invalid_grant`,
+expiry without refresh or the end of storage or session lifetime.
+
+A transient rejection leaves the grant intact. A backend 403 alone leaves
+its credential unchanged. An explicit Bearer `invalid_token` on a 401
+retires the refused version's access. A later request can refresh when
+eligible. The portal never converts a backend refusal to a portal login
+challenge. Check the outcome before submitting any new tool call, especially
+after a timeout.
+
+If a previously available tool requires reconnection, use the same portal
+identity and verified client. For portal OAuth, restart authorization and
+choose **Allow and connect** or **Allow and replace**. For direct delegated
+access, list tools, open the portal's `/connections` page and select your
+client. Verify permissions, finish and list tools again. An explicit tool
+allowlist or prior discovery within the call lets the portal provide this
+guidance without confirming hidden tools. Other unknown or denied names
+receive a generic protocol error.

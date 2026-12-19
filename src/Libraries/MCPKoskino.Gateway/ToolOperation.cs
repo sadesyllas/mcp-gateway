@@ -28,6 +28,7 @@ internal sealed class ToolOperation(HttpContext http, PortalDefinition portal, B
     private readonly DateTimeOffset initialDeadline = time.GetUtcNow() + ToolGateway.Timeout(backend);
     private Step? step;
 
+    internal bool Discovered { get; set; }
     internal bool Forms => store != null && http.Request.Headers["MCP-Protocol-Version"] == "2026-07-28" &&
         request.Context?.ClientCapabilities?.Elicitation?.Form != null;
 
@@ -86,6 +87,8 @@ internal sealed class ToolOperation(HttpContext http, PortalDefinition portal, B
         var bytes = await store!.TakeAsync(Binding(), original.RequestState, timer.Token);
         step = JsonSerializer.Deserialize<Step>(bytes)!;
         Arm(step.Deadline);
+        // Only a protected step saved after successful discovery and dispatch reaches here.
+        Discovered = true;
         if (step.RequestId == requestId || step.Prompts.Count != original.InputResponses.Count)
             throw new InvalidDataException();
     }

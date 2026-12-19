@@ -14,7 +14,8 @@ using Polly;
 namespace MCPKoskino.Backends;
 
 /// <summary>Open a fresh Streamable HTTP session for one authorized portal operation.</summary>
-public sealed class BackendClient(IHttpMessageHandlerFactory handlers, TimeProvider time, IGrantStore? grants = null)
+public sealed class BackendClient(IHttpMessageHandlerFactory handlers, TimeProvider time, IGrantStore? grants = null,
+    BackendOAuth? oauth = null)
 {
     private static string Name(BackendDefinition backend) => $"Backend:{backend.Id}";
 
@@ -36,7 +37,7 @@ public sealed class BackendClient(IHttpMessageHandlerFactory handlers, TimeProvi
     {
         if (backend.Auth is BackendAuthentication.OAuth)
         {
-            var access = await BackendAccess.SelectAsync(grants, portal, backend, caller, time, deadline);
+            var access = await BackendAccess.SelectAsync(grants, oauth, portal, backend, caller, time, deadline);
             return access == null ? null : new Session(backend, [], handlers.CreateHandler(Name(backend)), deadline, access);
         }
         if (backend.Auth is not BackendAuthentication.Headers auth)
@@ -108,6 +109,9 @@ public sealed class BackendClient(IHttpMessageHandlerFactory handlers, TimeProvi
         /// <summary>True on an HTTP authentication or authorization refusal at the target.</summary>
         public bool Refused => handler.Refused;
 
+        /// <summary>The selected managed credential was lost or explicitly invalidated.</summary>
+        public bool Reconnect => handler.Reconnect;
+
         /// <summary>Negotiate the newest mutually supported MCP revision without a background stream.</summary>
         public Task<McpClient> ConnectAsync(CancellationToken ct) =>
             McpClient.CreateAsync(transport, cancellationToken: ct);
@@ -121,13 +125,14 @@ public sealed class BackendClient(IHttpMessageHandlerFactory handlers, TimeProvi
 
         /// <summary>Dispatch exactly one tool POST. Only the gateway may authorize a subsequent exchange.</summary>
         public async Task<(CallToolResult? Final, JsonObject? Pending)> CallOnceAsync(
-            McpClient client, CallToolRequestParams call, bool forms, CancellationToken ct)
+            McpClient client, CallToolRequestParams call, bool forms, Func<CancellationToken, Task> reauthorize,
+            CancellationToken ct)
         {
             var modern = client.NegotiatedProtocolVersion == "2026-07-28";
             if (!modern && (call.RequestState != null || call.InputResponses != null))
                 throw new InvalidDataException();
             handler.Forms = forms && modern;
-            handler.Dispatching = true;
+            handler.Reauthorize = reauthorize;
             var value = await client.CallToolAsync(call, ct);
             if (handler.Pending == null)
                 return (value, null);

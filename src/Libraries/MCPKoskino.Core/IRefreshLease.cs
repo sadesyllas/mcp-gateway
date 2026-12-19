@@ -6,6 +6,9 @@ namespace MCPKoskino.Core;
 /// </summary>
 public interface IRefreshLease
 {
+    /// <summary>Upper bound for a provider dispatch, including caller and storage expiry.</summary>
+    DateTimeOffset ExpiresAt { get; }
+
     /// <summary>A previous owner timed out. Establish safe reuse before sending a rotating token again.</summary>
     bool IsTakeover { get; }
 

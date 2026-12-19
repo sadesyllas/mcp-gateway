@@ -80,6 +80,16 @@ arguments. It keeps the portal credential in memory and prints only status.
 A failed or ambiguous call ends the check without a retry. Keep personal
 details, response data and authorization URLs out of logs and reports.
 
+To [verify refresh](interactive.md#refresh-and-recovery), keep the isolated
+stack and its original grant until the access token naturally expires. Use
+the same probe and public client again. Sign in to Entra, approve the existing
+connection and choose **Finish**. Check for a successful `Refresh` event
+on the filtered list and verify the single read-only call. If no refresh
+token was issued, the expired connection is unavailable. Reconnect under
+the same **Minimal** permissions and verify the list and call again.
+Leave the session and storage deadlines unchanged. Do not inspect tokens
+or capture provider responses.
+
 Stop the relay, then run `scripts/local_https.py down --deployment` in the
 trial shell. This removes its tunnel, containers, database and local image.
 Discard the temporary profile and close the trial shell to clear overrides.

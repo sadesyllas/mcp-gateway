@@ -61,6 +61,15 @@ requires reconnection. Neither a late response nor a late authorization
 failure can change a newer version. A refused access token is retired only
 if the credential version still matches.
 
+Each [on-demand refresh](interactive.md#refresh-and-recovery) claims a
+30-second lease capped by caller authority and the grant's current storage
+deadline. The owner checks its fence again after discovery. No transaction
+or lock spans provider HTTP. Contenders wait within their own request budgets
+and reread from the primary. Only a successful fenced credential write
+advances the version and storage interval. A known transient rejection
+releases ownership. After a lost database acknowledgement, the next request
+reads authoritative state and never repeats an uncertain rotation.
+
 Preserve the key ring and wrapping certificates through
 [rotation](interactive.md#shared-state-and-rollout). Drain before changing
 destination, identity, lifetime or trust settings. Purge affected grants and
@@ -110,6 +119,10 @@ dotnet test --solution MCPKoskino.slnx --configuration Release --no-build --filt
 isolation, expiry, concurrent changes and retention.
 [OAuthTests.Grants](../tests/MCPKoskino.Portal.Host.Tests/OAuthTests.Grants.cs)
 covers migration, readiness, key rotation and stale backups across replicas.
+Run the same test command with `--filter-method '*Refresh*'` for
+[controlled rotation and recovery](../tests/MCPKoskino.Portal.Host.Tests/OAuthTests.Refresh.cs)
+across two replicas, including dropped replies, takeover, revocation and
+continuation expiry.
 For [local HTTPS on Colima](local-https.md), run the synthetic profiles
 individually from the repository root with loopback port 18443 available.
 

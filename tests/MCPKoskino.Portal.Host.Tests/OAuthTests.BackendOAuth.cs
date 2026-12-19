@@ -40,6 +40,11 @@ public sealed partial class OAuthTests
         internal string Method { get; init; } = "none";
         internal bool Metadata { get; init; }
         private string ClientId => Metadata ? Document : "controlled-client";
+        internal int Lifetime { get; set; } = 3600;
+        internal bool IssueRefresh { get; set; } = true;
+        internal Action? OnMetadata { get; set; }
+        internal Func<CancellationToken, Task<HttpResponseMessage>>? Refresh { get; set; }
+        internal System.Collections.Concurrent.ConcurrentQueue<string> Submitted { get; } = new();
         internal int Registrations;
         internal int Exchanges;
         internal string? Challenge;
@@ -99,6 +104,7 @@ public sealed partial class OAuthTests
                 case CloudflareIssuer + "/.well-known/oauth-authorization-server" when Cloudflare:
                 case "https://login.example.org/.well-known/oauth-authorization-server/tenant" when !Cloudflare:
                     Assert.Equal(HttpMethod.Get, request.Method);
+                    OnMetadata?.Invoke();
                     var server = JsonSerializer.SerializeToNode(new
                     {
                         issuer = Fault == "issuer" ? Issuer : Authority,
@@ -139,15 +145,22 @@ public sealed partial class OAuthTests
                 default:
                     Assert.Equal(Token, request.RequestUri.AbsoluteUri);
                     Assert.Equal(HttpMethod.Post, request.Method);
-                    Exchanges++;
                     var form = QueryHelpers.ParseQuery(await request.Content!.ReadAsStringAsync(ct));
-                    Assert.Equal("authorization_code", form["grant_type"].ToString());
                     if (Method != "client_secret_basic")
                         Assert.Equal(ClientId, form["client_id"].ToString());
                     if (Method == "client_secret_post")
                         Assert.Equal("seeded-secret", form["client_secret"].ToString());
-                    Assert.Equal("seeded-independent-code", form["code"].ToString());
                     Assert.Equal(Endpoint, form["resource"].ToString());
+                    if (form["grant_type"] == "refresh_token")
+                    {
+                        Submitted.Enqueue(form["refresh_token"].ToString());
+                        Assert.Equal(Method switch { "client_secret_basic" => 3, "client_secret_post" => 5, _ => 4 }, form.Count);
+                        Assert.NotNull(Refresh);
+                        return await Refresh(ct);
+                    }
+                    Exchanges++;
+                    Assert.Equal("authorization_code", form["grant_type"].ToString());
+                    Assert.Equal("seeded-independent-code", form["code"].ToString());
                     Assert.Equal(CallbackUri, form["redirect_uri"].ToString());
                     Proof = form["code_verifier"].ToString();
                     Assert.Equal(Challenge, Pkce(Proof));
@@ -155,12 +168,11 @@ public sealed partial class OAuthTests
                     Entered.TrySetResult();
                     if (Stall != null)
                         await Stall.Task.WaitAsync(ct);
-                    return Reply(new
+                    var tokens = JsonSerializer.SerializeToNode(new
                     {
                         access_token = Access,
-                        refresh_token = "seeded-independent-refresh",
                         token_type = "Bearer",
-                        expires_in = Fault == "expiry" ? 0 : 3600,
+                        expires_in = Fault == "expiry" ? 0 : Lifetime,
                         iss = Fault == "grant-issuer" ? Issuer : Authority,
                         resource = Fault == "grant-resource" ? Resource : Endpoint,
                         scope = Fault switch
@@ -171,7 +183,10 @@ public sealed partial class OAuthTests
                         },
                         sub = "different-backend-user",
                         email = "seeded-person@example.test"
-                    });
+                    })!;
+                    if (IssueRefresh)
+                        tokens["refresh_token"] = "seeded-independent-refresh";
+                    return Reply(tokens);
             }
         }
     }
@@ -434,7 +449,13 @@ public sealed partial class OAuthTests
             if (!oauth.Metadata)
                 auth["clientSecret"] = "test_secret";
         });
-        await using var app = await StartAsync(graph, provider);
+        var clock = new RefreshClock();
+        oauth.Lifetime = 60;
+        oauth.Refresh = _ => Task.FromResult(Refreshed());
+        await using var app = await StartAsync(graph, provider, time: clock);
+        await using var target = new WireBackend();
+        await target.StartAsync();
+        target.Attach(app);
         oauth.Attach(app);
         using var http = Http(app);
         var callback = await Connect(http, http, oauth);
@@ -445,6 +466,12 @@ public sealed partial class OAuthTests
         Assert.Equal(0, oauth.Registrations);
         Assert.Equal(1, oauth.Exchanges);
         Assert.True((await SearchGrant(app).ReadAsync(Ct))!.Approved);
+        var token = await CompleteLogin(http, result, callback.Cookies);
+        clock.Advance(61);
+        Assert.NotNull((await Call(http, token))["result"]);
+        Assert.Equal(FirstRefresh, Assert.Single(oauth.Submitted));
+        Assert.Equal("Bearer " + NextBearer, Assert.Single(target.Calls).Headers["Authorization"]);
+        Assert.Equal(0, oauth.Registrations);
     }
 
     [Theory]

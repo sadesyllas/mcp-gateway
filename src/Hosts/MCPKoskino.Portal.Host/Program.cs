@@ -67,9 +67,13 @@ public static class Program
     }
 
     /// <summary>Builds an unstarted portal. Invalid configuration leaves only health probes available.</summary>
-    public static WebApplication CreateApplication(string[] args)
+    /// <param name="args">Host options and configuration paths.</param>
+    /// <param name="time">Optional shared application clock for deterministic integration tests.</param>
+    public static WebApplication CreateApplication(string[] args, TimeProvider? time = null)
     {
         var builder = CreateBuilder(args);
+        if (time != null)
+            builder.Services.AddSingleton(time);
         builder.Services.AddSingleton(_ => new PortalTelemetry(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]));
         var graph = Load(builder, out var failure, out var credentials);
         if (graph is not null)

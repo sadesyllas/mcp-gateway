@@ -53,6 +53,9 @@ caller-supplied IDs as untrusted. They confer no permissions.
 | `Grants` with `Unavailable` | Check the [primary, backend schema and key ring](grant-storage.md). Record authentication failures also prevent access. |
 | `GrantCleanup` | Check removal counts in `portal.grants.removed` and the per-replica `portal.grants.backlog` gauge. A value of 1 means expired rows remain after a batch. Sustained backlog or failures warrant investigation. |
 | `LeaseContention` | A refresh lease is already held for a grant. Repeated contention can indicate slow provider responses. |
+| `Refresh` | `Success` means the current version was read back. `Unavailable` and `Cancelled` can indicate dependency failure or budget exhaustion. `Stale` means the result lost authority. `InvalidGrant` or `Uncertain` requires reconnection. |
+| `RefreshTakeover` | An expired lease was reclaimed. `Success` means the prior owner had not started the POST. `Uncertain` means the token may have rotated and must never be resubmitted. |
+| `Reconnect` | A tool call received [backend reconnection guidance](interactive.md#refresh-and-recovery). Check the affected provider independently of portal authorization. |
 | `Entra` or `ClientMetadata` with `Unavailable` or `Timeout` | Check the relevant HTTP dependency, DNS and TLS. |
 | `BackendOAuth` with `InvalidBearer` | Check token type, positive lifetime and [opaque field requirements](interactive.md#connect-one-backend). Never log the token. |
 | `BackendOAuth` with `InvalidBinding` | Check the expected issuer and exact resource in the provider configuration. |

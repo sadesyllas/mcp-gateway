@@ -5,7 +5,9 @@ tool lists and calls at `/mcp`. Authorized clients use direct Entra access
 tokens or [interactive reference tokens](docs/interactive.md). Configure
 a [backend with fixed or mapped headers](docs/configuration.md#credentials-and-relay-risk)
 or [connect one OAuth backend](docs/interactive.md#connect-one-backend)
-to expose permitted tools. The default stack uses placeholder addresses.
+to expose permitted tools. The portal [refreshes eligible backend grants](docs/interactive.md#refresh-and-recovery)
+on demand. A lost rotation requires reconnecting that backend.
+The default stack uses placeholder addresses.
 The [Cloudflare check](docs/cloudflare.md) uses independent OAuth and allows
 only `whoami`, `search` and `docs`. The [Atlassian v2 example](docs/atlassian.md)
 is optional and requires organization approval.

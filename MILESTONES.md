@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M10 — Refresh and recovery
-- **Next action:** Implement and exercise provider refresh, lease fencing and reconnect guidance under [D036–D037](DECISIONS.md).
-- **Blocker:** None. Keep the offline Cloudflare trial only for M10 under [D035](DECISIONS.md).
-- **Verification:** M9 passed independent review. Release, format, dependencies, seeded log scan, 338 Linux tests including Chromium, three Python checks and both R31–R32 probes passed. Reviewed [live Cloudflare evidence](docs/cloudflare.md#verification-on-2026-12-19).
+- **Next action:** Implementer to verify Cloudflare refresh or reconnection at natural expiry, then remove the isolated [D035](DECISIONS.md) trial.
+- **Blocker:** Live verification needs supervised Entra authorization. The retained trial remains offline.
+- **Verification:** Release, format, dependency and seeded log checks passed. All 372 Linux tests including Chromium and eight Python tests passed. Live verification pending.
 
 ## Tracking
 
@@ -26,7 +26,7 @@
 | M8 | PostgreSQL grants and deadlines | ✅ | ✅ | ✅ |
 | M8a | MCP tool call continuations | ✅ | ✅ | ✅ |
 | M9 | One interactive backend | ✅ | ✅ | ✅ |
-| M10 | Refresh and recovery | ⬜ | ⬜ | ⬜ |
+| M10 | Refresh and recovery | ✅ | ⬜ | ⬜ |
 | M11 | Sequential connections and logout | ⬜ | ⬜ | ⬜ |
 | M12 | Replica resilience and capacity | ⬜ | ⬜ | ⬜ |
 | M13 | Docker and OpenShift delivery | ⬜ | ⬜ | ⬜ |

@@ -232,11 +232,11 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
     }
 
     private static async Task<WebApplication> StartAsync(ExampleGraph graph, Provider provider, bool https = false,
-        string endpoint = "")
+        string endpoint = "", TimeProvider? time = null)
     {
         var app = Program.CreateApplication(["--environment", "Development", "--urls", https ? "https://127.0.0.1:0" : "http://127.0.0.1:0",
             "--Kestrel:Certificates:Default:Path", Path.Combine(graph.Secrets, "oauth_signing.pfx"),
-            "--OTEL_EXPORTER_OTLP_ENDPOINT", endpoint, .. graph.Arguments]);
+            "--OTEL_EXPORTER_OTLP_ENDPOINT", endpoint, .. graph.Arguments], time);
         Assert.Empty(app.Services.GetServices<ILoggerProvider>());
         var config = new StaticConfigurationManager<OpenIdConnectConfiguration>(provider.Configuration());
         app.Services.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>().Get("DirectEntra:atlassian-mcp").ConfigurationManager = config;

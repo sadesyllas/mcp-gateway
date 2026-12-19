@@ -5,5 +5,5 @@ public enum Operation
 {
     Http, Routing, Policy, DirectAuthentication, ReferenceAuthentication, Discovery, List, Call,
     Authorize, Callback, Finish, Token, Revoke, Connections, Logout, ClientMetadata, Entra, Store, Grants, GrantCleanup, LeaseContention, BackendDiscovery, BackendCall, ToolPolicy,
-    ContinuationStore, Continuation, ContinuationLimit, BackendOAuth, Link, Skip
+    ContinuationStore, Continuation, ContinuationLimit, BackendOAuth, Link, Skip, Refresh, RefreshTakeover, Reconnect
 }
