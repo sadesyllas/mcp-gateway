@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11d — Shared backend returns and registration binding
-- **Next action:** Use spec-exec to implement and verify M11d.
+- **Next action:** Implement shared backend browser handoffs and verify registration binding and cutover.
 - **Blocker:** None for M11d. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
-- **Verification:** M11c passed review through 390348e. Verified the 459-test Release run, schema and Colima checks. Independent checks passed for Chromium, two-replica handoffs, the offline cutover and TLS upgrades. Live sign-in remains in M14.
+- **Verification:** Registration changes build in Release. Focused tests in progress. Full M11d verification pending.
 
 ## Tracking
 

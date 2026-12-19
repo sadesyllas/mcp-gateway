@@ -20,6 +20,7 @@ public sealed class GrantSnapshot(Guid generation, Guid version, DateTimeOffset 
     public DateTimeOffset? GrantExpiresAt { get; } = grantExpiresAt;
     public ImmutableArray<string> Scopes { get; } = scopes;
     public string? Account { get; } = account;
+    public BackendRegistration? Registration => approvedTokens?.Registration;
     public bool Approved => approvedTokens != null;
 
     /// <summary>

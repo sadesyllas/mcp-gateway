@@ -82,6 +82,11 @@ internal sealed class MappingRevisions(PortalConfiguration graph) : IMappingRevi
             });
             portals.Add(portal.Id, RetainOrCreate(portalKey).ToString("N"));
         }
+        // Retire changed or removed backend trust before a later rollback can restore it.
+        var slots = graph.Portals.Values.Where(p => p.OAuth != null)
+            .SelectMany(p => p.Backends.Where(b => b.Auth is BackendAuthentication.OAuth)
+                .Select(b => BackendReturn.Key(p, b))).Distinct().ToArray();
+        await db.Set<GrantDatabase.Registration>().Where(r => !slots.Contains(r.Id)).ExecuteDeleteAsync(ct);
         db.Mappings.RemoveRange(previous.Values);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);

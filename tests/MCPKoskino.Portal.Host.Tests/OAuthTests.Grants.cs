@@ -28,14 +28,14 @@ public sealed partial class OAuthTests
         await using var b = await StartAsync(graph, provider);
         var left = a.Services.GetRequiredService<IBackendRegistrationStore>();
         var right = b.Services.GetRequiredService<IBackendRegistrationStore>();
-        var id = await left.GetOrRegisterAsync("binding", async ct =>
+        var id = await left.GetOrRegisterAsync("binding", "metadata", null, async ct =>
         {
             await Assert.ThrowsAsync<GrantStoreException>(() =>
-                right.GetOrRegisterAsync("binding", _ => throw new InvalidOperationException(), ct));
+                right.GetOrRegisterAsync("binding", "metadata", null, _ => throw new InvalidOperationException(), ct));
             return "seeded-client-id";
         }, Ct);
-        Assert.Equal("seeded-client-id", id);
-        Assert.Equal(id, await right.GetOrRegisterAsync("binding", _ => throw new InvalidOperationException(), Ct));
+        Assert.Equal("seeded-client-id", id.ClientId);
+        Assert.Equal(id, await right.GetOrRegisterAsync("binding", "metadata", null, _ => throw new InvalidOperationException(), Ct));
         Assert.DoesNotContain("seeded", (string)(await Sql("""SELECT "Payload" FROM backend_auth.registrations"""))!);
         var state = await Grant(a).BeginIfCurrentAsync(null, "browser", "seeded-verifier", Ct);
         Assert.NotNull(state);
@@ -128,7 +128,7 @@ public sealed partial class OAuthTests
         Assert.NotNull(await grant.TryLeaseAsync(record.Version, TimeSpan.FromMinutes(1), Ct));
         var state = await grant.BeginAsync("browser", "seeded-verifier", Ct);
         Assert.NotNull(state);
-        await a.Services.GetRequiredService<IBackendRegistrationStore>().GetOrRegisterAsync("bound",
+        await a.Services.GetRequiredService<IBackendRegistrationStore>().GetOrRegisterAsync("bound", "metadata", null,
             _ => Task.FromResult("seeded-public-id"), Ct);
         await database.BackupAsync(db.Database, Ct);
 
@@ -158,8 +158,8 @@ public sealed partial class OAuthTests
         Assert.Equal(true, await purge.ExecuteScalarAsync(Ct));
         File.WriteAllText(Path.Combine(graph.Secrets, "oauth_database"), restored);
         await using var reopened = await StartAsync(graph, provider);
-        Assert.Equal("fresh", await reopened.Services.GetRequiredService<IBackendRegistrationStore>()
-            .GetOrRegisterAsync("bound", _ => Task.FromResult("fresh"), Ct));
+        Assert.Equal("fresh", (await reopened.Services.GetRequiredService<IBackendRegistrationStore>()
+            .GetOrRegisterAsync("bound", "metadata", null, _ => Task.FromResult("fresh"), Ct)).ClientId);
         using var http = Http(reopened);
         await List(http, token, HttpStatusCode.Unauthorized);
         using var rejected = await http.PostAsync("/token", new FormUrlEncodedContent(Redemption(code, Client)), Ct);

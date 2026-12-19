@@ -305,7 +305,7 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
                         pending with { Selection = selection with { Provider = discovered } }, ct);
                     await tx.CommitAsync(ct);
                     http.Response.Cookies.Append("__Host-backend." + state, browser, Cookie(pending.Deadline));
-                    http.Response.Redirect(BackendOAuth.Authorize(portal, backend, discovered!, state, verifier));
+                    http.Response.Redirect(BackendOAuth.Authorize(backend, discovered!, state, verifier));
                     return;
                 default:
                     return;
@@ -360,7 +360,8 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
         // The bound state and browser nonce have been consumed. Any terminal rejection
         // must retire this receipt, including a tab whose active identity has changed.
         var code = query["code"].FirstOrDefault();
-        if (path != BackendOAuth.Callback(portal, backend).AbsolutePath || !Matches(http, portal, pending.Caller!) ||
+        if (path != discovered.Redirect.AbsolutePath || !Matches(http, portal, pending.Caller!) ||
+            !await provider.IsCurrentAsync(discovered, ct) ||
             query.Any(pair => pair.Value.Count != 1) ||
             (discovered.RequiresIssuer || query.ContainsKey("iss")) && query["iss"] != auth.Issuer.OriginalString ||
             query.ContainsKey("code") == query.ContainsKey("error") ||
@@ -376,7 +377,7 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
         {
             try
             {
-                var (tokens, scopes) = await provider.ExchangeAsync(portal, backend, discovered, code, transaction, ct);
+                var (tokens, scopes) = await provider.ExchangeAsync(backend, discovered, code, transaction, ct);
                 if (!await transaction.CommitAsync(tokens, scopes, null, ct))
                 {
                     await transaction.AbandonAsync(ct);

@@ -71,7 +71,7 @@ public sealed partial class OAuthTests
             var path = fault switch
             {
                 "issuer" => tab.Path.Split("&iss")[0],
-                "path" => tab.Path.Replace("/signin-backend/search", "/signin-backend/other"),
+                "path" => tab.Path.Replace("/signin-backend", "/signin-backend/other"),
                 "principal" => tab.Path,
                 "empty" => tab.Path.Replace("code=seeded-independent-code", "code="),
                 "duplicate" => tab.Path + "&code=seeded-extra",

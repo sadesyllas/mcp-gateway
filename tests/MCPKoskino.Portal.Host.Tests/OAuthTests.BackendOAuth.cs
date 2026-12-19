@@ -18,7 +18,7 @@ namespace MCPKoskino.Portal.Host.Tests;
 public sealed partial class OAuthTests
 {
     private const string BackendIssuer = "https://login.example.org/tenant";
-    private const string BackendRedirect = Origin + "signin-backend/search";
+    private const string BackendRedirect = Origin + "signin-backend";
     private const string BackendResource = "https://search.example.org/v2/mcp";
     private const string BackendForm = "/connections/backend";
     private const string BackendAuthorize = "https://login.example.org/authorize";
@@ -35,13 +35,15 @@ public sealed partial class OAuthTests
         private string Authorization => Cloudflare ? CloudflareIssuer + "/authorize" : BackendAuthorize;
         private string Token => Cloudflare ? CloudflareIssuer + "/token" : "https://login.example.org/token";
         private string Registration => Cloudflare ? CloudflareIssuer + "/register" : "https://login.example.org/register";
-        internal string CallbackUri => Cloudflare ? Origin + "signin-backend/cloudflare" : ExpectedCallback;
+        internal string CallbackUri => ExpectedCallback + (AdvertisesIssuer ? "" : "/dbb4306f4818a1ae8bf8f90f2fc99f368ee6c7bd432703c2bdc51c1465cf6328");
         internal string ExpectedCallback { get; set; } = BackendRedirect;
         internal string? Revocation { get; set; }
         internal Func<CancellationToken, Task<HttpResponseMessage>>? Revoke { get; set; }
         internal List<string> Revoked { get; } = [];
 
         internal string Method { get; init; } = "none";
+        internal bool AdvertisesIssuer => !Metadata && !OmitIssuerSupport;
+        internal bool OmitIssuerSupport { get; set; }
         internal bool Metadata { get; init; }
         internal string Registered { get; set; } = "controlled-client";
         private string ClientId => Metadata ? Document : Registered;
@@ -116,7 +118,7 @@ public sealed partial class OAuthTests
                     {
                         issuer = Fault == "issuer" ? Issuer : Authority,
                         authorization_endpoint = Authorization,
-                        authorization_response_iss_parameter_supported = !Metadata,
+                        authorization_response_iss_parameter_supported = AdvertisesIssuer,
                         client_id_metadata_document_supported = Metadata,
                         token_endpoint = Fault == "token" ? Origin + "token" : Token,
                         registration_endpoint = Registration,
@@ -124,6 +126,8 @@ public sealed partial class OAuthTests
                         response_types_supported = new[] { "code" },
                         code_challenge_methods_supported = new[] { Fault == "pkce" ? "plain" : "S256" }
                     })!;
+                    if (OmitIssuerSupport)
+                        server.AsObject().Remove("authorization_response_iss_parameter_supported");
                     if (Revocation != null)
                         server["revocation_endpoint"] = Revocation;
                     if (Cloudflare)
@@ -144,7 +148,7 @@ public sealed partial class OAuthTests
                     Assert.Equal(CallbackUri, (string?)Assert.Single(registration["redirect_uris"]!.AsArray()));
                     var registered = new JsonObject
                     {
-                        ["client_id"] = "controlled-client",
+                        ["client_id"] = Registered,
                         ["client_secret"] = "seeded-unsolicited-secret",
                         ["redirect_uris"] = new JsonArray(Fault == "redirect" ? Redirect : CallbackUri)
                     };

@@ -25,6 +25,20 @@ write access to both sets of tables. Restrict other users' schema privileges.
 Readiness checks the required tables. Inspect migration failures and
 dependency telemetry before reopening traffic.
 
+### Registration cutover
+
+Before upgrading from portal-specific provider callbacks, close ingress,
+drain all writers and fence old binaries. Start one new replica with the
+complete graph. Migration `20261220010000_RegistrationBinding` clears
+`backend_auth.grants` (including permissions and leases), `logins` and
+`registrations`. Old records cannot prove which registration issued their
+credentials. Check this migration in `backend_auth."__EFMigrationsHistory"`
+and verify those three tables are empty before opening traffic. Pending
+wizard work loses its mapping revision. Users must reconnect and consent
+again. OpenIddict sessions and the protected key ring survive. Never restore
+old credential rows or mix readers. Roll back configuration only on a host
+supporting the new registration format.
+
 ## Mapping changes
 
 Before upgrading or changing the graph, validate the entire configuration,
@@ -81,7 +95,8 @@ if the old graph is restored quickly.
 The script refuses remaining assignments and removes only portal revisions.
 Running it again while drained is safe. Old returns, handoffs, forms and
 cursors lose their binding even if unexpired. Fresh revisions are allocated
-on reattachment. Sessions, protected keys and grants are preserved. Revoke
+on reattachment. Sessions and protected keys are preserved. Removing the last assignment
+for a backend retires its registration and requires reconnecting. Revoke
 sessions separately if needed.
 
 For direct-only deployments with shared cursor keys, allow two minutes
@@ -91,8 +106,16 @@ below after any possible loss of acknowledged changes.
 
 ## Lifecycle
 
-`backend_auth.registrations` stores a protected public client ID bound to the
-provider, portal, backend, redirect and OAuth configuration. A concurrent
+`backend_auth.registrations` stores a protected client ID and generation per
+backend ID, bound to configured trust, endpoints, OAuth client credentials
+and the exact redirect. Portals and replicas share compatible registrations.
+Separate backend IDs always use independent records. One stale discovery
+cannot overwrite a newer generation. Replacing or losing a registration
+invalidates pending logins and grants derived from it, even if a new client
+has the same public ID. No refresh or revocation registers a new client.
+On startup, removing the last interactive assignment or changing provider
+trust retires the obsolete registration. Keep the mounted secret consistent
+across replicas. Rotate it during a drained cutover and reconnect. A concurrent
 first login may need to restart after registration completes. A failed
 registration claim expires after one minute. No database lock spans the
 provider request. Successful registrations survive grant cleanup and portal

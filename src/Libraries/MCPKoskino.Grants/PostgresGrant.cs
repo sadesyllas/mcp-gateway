@@ -14,7 +14,7 @@ using static MCPKoskino.Grants.PostgresGrantStore;
 namespace MCPKoskino.Grants;
 
 internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, TimeProvider time,
-    BackendDefinition backend, string key, string binding, IDataProtector protector, CallerContext caller,
+    BackendDefinition backend, string key, string binding, IDataProtector protector, IDataProtectionProvider protection, CallerContext caller,
     DbTransaction? transaction, Guid revision, string portalRevision) : IBackendGrant
 {
     // Legacy permissions contain only the client digest. Preserve the protected
@@ -102,10 +102,14 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
             CancellationToken ct) => owner.CommitAsync(id, claim, tokens, grantedScopes, account, ct);
     }
 
+    private async Task<bool> CurrentRegistrationAsync(GrantDatabase db, BackendRegistration? registration, CancellationToken ct) =>
+        registration == null || await PostgresRegistrations.ReadAsync(db, protection, registration.Key, ct) == registration;
+
     private Task<bool> CommitAsync(string id, Guid claim, BackendTokens tokens, ImmutableArray<string> scopes,
         string? account, CancellationToken ct) => Run(async slot =>
     {
         if (await FindAsync(slot, id, ct) is not { } found || found.Login.Claim != claim ||
+            !await CurrentRegistrationAsync(slot.Db, tokens.Registration, ct) ||
             Write(slot.Now, backend.Options, tokens, scopes, account) is not { } record)
             return false;
         await CancelLoginsAsync(slot, ct);
@@ -263,8 +267,7 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
         {
             if (slot.Current?.Generation != generation || !await DeleteAsync(slot, slot.Until, ct))
                 return null;
-            return new(slot.Current is { } current
-                ? new BackendTokens(current.Access, current.AccessExpiresAt, current.Refresh, current.GrantExpiresAt) : null);
+            return new(slot.Current?.Credentials());
         }, ct);
 
     public async Task<bool> RemoveAsync(Guid? generation, CancellationToken ct) =>
@@ -321,6 +324,8 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
                 current = Unprotect<GrantRecord>("grant", row.Payload);
                 if (current.StoredUntil != row.ExpiresAt)
                     throw new CryptographicException();
+                if (!await CurrentRegistrationAsync(db, current.Registration, ct))
+                    current = null;
             }
             var result = await action(new Slot(db, time, transaction != null, ct)
             {

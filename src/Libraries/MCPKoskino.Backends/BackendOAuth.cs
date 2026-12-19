@@ -19,7 +19,8 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
     : IRefreshProvider
 {
     /// <summary>Server-held metadata for one transaction. Never accept these fields from a callback.</summary>
-    public sealed record Provider(Uri Authorization, Uri Token, string Method, string ClientId, bool RequiresIssuer);
+    public sealed record Provider(Uri Authorization, Uri Token, string Method, BackendRegistration Registration,
+        Uri Redirect, bool RequiresIssuer);
 
     /// <summary>Configure a dedicated public backchannel, independent of the MCP endpoint's private network opt-in.</summary>
     public static void Register(IServiceCollection services)
@@ -31,10 +32,6 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
             client.Timeout = TimeSpan.FromSeconds(10);
         }).RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() => GuardedTransport.Create());
     }
-
-    /// <summary>Use the exact same configured URI for registration, authorization and redemption.</summary>
-    public static Uri Callback(PortalDefinition portal, BackendDefinition backend) =>
-        new(portal.Origin, "/signin-backend/" + backend.Id);
 
     // RFC 9728 and RFC 8414 both insert the well-known segment before the configured path.
     private static Uri Metadata(Uri target, string name) =>
@@ -80,13 +77,17 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
 
     /// <summary>Verify resource and issuer before registering or redirecting. Never fall back to origin metadata.</summary>
     public Task<Provider> DiscoverAsync(PortalDefinition portal, BackendDefinition backend, CancellationToken ct) =>
-        DiscoverAsync(portal, backend, Purpose.Connect, ct);
+        DiscoverAsync(portal, backend, Purpose.Connect, null, ct);
 
     private async Task<Provider> DiscoverAsync(PortalDefinition portal, BackendDefinition backend, Purpose purpose,
-        CancellationToken ct)
+        BackendRegistration? expected, CancellationToken ct)
     {
         using var operation = PortalTelemetry.Begin(Operation.BackendOAuth, backend: backend);
         var auth = (BackendAuthentication.OAuth)backend.Auth;
+        var key = BackendReturn.Key(portal, backend);
+        var observed = await registrations.ReadAsync(key, ct);
+        if (purpose != Purpose.Connect && (expected == null || observed != expected))
+            throw new InvalidDataException();
         using var client = clients.CreateClient(nameof(BackendOAuth));
         var resource = await SendAsync(client, new(HttpMethod.Get,
             Metadata(backend.Endpoint, "oauth-protected-resource")), ct);
@@ -115,67 +116,71 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
         var token = Endpoint(server, auth.Issuer, "token_endpoint");
         var requiresIssuer = server.TryGetProperty("authorization_response_iss_parameter_supported", out var iss) && iss.GetBoolean();
         var revoke = purpose == Purpose.Revoke;
-        var methods = revoke ? "revocation_endpoint_auth_methods_supported" : "token_endpoint_auth_methods_supported";
-        var method = auth.ClientSecret == null ? "none" :
-            Includes(server, methods, "client_secret_basic", true) ? "client_secret_basic" : "client_secret_post";
-        if (!Includes(server, methods, method, method == "client_secret_basic" || revoke && method == "none"))
-            throw new InvalidDataException();
-
-        var id = auth.ClientId;
-        if (auth.Registration == "dynamic")
+        string Method(string methods, bool revoking)
         {
-            var registration = Endpoint(server, auth.Issuer, "registration_endpoint");
-            var redirect = Callback(portal, backend).AbsoluteUri;
-            var binding = JsonSerializer.Serialize(new
-            {
-                Portal = portal.Id,
-                backend.Id,
-                backend.Endpoint,
-                backend.AllowPrivate,
-                auth,
-                registration,
-                authorization,
-                token,
-                redirect
-            });
-            id = purpose != Purpose.Connect ? await registrations.ReadAsync(binding, ct) :
-                await registrations.GetOrRegisterAsync(binding, RegisterAsync, ct);
-
-            async Task<string> RegisterAsync(CancellationToken cancellation)
-            {
-                var response = await SendAsync(client, new(HttpMethod.Post, registration)
-                {
-                    Content = JsonContent.Create(new
-                    {
-                        client_name = Product.Name,
-                        redirect_uris = new[] { redirect },
-                        grant_types = Includes(server, "grant_types_supported", "refresh_token") ?
-                            new[] { "authorization_code", "refresh_token" } : ["authorization_code"],
-                        response_types = new[] { "code" },
-                        token_endpoint_auth_method = "none"
-                    })
-                }, cancellation);
-                // Some providers include an unsolicited secret even for public registrations.
-                // Require the negotiated method and keep only the ID. Never use a secret as a fallback.
-                if (Text(response, "token_endpoint_auth_method") != "none" ||
-                    !Includes(response, "redirect_uris", redirect) || response.GetProperty("redirect_uris").GetArrayLength() != 1)
-                    throw new InvalidDataException();
-                return Text(response, "client_id");
-            }
+            var method = auth.ClientSecret == null ? "none" :
+                Includes(server, methods, "client_secret_basic", true) ? "client_secret_basic" : "client_secret_post";
+            return Includes(server, methods, method, method == "client_secret_basic" || revoking && method == "none")
+                ? method : throw new InvalidDataException();
         }
+
+        var method = Method("token_endpoint_auth_methods_supported", false);
+        var registration = auth.Registration == "dynamic" ? Endpoint(server, auth.Issuer, "registration_endpoint") : null;
+        var redirect = BackendReturn.Redirect(portal, auth.Issuer, requiresIssuer).AbsoluteUri;
+        var binding = JsonSerializer.Serialize(new
+        {
+            registration,
+            authorization,
+            token,
+            method,
+            redirect,
+            Revocation = server.TryGetProperty("revocation_endpoint", out var endpoint) ? endpoint.ToString() : null
+        });
+        var actual = purpose == Purpose.Connect
+            ? await registrations.GetOrRegisterAsync(key, binding, observed?.Generation, RegisterAsync, ct)
+            : expected?.Binding == binding ? expected : throw new InvalidDataException();
+
+        async Task<string> RegisterAsync(CancellationToken cancellation)
+        {
+            if (registration == null)
+                return auth.ClientId!;
+            var response = await SendAsync(client, new(HttpMethod.Post, registration)
+            {
+                Content = JsonContent.Create(new
+                {
+                    client_name = Product.Name,
+                    redirect_uris = new[] { redirect },
+                    grant_types = Includes(server, "grant_types_supported", "refresh_token") ?
+                        new[] { "authorization_code", "refresh_token" } : ["authorization_code"],
+                    response_types = new[] { "code" },
+                    token_endpoint_auth_method = "none"
+                })
+            }, cancellation);
+            // Some providers include an unsolicited secret even for public registrations.
+            // Require the negotiated method and keep only the ID. Never use a secret as a fallback.
+            if (Text(response, "token_endpoint_auth_method") != "none" ||
+                !Includes(response, "redirect_uris", redirect) || response.GetProperty("redirect_uris").GetArrayLength() != 1)
+                throw new InvalidDataException();
+            return Text(response, "client_id");
+        }
+
         operation?.Complete(Outcome.Success);
         return new(authorization, revoke ? Endpoint(server, auth.Issuer, "revocation_endpoint") : token,
-            method, id!, requiresIssuer);
+            revoke ? Method("revocation_endpoint_auth_methods_supported", true) : method, actual, new Uri(redirect), requiresIssuer);
     }
 
+    /// <summary>Check the exact client again after a browser round trip or new discovery.</summary>
+    public async Task<bool> IsCurrentAsync(Provider provider, CancellationToken ct) =>
+        await registrations.ReadAsync(provider.Registration.Key, ct) == provider.Registration;
+
     /// <summary>Build a code flow with fresh state and a server-held high-entropy verifier.</summary>
-    public static string Authorize(PortalDefinition portal, BackendDefinition backend, Provider provider, string state, string verifier)
+    public static string Authorize(BackendDefinition backend, Provider provider, string state, string verifier)
     {
         var auth = (BackendAuthentication.OAuth)backend.Auth;
         return QueryHelpers.AddQueryString(provider.Authorization.AbsoluteUri, new Dictionary<string, string?>
         {
-            ["client_id"] = provider.ClientId,
-            ["redirect_uri"] = Callback(portal, backend).AbsoluteUri,
+            ["client_id"] = provider.Registration.ClientId,
+            ["redirect_uri"] = provider.Redirect.AbsoluteUri,
             ["response_type"] = "code",
             ["scope"] = auth.Scopes.IsEmpty ? null : string.Join(' ', auth.Scopes),
             ["resource"] = backend.Endpoint.AbsoluteUri,
@@ -186,7 +191,7 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
     }
 
     /// <summary>Redeem a consumed transaction once. Accept no implicit scope expansion or unknown lifetime.</summary>
-    public async Task<(BackendTokens Tokens, ImmutableArray<string> Scopes)> ExchangeAsync(PortalDefinition portal,
+    public async Task<(BackendTokens Tokens, ImmutableArray<string> Scopes)> ExchangeAsync(
         BackendDefinition backend, Provider provider, string code, IGrantTransaction login, CancellationToken ct)
     {
         using var operation = PortalTelemetry.Begin(Operation.BackendOAuth, backend: backend);
@@ -195,7 +200,7 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
         var form = new Dictionary<string, string>
         {
             ["grant_type"] = "authorization_code",
-            ["redirect_uri"] = Callback(portal, backend).AbsoluteUri,
+            ["redirect_uri"] = provider.Redirect.AbsoluteUri,
             ["code"] = code,
             ["resource"] = backend.Endpoint.AbsoluteUri,
             ["code_verifier"] = login.Verifier()
@@ -203,7 +208,7 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
         var request = TokenRequest(provider, auth, form);
         var started = time.GetUtcNow();
         var result = await SendAsync(client, request, ct);
-        return ParseTokens(backend, auth.Scopes, result, started, null, operation);
+        return ParseTokens(backend, provider.Registration, auth.Scopes, result, started, null, operation);
     }
 
     private static HttpRequestMessage TokenRequest(Provider provider, BackendAuthentication.OAuth auth,
@@ -212,12 +217,12 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
         var request = new HttpRequestMessage(HttpMethod.Post, provider.Token);
         if (provider.Method == "client_secret_basic")
         {
-            var pair = WebUtility.UrlEncode(provider.ClientId) + ":" + WebUtility.UrlEncode(auth.ClientSecret!.Reveal());
+            var pair = WebUtility.UrlEncode(provider.Registration.ClientId) + ":" + WebUtility.UrlEncode(auth.ClientSecret!.Reveal());
             request.Headers.Authorization = new("Basic", Convert.ToBase64String(Encoding.ASCII.GetBytes(pair)));
         }
         else
         {
-            form["client_id"] = provider.ClientId;
+            form["client_id"] = provider.Registration.ClientId;
             if (provider.Method == "client_secret_post")
                 form["client_secret"] = auth.ClientSecret!.Reveal();
         }
@@ -226,7 +231,7 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
     }
 
     private static (BackendTokens Tokens, ImmutableArray<string> Scopes) ParseTokens(BackendDefinition backend,
-        ImmutableArray<string> approved, JsonElement result, DateTimeOffset started, string? priorRefresh,
+        BackendRegistration registration, ImmutableArray<string> approved, JsonElement result, DateTimeOffset started, string? priorRefresh,
         PortalTelemetry.Scope? operation)
     {
         var auth = (BackendAuthentication.OAuth)backend.Auth;
@@ -258,7 +263,7 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
         if (refresh != null && string.IsNullOrWhiteSpace(refresh))
             throw new InvalidDataException();
         operation?.Complete(Outcome.Success);
-        return (new BackendTokens(access, started.AddSeconds(seconds), refresh), scopes);
+        return (new BackendTokens(access, started.AddSeconds(seconds), refresh, registration: registration), scopes);
     }
 
     /// <summary>After local commit, attempt RFC 7009 revocation using the existing registration only.
@@ -269,7 +274,9 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
         using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         try
         {
-            var provider = await DiscoverAsync(portal, backend, Purpose.Revoke, budget.Token);
+            var provider = await DiscoverAsync(portal, backend, Purpose.Revoke, tokens.Registration, budget.Token);
+            if (!await IsCurrentAsync(provider, budget.Token))
+                return false;
             using var client = clients.CreateClient(nameof(BackendOAuth));
             using var request = TokenRequest(provider, (BackendAuthentication.OAuth)backend.Auth, new()
             {
@@ -297,7 +304,7 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
         RefreshForm? submission = null;
         try
         {
-            var provider = await DiscoverAsync(portal, backend, Purpose.Refresh, ct);
+            var provider = await DiscoverAsync(portal, backend, Purpose.Refresh, current.Registration, ct);
             if (current.Refresh(time.GetUtcNow()) is not { } refresh)
                 return (RefreshStatus.Stale, null);
             using var client = clients.CreateClient(nameof(BackendOAuth));
@@ -323,7 +330,7 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
             if (response.StatusCode != HttpStatusCode.OK || result.TryGetProperty("error", out _))
                 return (RefreshFailure(response.StatusCode, result), null);
             using var validation = PortalTelemetry.Begin(Operation.BackendOAuth, backend: backend);
-            var (tokens, _) = ParseTokens(backend, current.Scopes, result, started, refresh, validation);
+            var (tokens, _) = ParseTokens(backend, provider.Registration, current.Scopes, result, started, refresh, validation);
             return (RefreshStatus.Success, tokens);
         }
         catch (Exception)

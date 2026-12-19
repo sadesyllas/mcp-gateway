@@ -453,11 +453,11 @@ public sealed partial class OAuthTests
         Assert.Empty(pair.Provider.Submitted);
         await Sql("DELETE FROM backend_auth.registrations");
         var list = await WireBackend.SendAsync(pair.A, pair.Reference);
-        Assert.Contains("temporarily unavailable", (string?)list["error"]!["message"]);
+        Assert.Empty(list["result"]!["tools"]!.AsArray());
         Assert.Equal(1, pair.Provider.Registrations);
         Assert.Empty(pair.Provider.Submitted);
         Assert.Empty(pair.Target.Messages);
-        Assert.Equal(pair.Original.StoredUntil, (await pair.Grant.ReadAsync(Ct))!.StoredUntil);
+        Assert.Null(await pair.Grant.ReadAsync(Ct));
     }
 
     [Fact]

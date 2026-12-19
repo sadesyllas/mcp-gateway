@@ -142,7 +142,6 @@ public sealed partial class OAuthTests
                     Assert.Contains(origin == West ? "Only read." : "Only search.", screen);
                 }
                 oauth.Registered = "registered-" + backend;
-                oauth.ExpectedCallback = origin + "signin-backend/" + backend;
                 oauth.Access = $"seeded-{label}-{backend}";
                 oauth.Fault = action == "fail" ? "down" : null;
                 await tab.Locator($"button[value='{(action == "fail" ? "connect" : action)}']").ClickAsync();
