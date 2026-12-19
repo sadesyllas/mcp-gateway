@@ -29,6 +29,8 @@
         "maxPages": { "$ref": "#/$defs/limit", "default": 20 },
         "maxBytes": { "$ref": "#/$defs/limit", "default": 4194304 },
         "maxTools": { "$ref": "#/$defs/limit", "default": 1000 },
+        "maxContinuationRounds": { "type": "integer", "minimum": 1, "maximum": 32, "default": 4 },
+        "maxRequestedInputs": { "type": "integer", "minimum": 1, "maximum": 256, "default": 16 },
         "allowAll": { "type": "boolean", "default": false },
         "allow": { "$ref": "#/$defs/tokens" },
         "deny": { "$ref": "#/$defs/tokens" }

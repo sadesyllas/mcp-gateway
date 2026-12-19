@@ -8,5 +8,6 @@ public sealed record BackendDefinition(string Id, string Code, Uri Endpoint, boo
 {
     /// <summary>Effective limits and exact original tool names after replacing list overrides.</summary>
     public sealed record Settings(TimeSpan MaxSessionTime, TimeSpan StorageTtl, TimeSpan Timeout,
-        int MaxPages, int MaxBytes, int MaxTools, bool AllowAll, ImmutableArray<string> Allow, ImmutableArray<string> Deny);
+        int MaxPages, int MaxBytes, int MaxTools, int MaxContinuationRounds, int MaxRequestedInputs,
+        bool AllowAll, ImmutableArray<string> Allow, ImmutableArray<string> Deny);
 }

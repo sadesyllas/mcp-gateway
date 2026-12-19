@@ -170,7 +170,8 @@ public static partial class ConfigurationLoader
     private static void ValidateSettings(Field settings)
     {
         if (!settings.Missing)
-            settings.Object("maxSessionTime", "storageTtl", "timeout", "maxPages", "maxBytes", "maxTools", "allowAll", "allow", "deny");
+            settings.Object("maxSessionTime", "storageTtl", "timeout", "maxPages", "maxBytes", "maxTools",
+                "maxContinuationRounds", "maxRequestedInputs", "allowAll", "allow", "deny");
     }
 
     private static BackendDefinition.Settings Settings(Field settings, Field shared)
@@ -188,19 +189,20 @@ public static partial class ConfigurationLoader
                 ? value : throw field.Error("expected a positive duration");
         }
 
-        int Limit(string name, int fallback)
+        int Limit(string name, int fallback, int maximum = int.MaxValue)
         {
             var field = Effective(name);
             if (field.Missing)
                 return fallback;
-            return field.Element.ValueKind == JsonValueKind.Number && field.Element.TryGetInt32(out var value) && value > 0
-                ? value : throw field.Error("expected a positive integer");
+            return field.Element.ValueKind == JsonValueKind.Number && field.Element.TryGetInt32(out var value) && value > 0 && value <= maximum
+                ? value : throw field.Error($"expected an integer between 1 and {maximum}");
         }
 
         var cap = Duration("maxSessionTime", TimeSpan.FromDays(1));
         var all = Effective("allowAll");
         return new(cap, Duration("storageTtl", cap), Duration("timeout", TimeSpan.FromSeconds(30)),
-            Limit("maxPages", 20), Limit("maxBytes", 4194304), Limit("maxTools", 1000), !all.Missing && all.Boolean(),
+            Limit("maxPages", 20), Limit("maxBytes", 4194304), Limit("maxTools", 1000),
+            Limit("maxContinuationRounds", 4, 32), Limit("maxRequestedInputs", 16, 256), !all.Missing && all.Boolean(),
             Effective("allow").List(f => f.Token(), optional: true, allowEmpty: true),
             Effective("deny").List(f => f.Token(), optional: true, allowEmpty: true));
     }

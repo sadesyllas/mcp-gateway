@@ -6,6 +6,8 @@
     "maxPages": 10,
     "maxBytes": 4194304,
     "maxTools": 500,
+    "maxContinuationRounds": 4,
+    "maxRequestedInputs": 16,
     "deny": ["delete"]
   }
 }

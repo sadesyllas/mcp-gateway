@@ -10,6 +10,36 @@ public sealed class ConfigurationTests : IDisposable
     public void Dispose() => graph.Dispose();
 
     [Fact]
+    public void ContinuationLimitsInheritIndependently()
+    {
+        graph.Edit("defaults", f => f.AsObject().Remove("settings"));
+        var backend = graph.Load().Portals["east.example.org"].Backends[0];
+        Assert.Equal(4, backend.Options.MaxContinuationRounds);
+        Assert.Equal(16, backend.Options.MaxRequestedInputs);
+        graph.Edit("defaults", f => f["settings"] = new JsonObject { ["maxContinuationRounds"] = 32, ["maxRequestedInputs"] = 256 });
+        graph.Edit("backends/search", f => f["settings"]!["maxContinuationRounds"] = 1);
+        graph.Edit("backends/issues", f => f["settings"]!["maxRequestedInputs"] = 1);
+        var pair = graph.Load().Portals["east.example.org"].Backends;
+        Assert.Equal(1, pair[0].Options.MaxContinuationRounds);
+        Assert.Equal(256, pair[0].Options.MaxRequestedInputs);
+        Assert.Equal(32, pair[1].Options.MaxContinuationRounds);
+        Assert.Equal(1, pair[1].Options.MaxRequestedInputs);
+    }
+
+    [Theory]
+    [InlineData("maxContinuationRounds", 33)]
+    [InlineData("maxRequestedInputs", 257)]
+    [InlineData("maxContinuationRounds", 0)]
+    [InlineData("maxRequestedInputs", -1)]
+    public void RejectsUnboundedContinuations(string key, int value)
+    {
+        graph.Edit("backends/search", f => f["settings"]![key] = value);
+        graph.Invalid(key);
+        graph.Edit("defaults", f => f["settings"]![key] = value);
+        graph.Invalid("defaults");
+    }
+
+    [Fact]
     public void ExamplesShareDefinitionsButKeepPortalIdentityAndOrder()
     {
         var snapshot = graph.Load();
