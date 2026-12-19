@@ -5,8 +5,8 @@
 ## Current work
 
 - **Milestone:** M10 — Refresh and recovery
-- **Next action:** Await user direction before any further `spec-exec` fixes for [R34 and R36](REVIEW.md).
-- **Blocker:** Independent review after takeover found two refresh failures. Automatic iteration stopped at M10 under [B004](DECISIONS.md).
+- **Next action:** Reproduce and fix [R34 and R36](REVIEW.md) under [D038–D039](DECISIONS.md), then verify the timing boundaries.
+- **Blocker:** None. The user authorized another implementation and independent review cycle under [B004](DECISIONS.md).
 - **Verification:** At `e7612d2`, Release, format, 109 focused Linux tests, eight Python tests and seeded log checks passed. Three additional timing probes failed and two controls passed. Verified the 390-test rerun and [supervised Cloudflare evidence](docs/cloudflare.md#refresh-on-2026-12-19).
 
 ## Tracking
