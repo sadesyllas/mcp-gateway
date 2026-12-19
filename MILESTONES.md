@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M9 — One interactive backend
-- **Next action:** Reviewer: review M9 with spec-review.
-- **Blocker:** None. Keep the offline test volume for M10 only under [D035](DECISIONS.md).
-- **Verification:** Release, format, dependency and seeded log checks passed. All 335 Linux tests including Chromium and three Python checks passed. [Live Cloudflare](docs/cloudflare.md) public registration, independent consent, grant, exact list and read-only call passed.
+- **Next action:** Have spec-exec fix [R31–R32](REVIEW.md) and rerun M9 checks before independent re-review.
+- **Blocker:** Two open [review findings](REVIEW.md). Keep the offline test volume for M10 only under [D035](DECISIONS.md).
+- **Verification:** Release, format, dependencies, seeded log scan, 335 Linux tests including Chromium and three Python checks passed. Verified [Cloudflare evidence](docs/cloudflare.md). Two independent checks failed on shared defaults and the managed call deadline.
 
 ## Tracking
 
