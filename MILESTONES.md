@@ -5,7 +5,7 @@
 ## Current work
 
 - **Milestone:** M6 — Single backend and explicit headers
-- **Next action:** Have spec-exec implement and test M6.
+- **Next action:** Wire the guarded MCP backend transport and verify single-backend list and dispatch.
 - **Blocker:** None.
 - **Verification:** M5 passed independent review. Verified 199 passing Linux tests and reran all six telemetry cases, authentication checks, Release build, format and package checks.
 
