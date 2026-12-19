@@ -182,7 +182,9 @@ callback exactly `https://<portal>/signin-backend/<backend-id>`. A supplied
 response issuer must match and becomes mandatory when advertised.
 
 - `dynamic` requests a public client with token authentication method
-  `none`. The [registration store](grant-storage.md#lifecycle) reuses the result.
+  `none`. The response must confirm that method and the exact callback.
+  The [registration store](grant-storage.md#lifecycle) reuses the public
+  client ID. The portal discards any unsolicited secret in that response.
 - `preRegistered` uses `clientId` and an optional `clientSecret` filename.
   With a secret, the portal prefers HTTP Basic and accepts client secret
   POST when advertised instead.

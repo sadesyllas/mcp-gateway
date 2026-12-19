@@ -103,12 +103,15 @@ public sealed partial class OAuthTests
                     var registration = JsonNode.Parse(await request.Content!.ReadAsStringAsync(ct))!;
                     Assert.Equal("none", (string?)registration["token_endpoint_auth_method"]);
                     Assert.Equal(BackendRedirect, (string?)Assert.Single(registration["redirect_uris"]!.AsArray()));
-                    return Reply(new
+                    var registered = new JsonObject
                     {
-                        client_id = "controlled-client",
-                        token_endpoint_auth_method = "none",
-                        redirect_uris = new[] { Fault == "redirect" ? Redirect : BackendRedirect }
-                    });
+                        ["client_id"] = "controlled-client",
+                        ["client_secret"] = "seeded-unsolicited-secret",
+                        ["redirect_uris"] = new JsonArray(Fault == "redirect" ? Redirect : BackendRedirect)
+                    };
+                    if (Fault != "missing-method")
+                        registered["token_endpoint_auth_method"] = Fault == "changed-method" ? "client_secret_post" : "none";
+                    return Reply(registered);
                 default:
                     Assert.Equal("https://login.example.org/token", request.RequestUri.AbsoluteUri);
                     Assert.Equal(HttpMethod.Post, request.Method);
@@ -411,12 +414,15 @@ public sealed partial class OAuthTests
         Assert.True((await SearchGrant(app).ReadAsync(Ct))!.Approved);
     }
 
-    [Fact]
-    public async Task BackendOAuthRequiresTheExactRegisteredRedirect()
+    [Theory]
+    [InlineData("redirect")]
+    [InlineData("missing-method")]
+    [InlineData("changed-method")]
+    public async Task BackendOAuthRequiresTheExactRegisteredRedirectAndPublicMethod(string fault)
     {
         BackendGraph();
         await using var app = await StartAsync(graph, provider);
-        using var oauth = new IndependentProvider { Fault = "redirect" };
+        using var oauth = new IndependentProvider { Fault = fault };
         oauth.Attach(app);
         using var http = Http(app);
         using var result = await Choose(http, await Consent(http, http), "connect");

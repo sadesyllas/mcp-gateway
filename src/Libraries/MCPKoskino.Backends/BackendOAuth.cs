@@ -133,8 +133,9 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
                         token_endpoint_auth_method = "none"
                     })
                 }, cancellation);
+                // Some providers include an unsolicited secret even for public registrations.
+                // Require the negotiated method and keep only the ID. Never use a secret as a fallback.
                 if (Text(response, "token_endpoint_auth_method") != "none" ||
-                    response.TryGetProperty("client_secret", out _) ||
                     !Includes(response, "redirect_uris", redirect) || response.GetProperty("redirect_uris").GetArrayLength() != 1)
                     throw new InvalidDataException();
                 return Text(response, "client_id");
