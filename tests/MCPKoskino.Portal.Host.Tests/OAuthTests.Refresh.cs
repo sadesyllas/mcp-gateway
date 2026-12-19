@@ -1,12 +1,19 @@
 using System.Collections.Concurrent;
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text.Json.Nodes;
+using MCPKoskino.Backends;
+using MCPKoskino.Connections;
 using MCPKoskino.Core;
+using MCPKoskino.Grants;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Xunit;
@@ -519,6 +526,76 @@ public sealed partial class OAuthTests
         Assert.Empty(pair.Provider.Submitted);
     }
 
+    private sealed class RefreshEndpoint : IAsyncDisposable
+    {
+        private readonly WebApplication server;
+        private HttpMessageInvoker? transport;
+        internal readonly ConcurrentQueue<(string? Type, long? Length, string Body)> Received = new();
+        internal bool LoseReply { get; init; }
+        internal Func<CancellationToken, Task>? BeforeConnect { get; init; }
+        internal int Attempts;
+
+        internal RefreshEndpoint()
+        {
+            var builder = WebApplication.CreateBuilder();
+            builder.Logging.ClearProviders();
+            server = builder.Build();
+            server.Urls.Add("http://127.0.0.1:0");
+            server.MapPost("/token", async (HttpContext http) =>
+            {
+                using var reader = new StreamReader(http.Request.Body);
+                Received.Enqueue((http.Request.ContentType, http.Request.ContentLength,
+                    await reader.ReadToEndAsync(http.RequestAborted)));
+                if (LoseReply)
+                {
+                    http.Abort();
+                    return;
+                }
+                using var reply = Refreshed();
+                http.Response.ContentType = "application/json";
+                await reply.Content.CopyToAsync(http.Response.Body, http.RequestAborted);
+            });
+        }
+
+        internal async Task AttachAsync(RefreshPair pair)
+        {
+            await server.StartAsync(Ct);
+            var address = new Uri(Assert.Single(server.Urls));
+            transport = new HttpMessageInvoker(new WireBackend.Loopback(address)
+            {
+                InnerHandler = new SocketsHttpHandler
+                {
+                    AllowAutoRedirect = false,
+                    UseProxy = false,
+                    ConnectCallback = async (_, ct) =>
+                    {
+                        Interlocked.Increment(ref Attempts);
+                        if (BeforeConnect != null)
+                            await BeforeConnect(ct);
+                        var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
+                        try
+                        {
+                            await socket.ConnectAsync(IPAddress.Loopback, address.Port, ct);
+                            return new NetworkStream(socket, ownsSocket: true);
+                        }
+                        catch
+                        {
+                            socket.Dispose();
+                            throw;
+                        }
+                    }
+                }
+            });
+            pair.Provider.TokenTransport = transport;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            transport?.Dispose();
+            await server.DisposeAsync();
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -527,31 +604,8 @@ public sealed partial class OAuthTests
         await using var pair = new RefreshPair(this);
         await pair.StartAsync();
         pair.Clock.Advance(61);
-        var received = new ConcurrentQueue<(string? Type, long? Length, string Body)>();
-        var builder = WebApplication.CreateBuilder();
-        builder.Logging.ClearProviders();
-        await using var endpoint = builder.Build();
-        endpoint.Urls.Add("http://127.0.0.1:0");
-        endpoint.MapPost("/token", async (HttpContext http) =>
-        {
-            using var reader = new StreamReader(http.Request.Body);
-            received.Enqueue((http.Request.ContentType, http.Request.ContentLength,
-                await reader.ReadToEndAsync(http.RequestAborted)));
-            if (loseReply)
-            {
-                http.Abort();
-                return;
-            }
-            using var reply = Refreshed();
-            http.Response.ContentType = "application/json";
-            await reply.Content.CopyToAsync(http.Response.Body, http.RequestAborted);
-        });
-        await endpoint.StartAsync(Ct);
-        using var transport = new HttpMessageInvoker(new WireBackend.Loopback(new Uri(Assert.Single(endpoint.Urls)))
-        {
-            InnerHandler = new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false }
-        });
-        pair.Provider.TokenTransport = transport;
+        await using var endpoint = new RefreshEndpoint { LoseReply = loseReply };
+        await endpoint.AttachAsync(pair);
 
         var first = await Call(pair.A, pair.Reference);
         if (loseReply)
@@ -567,7 +621,7 @@ public sealed partial class OAuthTests
             Assert.Equal(Rotated, (await pair.Grant.ReadAsync(Ct))!.Refresh(pair.Now));
             Assert.Equal("Bearer " + NextBearer, Assert.Single(pair.Target.Calls).Headers["Authorization"]);
         }
-        var request = Assert.Single(received);
+        var request = Assert.Single(endpoint.Received);
         Assert.Equal("application/x-www-form-urlencoded", request.Type);
         Assert.Equal(request.Body.Length, request.Length);
         var fields = QueryHelpers.ParseQuery(request.Body);
@@ -672,5 +726,172 @@ public sealed partial class OAuthTests
         Assert.NotEqual(pair.Original.Version, final.Version);
         Assert.Equal(pair.Original.Deadline, final.StoredUntil);
         Assert.Equal(Rotated, final.Refresh(pair.Now));
+    }
+
+    [Fact]
+    public async Task RefreshConnectionTimeoutNeverMarksAnUnsentTokenAsRotated()
+    {
+        await using var pair = new RefreshPair(this);
+        pair.Provider.Lifetime = 350;
+        await pair.StartAsync(timeout: 2, shorterStorage: false);
+        pair.Clock.Advance(315);
+        await using var endpoint = new RefreshEndpoint { BeforeConnect = ct => Task.Delay(Timeout.Infinite, ct) };
+        await endpoint.AttachAsync(pair);
+        var list = await WireBackend.SendAsync(pair.A, pair.Reference);
+        Assert.NotNull(list["error"]);
+        Assert.Equal(1, endpoint.Attempts);
+        Assert.Empty(endpoint.Received);
+        Assert.Empty(pair.Target.Messages);
+        var retained = (await pair.Grant.ReadAsync(Ct))!;
+        Assert.True(retained.Approved);
+        Assert.Equal(pair.Original.Version, retained.Version);
+        Assert.Equal(pair.Original.AccessExpiresAt, retained.AccessExpiresAt);
+        Assert.Equal(pair.Original.StoredUntil, retained.StoredUntil);
+        Assert.Equal(pair.Original.Deadline, retained.Deadline);
+        Assert.Equal(FirstRefresh, retained.Refresh(pair.Now));
+
+        Assert.False(retained.RefreshPending);
+        // Give replica B its own connection pool, independent of A's stalled socket.
+        await using var second = new RefreshEndpoint();
+        await second.AttachAsync(pair);
+        pair.Clock.Advance(31);
+        Assert.Equal(pair.Provider.Access, retained.Access(pair.Now));
+        Assert.NotNull((await Call(pair.B, pair.Reference))["result"]);
+        Assert.Empty(endpoint.Received);
+        Assert.Single(second.Received);
+        Assert.Equal("Bearer " + NextBearer, Assert.Single(pair.Target.Calls).Headers["Authorization"]);
+        Assert.Equal(Rotated, (await pair.Grant.ReadAsync(Ct))!.Refresh(pair.Now));
+    }
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 1)]
+    [InlineData(true, 5)]
+    [InlineData(false, 5)]
+    public async Task RefreshFormRespectsDeadlineAfterSocketSetup(bool shorterStorage, int remaining)
+    {
+        await using var pair = new RefreshPair(this);
+        await pair.StartAsync(shorterStorage: shorterStorage);
+        pair.Clock.Advance((shorterStorage ? 300 : 360) - remaining);
+        await using var endpoint = new RefreshEndpoint
+        {
+            BeforeConnect = _ =>
+            {
+                pair.Clock.Advance(2);
+                return Task.CompletedTask;
+            }
+        };
+        await endpoint.AttachAsync(pair);
+        var response = await Call(pair.A, pair.Reference);
+        Assert.Equal(1, endpoint.Attempts);
+        if (remaining <= 2)
+        {
+            Assert.Empty(endpoint.Received);
+            Assert.NotNull(response["error"]);
+            Assert.Empty(pair.Target.Messages);
+            Assert.Null(await pair.Grant.ReadAsync(Ct));
+            AssertReconnect(await Call(pair.B, pair.Reference));
+            Assert.Equal(1, endpoint.Attempts);
+        }
+        else
+        {
+            Assert.NotNull(response["result"]);
+            Assert.Single(endpoint.Received);
+            Assert.Equal("Bearer " + NextBearer, Assert.Single(pair.Target.Calls).Headers["Authorization"]);
+            var grant = (await pair.Grant.ReadAsync(Ct))!;
+            Assert.Equal(Rotated, grant.Refresh(pair.Now));
+            Assert.Equal(pair.Original.Deadline, grant.Deadline);
+        }
+    }
+
+    private sealed class MarkerCommit : DbTransactionInterceptor
+    {
+        internal Action? OnCommit;
+
+        public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
+            CancellationToken cancellationToken = default)
+        {
+            Interlocked.Exchange(ref OnCommit, null)?.Invoke();
+            return Task.CompletedTask;
+        }
+    }
+
+    [Theory]
+    [InlineData("cancel")]
+    [InlineData("lost-ack")]
+    [InlineData("expired")]
+    public async Task RefreshFormChecksAuthorityAfterMarkerCommit(string fault)
+    {
+        await using var pair = new RefreshPair(this);
+        await pair.StartAsync();
+        pair.Clock.Advance(fault == "expired" ? 299 : 61);
+        using var operation = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var marker = new MarkerCommit();
+        var services = pair.Left.Services;
+        var options = new DbContextOptionsBuilder<GrantDatabase>(services.GetRequiredService<DbContextOptions<GrantDatabase>>())
+            .AddInterceptors(marker).Options;
+        var config = graph.Load();
+        var store = new PostgresGrantStore(options, services.GetRequiredService<IDataProtectionProvider>(), config, pair.Clock);
+        var portal = config.Portals[Host];
+        var access = await BackendAccess.SelectAsync(store, services.GetRequiredService<BackendOAuth>(), portal,
+            Assert.Single(portal.Backends), SearchCaller(), pair.Clock, operation.Token);
+        Assert.NotNull(access);
+        var committed = false;
+        await using var endpoint = new RefreshEndpoint
+        {
+            BeforeConnect = _ =>
+            {
+                // Arm only after lease acquisition, immediately before the form writer.
+                marker.OnCommit = () =>
+                {
+                    committed = true;
+                    if (fault == "lost-ack")
+                        throw new TimeoutException();
+                    if (fault == "cancel")
+                        operation.Cancel();
+                    else
+                        pair.Clock.Advance(2);
+                };
+                return Task.CompletedTask;
+            }
+        };
+        await endpoint.AttachAsync(pair);
+        if (fault == "lost-ack")
+            await Assert.ThrowsAsync<GrantStoreException>(() => access.BearerAsync(null, operation.Token));
+        else if (fault == "cancel")
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => access.BearerAsync(null, operation.Token));
+        else
+            Assert.Null(await access.BearerAsync(null, operation.Token));
+        Assert.True(committed);
+        Assert.Empty(endpoint.Received);
+        Assert.Empty(pair.Target.Messages);
+        var retained = await pair.Grant.ReadAsync(Ct);
+        if (fault == "expired")
+            Assert.Null(retained);
+        else
+        {
+            Assert.NotNull(retained);
+            Assert.Equal(fault == "lost-ack", retained.RefreshPending);
+            Assert.Equal(pair.Original.Version, retained.Version);
+            Assert.Equal(pair.Original.StoredUntil, retained.StoredUntil);
+            Assert.True(retained.Approved);
+        }
+
+        pair.Provider.TokenTransport = null;
+        pair.Provider.Refresh = _ => Task.FromResult(Refreshed());
+        if (fault == "cancel")
+        {
+            Assert.NotNull((await Call(pair.B, pair.Reference))["result"]);
+            Assert.Equal(FirstRefresh, Assert.Single(pair.Provider.Submitted));
+            Assert.Single(pair.Target.Calls);
+        }
+        else
+        {
+            pair.Clock.Advance(31);
+            AssertReconnect(await Call(pair.B, pair.Reference));
+            Assert.Null(await pair.Grant.ReadAsync(Ct));
+            Assert.Empty(pair.Provider.Submitted);
+            Assert.Empty(pair.Target.Messages);
+        }
     }
 }

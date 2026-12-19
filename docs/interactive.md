@@ -232,6 +232,9 @@ expiry without refresh or the end of storage or session lifetime.
 
 A live owner preserves the grant after a clear transient rejection or a
 DNS, connection or TLS failure before it starts writing the refresh form.
+This includes a timeout while connecting. If setup outlasts the grant or
+lease, the portal withholds the form. A [conditional lease release](grant-storage.md#lifecycle)
+can add up to one second of cleanup after cancellation.
 Once the write starts, a lost reply requires reconnection even if the same
 network error could also occur during setup. A 403 or 429 from the token
 endpoint with new credentials is an uncertain rotation. An explicit

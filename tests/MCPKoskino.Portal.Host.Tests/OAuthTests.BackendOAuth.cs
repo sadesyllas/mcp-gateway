@@ -212,11 +212,13 @@ public sealed partial class OAuthTests
     }
 
     private IBackendGrant SearchGrant(WebApplication app, string? client = Client) =>
-        app.Services.GetRequiredService<IGrantStore>().Open("atlassian-mcp", "search", grantCaller with
-        {
-            Identity = new("login.microsoftonline.com", false, Guid.Parse(Tenant), Guid.Parse(provider.UserId)),
-            OAuthClientId = client
-        });
+        app.Services.GetRequiredService<IGrantStore>().Open("atlassian-mcp", "search", SearchCaller(client));
+
+    private CallerContext SearchCaller(string? client = Client) => grantCaller with
+    {
+        Identity = new("login.microsoftonline.com", false, Guid.Parse(Tenant), Guid.Parse(provider.UserId)),
+        OAuthClientId = client
+    };
 
     private static string Field(string html, string key = "csrf") =>
         Regex.Match(html, $"name=\"{key}\" value=\"([^\"]+)\"").Groups[1].Value;

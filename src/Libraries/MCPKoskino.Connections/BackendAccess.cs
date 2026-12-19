@@ -162,6 +162,14 @@ public sealed class BackendAccess
         }
         var (result, tokens) = lease.RotationUncertain ? (RefreshStatus.Uncertain, null) :
             await provider.RefreshAsync(portal, backend, initial, lease, ct);
+        if (result == RefreshStatus.Unavailable && ct.IsCancellationRequested)
+        {
+            // Only a known rejection or closed, unsent form can take this path.
+            // Await one conditional cleanup without renewing the operation budget.
+            using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+            await lease.ReleaseAsync(cleanup.Token);
+            ct.ThrowIfCancellationRequested();
+        }
         return result switch
         {
             RefreshStatus.Success when await lease.CommitAsync(tokens!, ct) => Outcome.Success,

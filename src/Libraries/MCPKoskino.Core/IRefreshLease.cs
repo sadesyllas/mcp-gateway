@@ -15,7 +15,7 @@ public interface IRefreshLease
     /// <summary>A previous owner could already have submitted the token. Do not send it again.</summary>
     bool RotationUncertain { get; }
 
-    /// <summary>Recheck ownership and durably mark possible dispatch once, before the provider POST.</summary>
+    /// <summary>Recheck ownership and durably mark possible dispatch once, before releasing the refresh form.</summary>
     Task<bool> StartExchangeAsync(CancellationToken ct);
 
     /// <summary>Install credentials for the same account and scopes, preserving the absolute deadline.</summary>

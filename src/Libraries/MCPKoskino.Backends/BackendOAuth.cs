@@ -274,10 +274,8 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
                 ["resource"] = backend.Endpoint.AbsoluteUri,
                 ["refresh_token"] = refresh
             });
-            submission = new RefreshForm(request.Content!);
+            submission = new RefreshForm(request.Content!, lease, time, ct);
             request.Content = submission;
-            if (!await lease.StartExchangeAsync(ct))
-                return (RefreshStatus.Stale, null);
             var started = time.GetUtcNow();
             if (started >= lease.ExpiresAt)
                 return (RefreshStatus.Stale, null);
@@ -295,30 +293,51 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
             var (tokens, _) = ParseTokens(backend, current.Scopes, result, started, refresh, validation);
             return (RefreshStatus.Success, tokens);
         }
-        catch (Exception) when (!ct.IsCancellationRequested)
+        catch (Exception)
         {
-            // Only the live owner can prove that the token never left the form.
-            // A crash leaves the durable dispatch marker for the next replica.
-            var unsent = submission == null || submission.TryClaim();
-            return (unsent ? RefreshStatus.Unavailable : RefreshStatus.Uncertain, null);
+            // Cancellation can race a late transport writer. Close its gate before
+            // reporting a provably unsent request, even if the operation timed out.
+            var result = submission?.Stop() ?? RefreshStatus.Unavailable;
+            if (result != RefreshStatus.Unavailable)
+                ct.ThrowIfCancellationRequested();
+            return (result, null);
         }
     }
 
-    // The refresh credential exists only in the form body. Setup failures and
-    // lost replies can have identical error codes. Let the writer or the failure
-    // handler claim the body once, before any bytes can reach the transport.
+    // Only the writer can advance from waiting to marking to marked to released.
+    // Stop can close the gate at any point, including while storage is replying.
     private sealed class RefreshForm : HttpContent
     {
+        private const int Waiting = 0, Marking = 1, Marked = 2, Released = 3, Stale = 4, Closed = 5;
         private readonly HttpContent form;
-        private int claimed;
+        private readonly IRefreshLease lease;
+        private readonly TimeProvider time;
+        private readonly CancellationToken operation;
+        private int state;
 
-        internal RefreshForm(HttpContent form)
+        internal RefreshForm(HttpContent form, IRefreshLease lease, TimeProvider time, CancellationToken operation)
         {
             this.form = form;
+            this.lease = lease;
+            this.time = time;
+            this.operation = operation;
             Headers.ContentType = form.Headers.ContentType;
         }
 
-        internal bool TryClaim() => Interlocked.Exchange(ref claimed, 1) == 0;
+        internal RefreshStatus Stop() => Interlocked.Exchange(ref state, Closed) switch
+        {
+            Waiting or Marked => RefreshStatus.Unavailable,
+            Released => RefreshStatus.Uncertain,
+            Stale => RefreshStatus.Stale,
+            // A missing acknowledgement cannot establish whether the marker stuck.
+            _ => throw new GrantStoreException()
+        };
+
+        private void Advance(int expected, int next)
+        {
+            if (Interlocked.CompareExchange(ref state, next, expected) != expected)
+                throw new HttpRequestException("Refresh form unavailable.");
+        }
 
         protected override bool TryComputeLength(out long length)
         {
@@ -330,11 +349,25 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
         protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
             SerializeToStreamAsync(stream, context, CancellationToken.None);
 
-        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken ct)
+        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken ct)
         {
-            if (!TryClaim())
-                throw new HttpRequestException("Refresh form already claimed.");
-            return form.CopyToAsync(stream, context, ct);
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(operation, ct);
+            var token = linked.Token;
+            token.ThrowIfCancellationRequested();
+            Advance(Waiting, Marking);
+            // Connection setup can outlast the grant or ownership. Recheck both
+            // against the primary, committing the fence before any form bytes.
+            if (!await lease.StartExchangeAsync(token))
+            {
+                Advance(Marking, Stale);
+                throw new HttpRequestException("Refresh authority expired.");
+            }
+            Advance(Marking, Marked);
+            token.ThrowIfCancellationRequested();
+            if (time.GetUtcNow() >= lease.ExpiresAt)
+                throw new HttpRequestException("Refresh authority expired.");
+            Advance(Marked, Released);
+            await form.CopyToAsync(stream, context, token);
         }
 
         protected override void Dispose(bool disposing)

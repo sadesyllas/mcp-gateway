@@ -55,7 +55,7 @@ is impossible. Reads, approvals and refresh leases do not reset it. Credentials
 require validated access expiry. Expired state immediately loses authority.
 Each replica removes up to 100 expired rows per table per pass, every minute
 or after one second while [backlog remains](telemetry.md). The protected lease carries a random
-fence and a durable marker set immediately before a refresh POST. Takeover
+fence and a durable marker set just before writing the refresh form. Takeover
 of an unmarked lease can proceed. A marked lease with no committed outcome
 requires reconnection. Neither a late response nor a late authorization
 failure can change a newer version. A refused access token is retired only
@@ -63,14 +63,19 @@ if the credential version still matches.
 
 Each [on-demand refresh](interactive.md#refresh-and-recovery) claims a
 30-second lease capped by caller authority and the grant's current storage
-deadline. The owner checks its fence again after discovery. No transaction
-or lock spans provider HTTP. Contenders wait within their own request budgets
+deadline. After connection setup, the form writer verifies ownership and
+authority on the primary and commits the marker. It checks cancellation
+and expiry again before handing over the form. No transaction or lock
+spans network I/O with the provider. Contenders wait within their own request budgets
 and reread from the primary. An owner that loses its lease also checks for
 a winning refresh of the same approved generation. It cannot adopt a new
 connection or resubmit its own exchange. Only a successful fenced credential write
 advances the version and storage interval. A live owner can release its
 lease after a clear transient rejection or if it can prove the transport
-never started writing the refresh form. If the owner crashes, replicas
+never started writing the refresh form. After cancellation the owner allows
+up to one second for a conditional release. This adds no time to provider
+or tool requests. An unmarked lease can expire naturally if cleanup fails.
+If the owner crashes, replicas
 must rely on the durable dispatch marker. After a lost database
 acknowledgement, the next request reads authoritative state and never
 repeats an uncertain rotation.
