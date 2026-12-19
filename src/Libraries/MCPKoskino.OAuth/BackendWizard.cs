@@ -108,6 +108,14 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
 
     private static string Encode(string text) => HtmlEncoder.Default.Encode(text);
 
+    private static string ToolAccess(BackendDefinition backend)
+    {
+        var names = string.Join(", ", backend.PolicyNames().Select(name => $"<code>{Encode(name)}</code>"));
+        if (backend.Options.AllowAll)
+            return "All current and future tools" + (names.Length == 0 ? "" : " except " + names);
+        return names.Length == 0 ? "No tools" : "Only " + names;
+    }
+
     // Management visits can inspect or remove a shared grant, never authorize a client.
     internal async Task<string> ManagementAsync(HttpContext http, PortalDefinition portal, Pending pending)
     {
@@ -119,7 +127,11 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
 
     private async Task<string> ControlsAsync(HttpContext http, PortalDefinition portal, BackendDefinition backend, Pending pending)
     {
-        var heading = $"<h2>{Encode(backend.Id)} · {Encode(backend.Code)}</h2>";
+        var heading = $"""
+            <h2>{Encode(backend.Id)} · {Encode(backend.Code)}</h2>
+            <p>Portal <code>{Encode(portal.Origin.Authority)}</code>. Tool prefix <code>{Encode(backend.Code)}__</code>.</p>
+            <p>{ToolAccess(backend)}. Availability also depends on the provider account.</p>
+            """;
         var grant = Open(portal, backend, pending) ?? throw new InvalidDataException();
         ConnectionStatus status;
         try

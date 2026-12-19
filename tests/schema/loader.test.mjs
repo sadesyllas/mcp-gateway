@@ -141,3 +141,30 @@ test('draft 2020-12 and startup agree on shared structural constraints', t => {
     compare(portal, { ...east, hosts: [] }, false);
     compare(portal, { ...east, backends: [] }, true);
 });
+
+
+test('portal mappings share structural constraints and loader-only graph checks', t => {
+    const { graph, compare, validate } = fixture(t);
+    const file = 'portals/east.json';
+    const portal = json(join(graph, file));
+    const mapping = { backend: 'issues' };
+    for (const fields of [{}, { allow: [], deny: [] }, { prefix: 'foo_A', allow: ['search'], deny: ['search'] }])
+        compare(file, { ...portal, backends: ['search', { ...mapping, ...fields }] }, true);
+    for (const entry of [null, 1, {}, { backend: null }, ...[
+        { prefix: null }, { prefix: 'a__b' }, { prefix: 'a_' }, { prefix: '_a' }, { prefix: 'x'.repeat(65) },
+        { deny: null }, { allow: null }, { allow: [null] }, { allow: ['a', 'a'] }, { deny: ['bad name'] },
+        { endpoint: 'https://other.example.org' }, { auth: {} }, { allowAll: true }, { settings: {} },
+        { connection: 'work' }, { allowPrivate: true }, { unknown: false }
+    ].map(fields => ({ ...mapping, ...fields }))])
+        compare(file, { ...portal, backends: [entry] }, false, JSON.stringify(entry));
+    for (const backends of [[{ backend: 'none' }], ['issues', { ...mapping, prefix: 'different' }],
+        ['search', { ...mapping, prefix: 'FIND' }], [{ backend: 'search', prefix: 's' }, { ...mapping, prefix: 's' }]]) {
+        const value = { ...portal, backends };
+        checkSchema(file, value);
+        writeFileSync(join(graph, file), JSON.stringify(value));
+        validate(JSON.stringify(backends), false);
+    }
+    writeFileSync(join(graph, file), JSON.stringify({ ...portal, backends: [mapping] })
+        .replace('"backend":"issues"', '"backend":"issues","backend":"search"'));
+    validate('duplicate mapping field', false, graph, /duplicate property/);
+});

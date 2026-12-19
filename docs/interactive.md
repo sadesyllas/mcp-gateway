@@ -179,7 +179,12 @@ versions, required registrations and live test procedure.
 
 Assign backends with `auth.mode` set to `interactiveOAuth` to an interactive
 portal. The wizard asks about each one in configuration order. Check the
-client ID, backend ID, tool prefix, destination, issuer and scopes.
+portal, client ID, backend ID, tool prefix, permitted original names or
+exclusions, destination, issuer and scopes. All-tools access includes
+new valid tools unless excluded. The provider may expose fewer tools.
+A [mapping change](grant-storage.md#mapping-changes) can require you to
+approve an existing connection again. A client on another portal has its
+own approvals and backend grant.
 
 - **Allow and connect** opens provider sign-in. Complete it in the same
   browser. The backend account can differ from your Entra identity. Select

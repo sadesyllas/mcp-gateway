@@ -834,7 +834,8 @@ public sealed partial class OAuthTests
         var options = new DbContextOptionsBuilder<GrantDatabase>(services.GetRequiredService<DbContextOptions<GrantDatabase>>())
             .AddInterceptors(marker).Options;
         var config = graph.Load();
-        var store = new PostgresGrantStore(options, services.GetRequiredService<IDataProtectionProvider>(), config, pair.Clock);
+        var store = new PostgresGrantStore(options, services.GetRequiredService<IDataProtectionProvider>(), config, pair.Clock,
+            services.GetRequiredService<IMappingRevisions>());
         var portal = config.Portals[Host];
         var access = await BackendAccess.SelectAsync(store, services.GetRequiredService<BackendOAuth>(), portal,
             Assert.Single(portal.Backends), SearchCaller(), pair.Clock, operation.Token);

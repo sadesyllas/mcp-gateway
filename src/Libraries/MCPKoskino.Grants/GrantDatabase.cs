@@ -11,6 +11,14 @@ internal sealed class GrantDatabase(DbContextOptions<GrantDatabase> options) : D
 
     internal DbSet<Continuation> Continuations => Set<Continuation>();
 
+    internal DbSet<Mapping> Mappings => Set<Mapping>();
+
+    internal sealed class Mapping
+    {
+        public required string Id { get; init; }
+        public required Guid Revision { get; init; }
+    }
+
     internal sealed class Registration
     {
         public required string Id { get; init; }
@@ -46,6 +54,7 @@ internal sealed class GrantDatabase(DbContextOptions<GrantDatabase> options) : D
     protected override void OnModelCreating(ModelBuilder builder)
     {
         builder.HasDefaultSchema(Schema);
+        builder.Entity<Mapping>().ToTable("mappings").HasKey(m => m.Id);
         builder.Entity<Registration>().ToTable("registrations").HasKey(r => r.Id);
         builder.Entity<Continuation>().ToTable("continuations").HasKey(c => c.Id);
         builder.Entity<Continuation>().HasIndex(c => c.ExpiresAt);

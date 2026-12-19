@@ -11,7 +11,7 @@ namespace MCPKoskino.Grants;
 
 /// <summary>Uses the authoritative PostgreSQL primary and the host's shared, separately protected key ring.</summary>
 internal sealed class PostgresGrantStore(DbContextOptions<GrantDatabase> options, IDataProtectionProvider protection,
-    PortalConfiguration graph, TimeProvider time) : IGrantStore
+    PortalConfiguration graph, TimeProvider time, IMappingRevisions revisions) : IGrantStore
 {
     private readonly Dictionary<string, PortalDefinition> portals = graph.Portals.Values
         .DistinctBy(p => p.Id).Where(p => p.OAuth != null).ToDictionary(p => p.Id);
@@ -38,7 +38,17 @@ internal sealed class PostgresGrantStore(DbContextOptions<GrantDatabase> options
         // Changes to the trust boundary make old records unreadable without creating a
         // second live key that could shadow a disconnect or account replacement.
         var key = Digest(new { principal, portalId, backendId });
-        var binding = Digest(new
+        var binding = TrustBinding(graph, portal, backend, oauth);
+        var protector = protection.CreateProtector("backend-grants-v1", key, binding);
+        return new PostgresGrant(options, time, backend, key, binding, protector, caller, transaction,
+            revisions.Assignment(portalId, backendId));
+    }
+
+    // Keep this contract stable for existing grant payloads. Permissions additionally
+    // require a live mapping revision, so changing only the tools preserves the grant.
+    internal static string TrustBinding(PortalConfiguration graph, PortalDefinition portal,
+        BackendDefinition backend, BackendAuthentication.OAuth oauth) =>
+        Digest(new
         {
             portal.Origin,
             portal.Policy,
@@ -56,9 +66,6 @@ internal sealed class PostgresGrantStore(DbContextOptions<GrantDatabase> options
             backend.Options.StorageTtl,
             OAuth = oauth
         });
-        var protector = protection.CreateProtector("backend-grants-v1", key, binding);
-        return new PostgresGrant(options, time, backend, key, binding, protector, caller, transaction);
-    }
 
     internal static string Digest<T>(T value) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
 }

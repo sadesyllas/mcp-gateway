@@ -22,7 +22,7 @@ internal sealed class CatalogPage
     internal byte[] Key { get; }
 
     internal CatalogPage(IDataProtectionProvider protection, PortalDefinition portal, CallerContext caller,
-        string? cursor, DateTimeOffset now)
+        string? cursor, DateTimeOffset now, IMappingRevisions? revisions)
     {
         var scope = JsonSerializer.SerializeToUtf8Bytes(new
         {
@@ -30,6 +30,7 @@ internal sealed class CatalogPage
             portal.Resource,
             portal.ApiAudiences,
             portal.Policy,
+            Revision = revisions?.Portal(portal.Id),
             Backends = portal.Backends.Select(b => new { b.Id, b.Code, b.Endpoint, b.AllowPrivate, b.Options, Auth = (object)b.Auth }),
             caller.Identity,
             caller.ApiAudience,

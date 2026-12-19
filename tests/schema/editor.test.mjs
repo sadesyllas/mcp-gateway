@@ -67,6 +67,7 @@ const probes = [
     ['defaults.json', '{"settings":{|}}', ['timeout', 'maxContinuationRounds'], { settings: { maxPages: 0 } }],
     ['backends/search.json', '{"auth":{"mode":|}}', ['"fixedHeaders"', '"opaqueHeaderRelay"', '"interactiveOAuth"'], { code: 'bad__code' }],
     ['policies/internal.json', '{"anyOf":[{"kind":|}]}', ['"delegated"', '"application"'], { anyOf: [] }],
+    ['portals/east.json', '{"backends":[{|}]}', ['backend', 'prefix', 'allow', 'deny'], { backends: [{ backend: 'search', prefix: 'bad_' }] }],
     ['portals/east.json', '{"oauth":{|}}', ['clientSecret', 'clients'], { origin: 'https://east.example.org/path' }]
 ];
 

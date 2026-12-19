@@ -40,6 +40,7 @@ internal sealed class ToolOperation(HttpContext http, PortalDefinition portal, B
         portal.Hosts,
         portal.ApiAudiences,
         portal.Policy,
+        Revision = http.RequestServices.GetRequiredService<IMappingRevisions>().Assignment(portal.Id, backend.Id),
         Proxy = portal.OAuth?.ClientId,
         reference?.AuthorizationId,
         caller.Identity,

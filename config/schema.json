@@ -10,6 +10,22 @@
   ],
   "$defs": {
     "id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$"},
+    "toolCode": {
+      "allOf": [{"$ref": "#/$defs/id"}],
+      "type": "string",
+      "pattern": "^(?!.*__)(?!.*_$).+$"
+    },
+    "assignment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["backend"],
+      "properties": {
+        "backend": {"$ref": "#/$defs/id", "description": "Trusted ID from backends/. Use each backend at most once per portal."},
+        "prefix": {"$ref": "#/$defs/toolCode", "description": "Defaults to the backend code. Use a unique prefix within this portal, without __ or a trailing underscore."},
+        "allow": {"$ref": "#/$defs/tokens", "description": "Further restrict the backend to these exact original names. Omit for no extra restriction. [] permits nothing."},
+        "deny": {"$ref": "#/$defs/tokens", "description": "Exclude additional original names. Omission or [] preserves all backend exclusions."}
+      }
+    },
     "token": {"type": "string", "pattern": "^[^\\s\\x00-\\x1f\\x7f-\\x9f]+$"},
     "tokens": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/token"}},
     "nonempty": {"$ref": "#/$defs/tokens", "minItems": 1},
@@ -265,10 +281,8 @@
           "description": "Stable backend ID matching the filename without .json. Use 1–64 ASCII letters, digits, _ or -, starting with a letter or digit."
         },
         "code": {
-          "allOf": [{"$ref": "#/$defs/id"}],
-          "type": "string",
-          "pattern": "^(?!.*__)(?!.*_$).+$",
-          "description": "Unique public tool prefix using ID syntax. No double underscore or trailing underscore."
+          "$ref": "#/$defs/toolCode",
+          "description": "Unique default tool prefix using ID syntax. No double underscore or trailing underscore."
         },
         "endpoint": {
           "$ref": "#/$defs/url",
@@ -432,8 +446,8 @@
         "backends": {
           "type": "array",
           "uniqueItems": true,
-          "items": {"$ref": "#/$defs/id"},
-          "description": "Ordered backend IDs from backends/. Use [] to expose an empty catalog."
+          "items": {"oneOf": [{"$ref": "#/$defs/id"}, {"$ref": "#/$defs/assignment"}]},
+          "description": "Ordered backend IDs or mappings with portal-specific prefixes and narrower tool filters. Use [] for an empty catalog."
         }
       },
       "title": "MCPKoskino portal"

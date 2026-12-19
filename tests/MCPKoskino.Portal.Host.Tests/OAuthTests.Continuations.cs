@@ -39,7 +39,7 @@ public sealed partial class OAuthTests
                 var answers = new JsonObject();
                 foreach (var request in previous["inputRequests"]!.AsObject())
                 {
-                    Assert.Contains("Backend find", (string?)request.Value!["params"]!["message"]);
+                    Assert.Contains($"Backend {name.Split("__")[0]}", (string?)request.Value!["params"]!["message"]);
                     answers[request.Key] = answers.Count == 0
                         ? JsonNode.Parse("""{"action":"accept","content":{"color":"red"}}""")
                         : JsonNode.Parse("""{"action":"decline"}""");

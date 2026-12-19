@@ -127,11 +127,36 @@ changes, drain the previous revision before opening traffic to the new one.
   a referencing portal's API registrations.
 - `portals/<id>.json` lists exact DNS authorities, a canonical HTTPS origin on
   one of those authorities, trusted API application GUIDs, a named policy and
-  ordered backend IDs. Use `[]` for a portal with no backends. East and west in
+  ordered [backend mappings](#portal-mappings). Use `[]` for a portal with no backends. East and west in
   the examples share a backend and a policy. Internal uses a single tenant.
 
 All three definition directories must exist. IDs match their filenames exactly.
 Unknown or repeated properties and explicit nulls fail validation.
+
+## Portal mappings
+
+Assign each backend ID at most once in a portal's `backends` array.
+An ID such as `"search"` and the object `{"backend":"search"}` both use
+the backend's code and effective policy. You can mix either form with
+[more restrictive assignments](../README.md#choose-the-tools-for-each-portal).
+The [internal portal](../config/examples/portals/internal.json) uses
+`tracker__get_issue` for the same backend that east assigns as `issue__get_issue`.
+An interactive backend needs [interactive sign-in](interactive.md#connect-backends)
+on that portal to contribute any tools.
+
+| Field | Rule |
+| --- | --- |
+| `backend` | Required exact ID from `backends/`. The definition owns destination, trust, credentials and limits. |
+| `prefix` | Optional public code for this portal. Use 1–64 ASCII letters, digits, hyphens or underscores, starting with a letter or digit. No `__` or trailing underscore. Default codes must be unique across definitions. Effective prefixes must be unique within the portal, ignoring case. |
+| `allow` | Optional additional list of exact, case-sensitive original names. A tool must pass both allowlists, even when the backend allows all. Omit for no additional restriction. An empty list permits nothing. |
+| `deny` | Optional additional list of original names to exclude. A deny on either side wins. An empty list leaves all backend exclusions in place. |
+
+Use unique nonblank entries without whitespace. Unknown properties, nulls and
+overrides such as `allowAll`, `auth` and `settings` fail validation. Mappings
+keep the same backend ID for [capacity limits](capacity.md) across portals.
+A single URL can host several IDs with separate credentials. OAuth grants
+remain separate per portal. Follow the [cutover procedure](grant-storage.md#mapping-changes)
+when changing assignments or filters.
 
 ## Ingress
 
@@ -300,7 +325,7 @@ rounds, storage and limit failures without exposing prompts or answers.
 
 The portal lists tools in ordinal order by public name. It excludes names
 that are empty, contain characters outside ASCII letters, digits, dot, dash
-and underscore, or exceed 128 characters with the code and `__` prefix.
+and underscore, or exceed 128 characters including the effective prefix and `__` separator.
 If a backend repeats a name, all copies from that backend are excluded.
 Allow and deny entries match the original name exactly, including case.
 For two accounts on the same endpoint, use distinct backend files, IDs,

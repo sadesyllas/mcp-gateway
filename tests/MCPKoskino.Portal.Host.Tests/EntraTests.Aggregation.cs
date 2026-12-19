@@ -89,6 +89,51 @@ public sealed partial class EntraTests
         Assert.Empty(target.Messages);
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task MappingDirectCallsAndDiscoveryUseTheSamePortalFilter(bool relay, bool workload)
+    {
+        if (relay)
+            WireBackend.Relay(graph);
+        graph.Edit("portals/east", p => p["backends"] = JsonNode.Parse("""
+            [{"backend":"search","prefix":"x","allow":["read","search","new"],"deny":["read"]}]
+            """));
+        graph.Edit("portals/west", p =>
+        {
+            p["apiAudiences"] = new JsonArray(Api);
+            p["backends"] = JsonNode.Parse("""[{"backend":"search","prefix":"y","allow":["read"]}]""");
+        });
+        await using var target = new WireBackend { Tools = WireBackend.ToolData("search", "read", "new") };
+        await target.StartAsync();
+        await using var portal = Create();
+        target.Attach(portal);
+        await portal.StartAsync(Cancellation);
+        using var client = BackendHttp(portal);
+        var token = Token(application: workload);
+        foreach (var (host, name, other) in new[] { ("east", "x__search", "read"), ("west", "y__read", "search") })
+        {
+            client.DefaultRequestHeaders.Host = host + ".example.org";
+            target.Messages.Clear();
+            foreach (var denied in new[] { name[..3] + other, name[..3] + "new", "find__search", host == "east" ? "y__read" : "x__search" })
+                Assert.NotNull((await WireBackend.SendAsync(client, token, denied, "seeded-relay"))["error"]);
+            Assert.Empty(target.Messages);
+            Assert.NotNull((await WireBackend.SendAsync(client, token, name, "seeded-relay", arguments: new()))["result"]);
+            Assert.Equal([name], Names(await WireBackend.SendAsync(client, token, credential: "seeded-relay")));
+            Assert.Equal(["server/discover", "tools/list", "tools/call", "server/discover", "tools/list"], target.Messages.Select(m => m.Method));
+            Assert.All(target.Messages, m =>
+            {
+                Assert.Equal(relay ? "Bearer seeded-relay" : "Bearer seeded-credential", m.Headers["Authorization"]);
+                Assert.False(m.Headers.ContainsKey("X-Backend-Token"));
+            });
+            var call = Assert.Single(target.Calls);
+            Assert.Equal(name[3..], call.Headers["MCP-Name"]);
+            Assert.Equal(name[3..], (string?)call.Body["params"]!["name"]);
+        }
+    }
+
     [Fact]
     public async Task CatalogDiscoveryHasFourSlotsAndDoesNotWaitForOneSourceBeforeStartingAnother()
     {

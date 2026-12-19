@@ -9,11 +9,6 @@ namespace MCPKoskino.Gateway;
 
 internal static class ToolCatalog
 {
-    internal static bool Allowed(BackendDefinition backend, string name) =>
-        name.Length > 0 && name.Length + backend.Code.Length + 2 <= 128 &&
-        name.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.') &&
-        (backend.Options.AllowAll || backend.Options.Allow.Contains(name)) && !backend.Options.Deny.Contains(name);
-
     // Check the upstream schema as data against a local meta-schema. Never
     // compile upstream references or resolve remote URLs while listing.
     private static bool ValidSchema(JsonElement schema) =>
@@ -41,7 +36,7 @@ internal static class ToolCatalog
                     throw new InvalidDataException();
 
                 var name = tool.Name;
-                if (string.IsNullOrEmpty(name) || !names.Add(name) || !Allowed(backend, name) ||
+                if (string.IsNullOrEmpty(name) || !names.Add(name) || !backend.Permits(name) ||
                     !ValidSchema(tool.InputSchema) || !ParameterHeaders.ValidLocations(tool.InputSchema) ||
                     (tool.OutputSchema is { } output && !ValidSchema(output)))
                 {

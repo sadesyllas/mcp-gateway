@@ -8,6 +8,18 @@ for its separate redirect requirements and verification history.
 
 The checks below establish front-door compatibility with an empty catalog.
 
+## Using a mapped catalog
+
+Use the public name from this portal's `tools/list` exactly, including the
+prefix and `__`. The [same backend](configuration.md#portal-mappings) can
+have a different prefix or a smaller set of tools on another portal.
+Direct calls face the same restrictions even without listing first.
+After a policy change discard old cursors and list again. Restart stale
+browser choices and check the new tool access before approving a retained
+connection. An unavailable tool or rejected continuation gives no assurance
+that a previous request had no effect. Verify the outcome before starting
+a new operation.
+
 ## Controlled evidence on 2026-12-18
 
 These checks used the installed CLIs in disposable profiles and Python in a

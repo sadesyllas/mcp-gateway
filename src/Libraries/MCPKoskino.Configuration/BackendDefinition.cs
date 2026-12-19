@@ -2,10 +2,23 @@ using System.Collections.Immutable;
 
 namespace MCPKoskino.Configuration;
 
-/// <summary>Resolved backend settings. A shared definition does not imply a shared grant.</summary>
+/// <summary>A portal assignment with its effective tool prefix (Code) and filters. Id identifies the trusted backend.</summary>
 public sealed record BackendDefinition(string Id, string Code, Uri Endpoint, bool AllowPrivate,
     BackendAuthentication Auth, BackendDefinition.Settings Options)
 {
+    /// <summary>Check the composed name and effective tool policy before discovery or dispatch.</summary>
+    public bool Permits(string name) =>
+        ValidName(name) && (Options.AllowAll || Options.Allow.Contains(name)) && !Options.Deny.Contains(name);
+
+    private bool ValidName(string name) =>
+        name.Length > 0 && name.Length + Code.Length + 2 <= 128 &&
+        name.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.');
+
+    /// <summary>Canonical original names for consent and policy binding.
+    /// These are exclusions with AllowAll and permitted names otherwise.</summary>
+    public IEnumerable<string> PolicyNames() =>
+        (Options.AllowAll ? Options.Deny : Options.Allow.Except(Options.Deny)).Where(ValidName).Order(StringComparer.Ordinal);
+
     /// <summary>Effective limits and exact original tool names after replacing list overrides.</summary>
     public sealed record Settings(TimeSpan MaxSessionTime, TimeSpan StorageTtl, TimeSpan Timeout,
         int MaxPages, int MaxBytes, int MaxTools, int MaxContinuationRounds, int MaxRequestedInputs,

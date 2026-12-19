@@ -68,11 +68,12 @@ export function guideExamples() {
         }
     }
     assert.deepEqual([...blocks.keys()].sort(),
-        ['docs/client-verification.md', 'docs/configuration.md', 'docs/interactive.md']);
+        ['README.md', 'docs/client-verification.md', 'docs/configuration.md', 'docs/interactive.md']);
     const backend = json(join(examples, 'backends/search.json'));
     backend.auth = blocks.get('docs/configuration.md');
     const portal = { ...json(join(examples, 'portals/east.json')), ...blocks.get('docs/interactive.md') };
     const clients = structuredClone(portal);
     clients.oauth.clients = blocks.get('docs/client-verification.md');
-    return [['backends/search.json', backend], ['portals/east.json', portal], ['portals/east.json', clients]];
+    const mapped = { ...json(join(examples, 'portals/east.json')), ...blocks.get('README.md') };
+    return [['portals/east.json', mapped], ['backends/search.json', backend], ['portals/east.json', portal], ['portals/east.json', clients]];
 }

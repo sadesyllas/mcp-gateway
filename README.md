@@ -33,6 +33,27 @@ The [private environment](docs/local-https.md#private-local-environment) guide
 covers migration and hidden credential prompts. The [OpenShift mount example](docs/configuration.md#openshift-file-mounts)
 uses the same image and independent application paths.
 
+## Choose the tools for each portal
+
+In a portal file, use an ordered list of trusted backend IDs and optional
+[mappings](docs/configuration.md#portal-mappings). For example, replace the
+`backends` property in [east](config/examples/portals/east.json) with this one.
+
+```json
+{
+  "backends": [
+    {"backend": "search", "prefix": "library", "allow": ["read"]},
+    "issues"
+  ]
+}
+```
+
+East now offers only `library__read` from the sample search backend when
+the service returns it. West still uses `find__search` and `find__read`.
+A mapping can only narrow access. Follow the [rollout steps](docs/grant-storage.md#mapping-changes)
+before upgrading or changing a live portal. Existing OAuth grants can be
+approved again without a provider login while they remain usable.
+
 ## Start with Docker Compose
 
 From the repository root, create a disposable PostgreSQL password and example

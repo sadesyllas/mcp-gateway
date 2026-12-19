@@ -114,6 +114,33 @@ public sealed class ConfigurationTests : IDisposable
     }
 
     [Fact]
+    public void MappingShorthandAndObjectResolveToOneBackendAndFiltersCannotWidenIt()
+    {
+        graph.Edit("portals/west", p => p["backends"] = JsonNode.Parse("""[{"backend":"search"}]"""));
+        var graph1 = graph.Load();
+        Assert.Same(graph1.Portals["west.example.org"].Backends.Single(), graph1.Portals["east.example.org"].Backends[0]);
+        graph.Edit("portals/east", p => p["backends"] = JsonNode.Parse("""
+            [{"backend":"search","prefix":"s","allow":["read","search","new","delete","Search"],"deny":["read"]},"issues"]
+            """));
+        graph.Edit("portals/west", p => p["backends"] = JsonNode.Parse("""[{"backend":"search","allow":[]}]"""));
+        foreach (var all in new[] { false, true })
+        {
+            graph.Edit("backends/search", b => b["settings"]!["allowAll"] = all);
+            var snapshot = graph.Load();
+            var east = snapshot.Portals["east.example.org"].Backends;
+            var west = snapshot.Portals["west.example.org"].Backends.Single();
+            Assert.Equal(["s", "issue"], east.Select(b => b.Code));
+            Assert.Equal("find", west.Code);
+            Assert.Same(west.Auth, east[0].Auth);
+            Assert.Equal(west.Endpoint, east[0].Endpoint);
+            Assert.False(east[0].Options.AllowAll);
+            Assert.Equal(all ? ["Search", "new", "search"] : new[] { "search" }, east[0].PolicyNames());
+            Assert.False(west.Options.AllowAll);
+            Assert.Empty(west.PolicyNames());
+        }
+    }
+
+    [Fact]
     public void ListOverridesReplaceDefaultsAndExplicitEmptyClearsThem()
     {
         graph.Edit("defaults", f =>

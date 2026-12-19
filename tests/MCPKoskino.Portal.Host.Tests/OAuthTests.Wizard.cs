@@ -91,6 +91,9 @@ public sealed partial class OAuthTests
     public async Task WizardBrowserSeparatesClientsUsersPortalsAndBackendsAtOneEndpoint()
     {
         SharedGraph();
+        graph.Edit("backends/alpha", b => b["settings"]!["allow"] = new JsonArray("search", "read"));
+        graph.Edit("portals/atlassian-mcp", p => p["backends"]![0] = JsonNode.Parse("""{"backend":"alpha","deny":["read"]}"""));
+        graph.Edit("portals/west", p => p["backends"]![0] = JsonNode.Parse("""{"backend":"alpha","prefix":"west","allow":["read"]}"""));
         await using var target = new WireBackend { Tools = WireBackend.ToolData("search", "read") };
         await target.StartAsync();
         using var oauth = new IndependentProvider { Revocation = RevokeEndpoint };
@@ -131,6 +134,12 @@ public sealed partial class OAuthTests
             {
                 await tab.GetByRole(AriaRole.Heading, new() { Name = backend }).WaitForAsync();
                 Assert.DoesNotContain("seeded-", await tab.ContentAsync());
+                if (backend == "alpha")
+                {
+                    var screen = await tab.InnerTextAsync("main");
+                    Assert.Contains(origin == West ? "Tool prefix west__" : "Tool prefix a__", screen);
+                    Assert.Contains(origin == West ? "Only read." : "Only search.", screen);
+                }
                 oauth.Registered = "registered-" + backend;
                 oauth.ExpectedCallback = origin + "signin-backend/" + backend;
                 oauth.Access = $"seeded-{label}-{backend}";
@@ -183,6 +192,10 @@ public sealed partial class OAuthTests
         var shared = await Login(page, SecondClient, "second", ["approve", "skip", "skip"]);
         await Visible(a, shared, ("a__search", "new-alpha"));
         var western = await Login(page, Client, "west", ["connect"], West);
+        target.Messages.Clear();
+        foreach (var (http, token, denied) in new[] { (west, western, "west__search"), (west, western, "a__search"), (a, shared, "a__read") })
+            Assert.NotNull((await WireBackend.SendAsync(http, token, denied))["error"]);
+        Assert.Empty(target.Messages);
         provider.UserId = otherUser;
         var another = await Login(independent, Client, "third", ["connect", "skip", "skip"]);
         provider.UserId = owner;
@@ -196,7 +209,7 @@ public sealed partial class OAuthTests
         await page.GetByText("Signed out", new() { Exact = false }).WaitForAsync();
         await List(a, all, HttpStatusCode.Unauthorized);
         await List(b, all, HttpStatusCode.Unauthorized);
-        await Visible(west, western, ("a__search", "west-alpha"));
+        await Visible(west, western, ("west__read", "west-alpha"));
         await Visible(a, shared, ("a__search", "new-alpha"));
         var back = await Login(page, Client, "retained", ["keep", "withdraw", "keep"]);
         // Signing back in restores the principal cookie. The old tab must still be fenced.
@@ -226,7 +239,7 @@ public sealed partial class OAuthTests
             Assert.Contains("reconnect", result["error"]!.ToJsonString(), StringComparison.OrdinalIgnoreCase);
         }
         Assert.Empty(target.Calls);
-        await Visible(west, western, ("a__search", "west-alpha"));
+        await Visible(west, western, ("west__read", "west-alpha"));
         await Visible(b, another, ("a__search", "third-alpha"));
         Assert.Equal(4L, await Sql("SELECT count(*) FROM backend_auth.grants"));
     }

@@ -77,12 +77,15 @@ public sealed partial class OAuthTests
         target.Attach(portal);
         using var client = Http(portal);
 
+        // Browser handoffs require the same mapping revision at both replicas.
+        await using var peer = await StartAsync(graph, provider);
+        using var entry = Http(peer);
         foreach (var failure in new[] { false, true })
         {
             target.Status = failure ? 503 : 403;
             var list = await WireBackend.SendAsync(client, reference);
             Assert.NotNull(list[failure ? "error" : "result"]);
-            var callback = await Begin(first, provider, null);
+            var callback = await Begin(entry, provider, null);
             using var page = await Send(client, callback.Path, callback.Cookies);
             page.EnsureSuccessStatusCode();
             var html = await page.Content.ReadAsStringAsync(Ct);

@@ -32,8 +32,8 @@ public static partial class ConfigurationLoader
         var backends = Definitions(directory, "backends", (root, id) =>
         {
             root.Object("version", "id", "code", "endpoint", "allowPrivate", "auth", "settings");
-            var code = root["code"].Identifier();
-            if (code.Contains("__", StringComparison.Ordinal) || code.EndsWith('_') || !codes.Add(code))
+            var code = ToolCode(root["code"]);
+            if (!codes.Add(code))
                 throw root["code"].Error("ambiguous tool code");
             var allowPrivate = !root["allowPrivate"].Missing && root["allowPrivate"].Boolean();
             var endpoint = Destination.Https(root["endpoint"], allowPrivate: allowPrivate);
@@ -55,7 +55,17 @@ public static partial class ConfigurationLoader
             var policy = Resolve(policies, root["policy"]);
             if (policy.AnyOf.Any(rule => rule.Audiences.Any(a => !audiences.Contains(a))))
                 throw root["policy"].Error("audience filter exceeds trusted registrations");
-            var ordered = root["backends"].List(item => Resolve(backends, item), allowEmpty: true);
+            var assigned = new HashSet<string>(StringComparer.Ordinal);
+            var prefixes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var ordered = root["backends"].List(item =>
+            {
+                var mapping = MapBackend(item, backends);
+                if (!assigned.Add(mapping.Id))
+                    throw item.Error("duplicate backend assignment");
+                if (!prefixes.Add(mapping.Code))
+                    throw item.Error("ambiguous tool prefix");
+                return mapping;
+            }, allowEmpty: true);
             var sources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var backend in ordered)
             {
@@ -76,6 +86,41 @@ public static partial class ConfigurationLoader
         if (lookup.Count == 0)
             throw new ConfigurationException("portals", "at least one portal is required");
         return new(proxies.ToFrozenSet(), lookup.ToFrozenDictionary(lookup.Comparer), warnings.ToImmutable());
+    }
+
+    private static string ToolCode(Field field)
+    {
+        var code = field.Identifier();
+        return code.Contains("__", StringComparison.Ordinal) || code.EndsWith('_')
+            ? throw field.Error("ambiguous tool code") : code;
+    }
+
+    // Resolve once. Each portal sees only its own effective policy while credentials,
+    // transport pools and admission limits continue to belong to the trusted ID.
+    private static BackendDefinition MapBackend(Field item, Dictionary<string, BackendDefinition> backends)
+    {
+        if (item.Element.ValueKind == JsonValueKind.String)
+            return Resolve(backends, item);
+
+        item.Object("backend", "prefix", "allow", "deny");
+        var backend = Resolve(backends, item["backend"]);
+        if (item["prefix"].Missing && item["allow"].Missing && item["deny"].Missing)
+            return backend;
+
+        var settings = backend.Options;
+        var restrict = !item["allow"].Missing;
+        var allow = item["allow"].List(f => f.Token(), optional: true, allowEmpty: true);
+        var deny = item["deny"].List(f => f.Token(), optional: true, allowEmpty: true);
+        return backend with
+        {
+            Code = item["prefix"].Missing ? backend.Code : ToolCode(item["prefix"]),
+            Options = settings with
+            {
+                AllowAll = settings.AllowAll && !restrict,
+                Allow = !restrict ? settings.Allow : settings.AllowAll ? allow : [.. settings.Allow.Intersect(allow)],
+                Deny = [.. settings.Deny.Union(deny)]
+            }
+        };
     }
 
     private static string ProxyAddress(Field field)

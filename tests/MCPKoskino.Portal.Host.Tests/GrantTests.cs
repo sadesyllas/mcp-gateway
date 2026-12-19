@@ -15,6 +15,7 @@ namespace MCPKoskino.Portal.Host.Tests;
 public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthDatabase>, IAsyncLifetime
 {
     private DbContextOptions<GrantDatabase> options = null!;
+    private MappingRevisions revisions = null!;
     private GrantDatabase db = null!;
     private readonly ExampleGraph graph = new();
     private readonly Clock clock = new();
@@ -61,6 +62,8 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
                     b["settings"] = new JsonObject { ["allow"] = new JsonArray("search") };
             });
         }
+        revisions = new MappingRevisions(graph.Load());
+        await revisions.InitializeAsync(db, Ct);
     }
 
     public async ValueTask DisposeAsync()
@@ -72,7 +75,7 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
 
     private IBackendGrant Open(CallerContext? caller = null, string portal = "east", string backend = "alpha",
         IDataProtectionProvider? protection = null) =>
-        new PostgresGrantStore(options, protection ?? ring, graph.Load(), clock)
+        new PostgresGrantStore(options, protection ?? ring, graph.Load(), clock, revisions)
             .Open(portal, backend, caller ?? user);
 
     private Task<GrantDatabase.Grant> Row() => db.Grants.AsNoTracking().SingleAsync(Ct);
@@ -157,6 +160,51 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
         Assert.Throws<InvalidOperationException>(() => Open(user with { Roles = [] }));
         Assert.Throws<InvalidOperationException>(() => Open(user with { OAuthClientId = "not-registered" }));
         Assert.Null(await Open(user with { Identity = user.Identity with { Environment = "other" } }).ReadAsync(Ct));
+    }
+
+    [Fact]
+    public async Task MappingRevisionsPreserveEquivalentAssignmentsAndOtherPortalApprovals()
+    {
+        var east = await Connect(Open());
+        var west = await Connect(Open(portal: "west"));
+        async Task Reload(string assignment)
+        {
+            graph.Edit("portals/east", p => p["backends"]![0] = JsonNode.Parse(assignment));
+            revisions = new MappingRevisions(graph.Load());
+            await revisions.InitializeAsync(db, Ct);
+            var unaffected = await Open(portal: "west").ReadAsync(Ct);
+            Assert.True(unaffected!.Approved);
+            Assert.Equal(west.Generation, unaffected.Generation);
+        }
+
+        await Reload("""{"backend":"alpha"}""");
+        Assert.True((await Open().ReadAsync(Ct))!.Approved);
+        await Reload("""{"backend":"alpha","prefix":"a","allow":["search","other"],"deny":["absent"]}""");
+        Assert.True((await Open().ReadAsync(Ct))!.Approved);
+        await Reload("""{"backend":"alpha","prefix":"local"}""");
+        var retained = await Open().ReadAsync(Ct);
+        Assert.Equal(east.Generation, retained!.Generation);
+        Assert.False(retained.Approved);
+        Assert.Null(retained.Access(Now));
+        Assert.Null(await Open().TryLeaseAsync(retained.Version, TimeSpan.FromMinutes(1), Ct));
+        await Reload("\"alpha\"");
+        Assert.False((await Open().ReadAsync(Ct))!.Approved);
+    }
+
+    [Fact]
+    public async Task MappingLegacyApprovalCannotReleaseTokensBeforeReapproval()
+    {
+        var current = await Connect(Open());
+        var row = await Row();
+        // Install the prior protected client-only format over the same grant.
+        var purpose = "permissions:" + PostgresGrantStore.Digest(new { current.Generation, current.Account, current.Scopes });
+        var legacy = ring.CreateProtector("backend-grants-v1", row.Owner, row.Binding, purpose)
+            .Protect(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new[] { PostgresGrantStore.Digest(user.ClientKey) }));
+        await db.Grants.ExecuteUpdateAsync(update => update.SetProperty(g => g.Permissions, legacy), Ct);
+        var grant = Open();
+        Assert.False((await grant.ReadAsync(Ct))!.Approved);
+        Assert.True(await grant.ApproveAsync(current.Generation, Ct));
+        Assert.Equal(current.Access(Now), (await Open().ReadAsync(Ct))!.Access(Now));
     }
 
     [Fact]
@@ -404,7 +452,7 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
     {
         var interceptor = new LostCommitReply();
         var faulty = new DbContextOptionsBuilder<GrantDatabase>(options).AddInterceptors(interceptor).Options;
-        var owner = new PostgresGrantStore(faulty, ring, graph.Load(), clock).Open("east", "alpha", user);
+        var owner = new PostgresGrantStore(faulty, ring, graph.Load(), clock, revisions).Open("east", "alpha", user);
         var replica = Open();
         var original = await Connect(replica);
         var lease = await owner.TryLeaseAsync(original.Version, TimeSpan.FromSeconds(30), Ct);

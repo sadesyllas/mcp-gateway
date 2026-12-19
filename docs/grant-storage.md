@@ -1,6 +1,6 @@
 # Backend grant storage
 
-An OAuth-enabled deployment with a header or interactive backend uses the existing
+An OAuth-enabled deployment uses the existing
 `oauth_database` file and [protected PostgreSQL key ring](interactive.md#shared-state-and-rollout).
 Keep the same portal secret mounts in Compose and OpenShift. Empty catalogs
 and direct-only deployments need no additional secrets. The storage adapter
@@ -24,6 +24,41 @@ needs schema creation and migration privileges during setup, and read and
 write access to both sets of tables. Restrict other users' schema privileges.
 Readiness checks the required tables. Inspect migration failures and
 dependency telemetry before reopening traffic.
+
+## Mapping changes
+
+Before upgrading or changing the graph, validate the entire configuration,
+stop traffic and drain **all** old writers. Start one replica with the new
+graph and check readiness before starting peers with that exact graph.
+Use a dedicated database for one complete graph. Never start a partial graph
+or a different revision against the serving database, even for a test.
+`--validate` does not publish changes.
+
+On startup the portal reconciles `backend_auth.mappings` under a transaction
+lock, including when a portal has no assignments. Each continuously present
+assignment keeps a random revision keyed by a digest of portal, backend,
+trust, effective prefix and tool policy. Removed or changed assignments lose
+their revision. Rolling the configuration back or adding a mapping again
+creates a fresh revision. Other portals keep their own approvals. A change
+to the ordered assignments also invalidates pending browser forms. Restart
+login and relist tools after cutover.
+
+The first upgrade from client-only permissions requires fresh consent for
+each client. Usable provider grants keep their existing deadlines. A prefix
+or tool access change also requires approval again. No provider token is
+available to that client until it approves. Changing trust or credential
+ownership may instead require a full reconnect.
+
+Roll back configuration only on a mapping-aware host with the current
+database. Fence older binaries from the database, since they cannot enforce
+these permissions. If the deployment will stop using PostgreSQL entirely,
+first start a drained revision with empty assignments on all portals and
+the database still mounted. Verify `SELECT count(*) FROM backend_auth.mappings`
+returns zero before detaching the database. Keep old writers stopped.
+For direct-only deployments with shared cursor keys, allow two minutes
+after draining to expire outstanding cursors before restoring earlier rules.
+Never roll back data to restore a mapping. Follow the recovery procedure
+below after any possible loss of acknowledged changes.
 
 ## Lifecycle
 

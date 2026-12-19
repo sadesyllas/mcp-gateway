@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace MCPKoskino.OAuth;
 
-internal sealed class InteractionStore(OAuthStore store, IDataProtectionProvider protection, TimeProvider time)
+internal sealed class InteractionStore(OAuthStore store, IDataProtectionProvider protection, TimeProvider time, IMappingRevisions revisions)
 {
     internal sealed record Pending(string Query, string? ClientId, DateTimeOffset Deadline, CallerContext? Caller = null,
         string? Session = null, CallerContext? Direct = null, BackendWizard.Selection? Selection = null,
@@ -108,7 +108,7 @@ internal sealed class InteractionStore(OAuthStore store, IDataProtectionProvider
         var id = Digest(key);
         var config = portal.OAuth!;
         return (id, protection.CreateProtector("interactive-v1", portal.Id, portal.Resource.AbsoluteUri,
-            config.ClientId.ToString(), config.Audience.ToString(), stage, id));
+            config.ClientId.ToString(), config.Audience.ToString(), revisions.Portal(portal.Id), stage, id));
     }
 
     internal async Task SaveAsync(PortalDefinition portal, string stage, string key, Pending pending, CancellationToken ct)

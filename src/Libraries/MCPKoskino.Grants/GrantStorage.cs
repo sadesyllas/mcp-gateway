@@ -12,18 +12,23 @@ public static class GrantStorage
     public static void AddGrants(this IServiceCollection services, PortalConfiguration graph, string connection, string migrationConnection)
     {
         var grants = graph.Portals.Values.Any(p => p.OAuth != null && p.Backends.Any(b => b.Auth is BackendAuthentication.OAuth));
-        if (!grants && !graph.Portals.Values.Any(p => p.Backends.Any(b => b.Auth is BackendAuthentication.Headers)))
-            return;
-        services.AddSingleton(GrantDatabase.Options(connection));
-        services.AddSingleton<IContinuationStore, PostgresContinuations>();
+        // Reconcile removals even when the final mapping disappears.
+        var revisions = new MappingRevisions(graph);
+        services.AddSingleton<IMappingRevisions>(revisions);
+        var options = GrantDatabase.Options(connection);
+        if (grants || graph.Portals.Values.Any(p => p.Backends.Any(b => b.Auth is BackendAuthentication.Headers)))
+        {
+            services.AddSingleton(options);
+            services.AddSingleton<IContinuationStore, PostgresContinuations>();
+        }
         if (grants)
         {
             services.AddSingleton<IGrantStore, PostgresGrantStore>();
             services.AddSingleton<IBackendRegistrationStore, PostgresRegistrations>();
         }
         services.AddHostedService(provider => new GrantCleanup(
-            provider.GetRequiredService<DbContextOptions<GrantDatabase>>(), provider.GetRequiredService<TimeProvider>(),
-            provider.GetRequiredService<Observability.PortalTelemetry>(), GrantDatabase.Options(migrationConnection)));
+            options, provider.GetRequiredService<TimeProvider>(),
+            provider.GetRequiredService<Observability.PortalTelemetry>(), GrantDatabase.Options(migrationConnection), revisions));
     }
 
     /// <summary>Join a short browser action on the same primary. The caller owns commit or rollback.
@@ -39,7 +44,7 @@ public static class GrantStorage
         await using var db = new GrantDatabase(options);
         try
         {
-            await db.Database.ExecuteSqlRawAsync("SELECT 1 FROM backend_auth.continuations WHERE false FOR UPDATE", ct);
+            await db.Database.ExecuteSqlRawAsync("SELECT 1 FROM backend_auth.continuations, backend_auth.mappings WHERE false FOR UPDATE", ct);
             if (services.GetService<IGrantStore>() != null)
                 await db.Database.ExecuteSqlRawAsync("SELECT 1 FROM backend_auth.grants, backend_auth.logins, backend_auth.registrations WHERE false FOR UPDATE", ct);
             return true;

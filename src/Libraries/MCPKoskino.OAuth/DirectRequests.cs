@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace MCPKoskino.OAuth;
 
-internal sealed class DirectRequests(OAuthStore store, IDataProtectionProvider protection, TimeProvider time)
+internal sealed class DirectRequests(OAuthStore store, IDataProtectionProvider protection, TimeProvider time, IMappingRevisions revisions)
 {
     internal sealed record Request(string Handle, CallerContext Caller, DateTimeOffset Deadline);
 
@@ -19,6 +19,9 @@ internal sealed class DirectRequests(OAuthStore store, IDataProtectionProvider p
         Digest($"{portal.Id}|{portal.Resource}|{portal.OAuth!.ClientId}|{portal.OAuth.Audience}|" +
             $"{user.Environment}|{user.TenantId}|{user.ObjectId}") + ".";
 
+    private string CurrentPrefix(PortalDefinition portal, CallerContext.Principal user) =>
+        Prefix(portal, user) + revisions.Portal(portal.Id) + ".";
+
     private IDataProtector Protector(PortalDefinition portal, string id) =>
         protection.CreateProtector("direct-request-v1", portal.OAuth!.ClientId.ToString(), portal.OAuth.Audience.ToString(), id);
 
@@ -26,7 +29,7 @@ internal sealed class DirectRequests(OAuthStore store, IDataProtectionProvider p
     {
         // At most one row per verified application per user. Re-listing cannot replace a live
         // selection or extend its deadline. Each subsequent transaction gets a new handle.
-        var id = Prefix(portal, caller.Identity) + Digest(caller.ClientKey);
+        var id = CurrentPrefix(portal, caller.Identity) + Digest(caller.ClientKey);
         var now = time.GetUtcNow();
         var end = now + OAuthProxy.InteractionLifetime;
         var deadline = caller.ExpiresAt < end ? caller.ExpiresAt : end;
@@ -42,7 +45,7 @@ internal sealed class DirectRequests(OAuthStore store, IDataProtectionProvider p
     internal async Task<List<Request>> FindAsync(PortalDefinition portal, CallerContext.Principal user,
         CancellationToken ct, string? consume = null)
     {
-        var prefix = Prefix(portal, user);
+        var prefix = CurrentPrefix(portal, user);
         var now = time.GetUtcNow();
         var rows = await store.Interactions.AsNoTracking().Where(r => r.Id.StartsWith(prefix) && r.ExpiresAt > now)
             .OrderByDescending(r => r.ExpiresAt).ThenBy(r => r.Id).Take(16).ToArrayAsync(ct);

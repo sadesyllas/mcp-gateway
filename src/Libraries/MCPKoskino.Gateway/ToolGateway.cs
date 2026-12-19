@@ -15,7 +15,7 @@ namespace MCPKoskino.Gateway;
 
 /// <summary>Stateless MCP handlers. Invoke only after routing and portal authorization.</summary>
 public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient clients, CatalogHealth health,
-    IDataProtectionProvider protection, TimeProvider time) : IDisposable
+    IDataProtectionProvider protection, TimeProvider time, IMappingRevisions? revisions = null) : IDisposable
 {
     private const int BackendConcurrency = 16;
     private readonly PartitionedRateLimiter<string> backends = BackendLimit(BackendConcurrency);
@@ -75,7 +75,7 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
         var portal = Portal;
         var caller = Http.Features.GetRequiredFeature<CallerContext>();
         var page = new CatalogPage(protection, portal, caller,
-            parameters?.Cursor, time.GetUtcNow());
+            parameters?.Cursor, time.GetUtcNow(), revisions);
         // HttpContext isn't thread safe. Workers only read this snapshot and
         // select their own explicitly mapped fields from it.
         var headers = new HeaderDictionary(Http.Request.Headers.ToDictionary(StringComparer.OrdinalIgnoreCase)) { IsReadOnly = true };
@@ -112,7 +112,7 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
                 if (!call.Name.StartsWith(prefix, StringComparison.Ordinal))
                     continue;
                 var name = call.Name[prefix.Length..];
-                if (!ToolCatalog.Allowed(backend, name))
+                if (!backend.Permits(name))
                     break;
                 var request = new Request(Portal, Http.Features.GetRequiredFeature<CallerContext>(), Http.Request.Headers, Http.RequestAborted);
                 var invocation = new ToolOperation(Http, Portal, backend, name, call, message, time);
