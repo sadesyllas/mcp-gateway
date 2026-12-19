@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M4 — Revocation and client compatibility
-- **Next action:** Resume [interactive client checks](docs/client-verification.md#live-tenant-checks-on-2026-12-19) with the test user present.
-- **Blocker:** [B001](DECISIONS.md) requires Entra user sign-in to verify the proxy exchange, reference sessions and delegated handoff.
-- **Verification:** Release build, 181 tests, format and package checks passed. Claude Code, Codex and Python passed live workload checks and reached Entra sign-in.
+- **Next action:** Restart the private stack and retry Codex login when the user confirms the proxy Web redirect is registered.
+- **Blocker:** [B001](DECISIONS.md) remains open after Entra rejected the proxy redirect with AADSTS50011.
+- **Verification:** Both replicas passed readiness. The [live workload checks](docs/client-verification.md#live-tenant-checks-on-2026-12-19) passed. Codex login stopped before the proxy exchange.
 
 ## Tracking
 
