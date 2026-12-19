@@ -13,7 +13,7 @@ namespace MCPKoskino.OAuth;
 internal sealed class InteractionStore(OAuthStore store, IDataProtectionProvider protection, TimeProvider time)
 {
     internal sealed record Pending(string Query, string? ClientId, DateTimeOffset Deadline, CallerContext? Caller = null,
-        string? Session = null);
+        string? Session = null, CallerContext? Direct = null, BackendWizard.Selection? Selection = null);
 
     internal static string RandomValue() => WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
 

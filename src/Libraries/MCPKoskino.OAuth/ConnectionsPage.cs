@@ -9,6 +9,7 @@ using MCPKoskino.Identity;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using OpenIddict.Abstractions;
 using OpenIddict.EntityFrameworkCore.Models;
 
@@ -98,7 +99,8 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
     internal async Task ShowAsync(HttpContext http, PortalDefinition portal, InteractionStore.Pending pending)
     {
         var user = pending.Caller!.Identity;
-        var body = new StringBuilder("<p>No backends are connected.</p>");
+        var body = new StringBuilder(BackendWizard.Enabled(portal)
+            ? "<p>Select a pending client to review backend access.</p>" : "<p>No backends are connected.</p>");
         if (health.IsDegraded(portal))
             body.Append("<p>This replica recently had trouble listing tools for this portal. Some tools may be missing. Try listing again.</p>");
         await AppendSessionsAsync(http, portal, pending, body);
@@ -151,6 +153,7 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
             if (form["client"] is not [string handle] || handle.Length != 43 ||
                 await requests.FindAsync(portal, caller.Identity, ct, handle) is not [var client])
                 return;
+            pending = pending with { Direct = client.Caller, Deadline = client.Deadline < pending.Deadline ? client.Deadline : pending.Deadline };
             summary = $"Selected {client.Caller.EntraApplicationId:D}. No backends are connected. List tools again in your client.";
         }
         await transaction.CommitAsync(ct);
@@ -162,10 +165,15 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
         InteractionStore.ClearForm(http, "connections", form);
         if (pending.Session is not null)
             http.Response.Cookies.Delete(SessionCookie + pending.Session, new CookieOptions { Secure = true, Path = "/" });
+        if (pending.Direct != null && BackendWizard.Enabled(portal))
+        {
+            await http.RequestServices.GetRequiredService<BackendWizard>().ShowAsync(http, portal, pending);
+            return;
+        }
         await PageAsync(http, $"<p>{summary}</p><a href=\"/connections\">Manage connections</a>");
     }
 
-    private static Task PageAsync(HttpContext http, string body)
+    internal static Task PageAsync(HttpContext http, string body)
     {
         http.Response.StatusCode = StatusCodes.Status200OK;
         http.Response.Headers["Referrer-Policy"] = "strict-origin";

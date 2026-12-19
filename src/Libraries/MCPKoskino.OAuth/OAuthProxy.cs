@@ -65,6 +65,11 @@ public static class OAuthProxy
         services.AddScoped<InteractionStore>();
         services.AddScoped<DirectRequests>();
         services.AddScoped<ConnectionsPage>();
+        if (portals.Any(BackendWizard.Enabled))
+        {
+            services.AddScoped<BackendWizard>();
+            Backends.BackendOAuth.Register(services);
+        }
         services.AddScoped<ClientMetadata>();
         services.AddHttpClient(nameof(ClientMetadata), client =>
         {

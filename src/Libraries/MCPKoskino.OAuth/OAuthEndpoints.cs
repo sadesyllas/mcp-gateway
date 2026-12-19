@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 using MCPKoskino.Configuration;
+using MCPKoskino.Core;
 using MCPKoskino.Identity;
 using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Authentication;
@@ -50,6 +51,9 @@ public static class OAuthEndpoints
             "/token" => Operation.Token,
             "/revoke" => Operation.Revoke,
             "/connections" => Operation.Connections,
+            "/connections/backend" => Operation.Link,
+            _ when request.Path.StartsWithSegments("/signin-backend") ||
+                request.Path.StartsWithSegments("/connections/complete") => Operation.Callback,
             _ when request.Path.StartsWithSegments("/signin-entra") => Operation.Callback,
             _ when request.Path.StartsWithSegments("/.well-known") => Operation.Discovery,
             _ => (Operation?)null
@@ -86,6 +90,20 @@ public static class OAuthEndpoints
                     await http.Response.WriteAsJsonAsync(metadata, http.RequestAborted);
                     return;
                 }
+                if (BackendWizard.Enabled(portal) && !request.Headers.ContainsKey("Authorization"))
+                {
+                    if (path == "/connections/backend" && await FormAsync(http) is { } choice)
+                    {
+                        await http.RequestServices.GetRequiredService<BackendWizard>().ChooseAsync(http, portal, choice);
+                        return;
+                    }
+                    if (HttpMethods.IsGet(request.Method) && (request.Path.StartsWithSegments("/signin-backend") ||
+                        request.Path.StartsWithSegments("/connections/complete")))
+                    {
+                        await http.RequestServices.GetRequiredService<BackendWizard>().ReturnAsync(http, portal);
+                        return;
+                    }
+                }
                 if (path == "/connections" && !request.QueryString.HasValue && !request.Headers.ContainsKey("Authorization"))
                 {
                     if (HttpMethods.IsGet(request.Method))
@@ -119,7 +137,7 @@ public static class OAuthEndpoints
             await ErrorAsync(http, "invalid_request");
         }
         catch (Exception ex) when (!http.Response.HasStarted && !http.RequestAborted.IsCancellationRequested &&
-            (OAuthStore.IsUnavailable(ex) || ex is HttpRequestException or CryptographicException or InvalidOperationException))
+            (OAuthStore.IsUnavailable(ex) || ex is HttpRequestException or CryptographicException or InvalidOperationException or GrantStoreException or System.Text.Json.JsonException))
         {
             Unavailable(http.Response);
         }
@@ -250,7 +268,8 @@ public static class OAuthEndpoints
             return false;
         var pending = await http.RequestServices.GetRequiredService<InteractionStore>()
             .TakeFormAsync(http, portal, "wizard", form);
-        if (pending?.Caller is null)
+        if (pending?.Caller is null || BackendWizard.Enabled(portal) &&
+            !http.RequestServices.GetRequiredService<BackendWizard>().Matches(http, portal, pending.Caller))
             return false;
         InteractionStore.ClearForm(http, "wizard", form);
         http.Features.Set(pending);

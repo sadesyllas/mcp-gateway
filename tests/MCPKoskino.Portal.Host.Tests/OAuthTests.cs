@@ -336,15 +336,13 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
     private Task<HttpResponseMessage> Finish((string Csrf, string Cookie) wizard, string action = "finish") =>
         Send(first, "/finish", wizard.Cookie, new() { ["action"] = action, ["csrf"] = wizard.Csrf });
 
-    [Fact]
-    public async Task BrowserPostsCanonicalOriginWithoutDisclosingSignInParameters()
+    private async Task<WebApplication> BrowserEndpoints(IndependentProvider? oauth = null)
     {
-        await using var portal = await StartAsync(graph, provider, https: true);
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
         builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0,
             listen => listen.UseHttps(Path.Combine(graph.Secrets, "oauth_signing.pfx"))));
-        await using var endpoints = builder.Build();
+        var endpoints = builder.Build();
         endpoints.MapGet("/" + Tenant + "/oauth2/v2.0/authorize", (HttpRequest request) =>
         {
             provider.Nonce = request.Query["nonce"];
@@ -353,19 +351,66 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
                 request.Query["state"].ToString()));
         });
         endpoints.MapGet("/return", () => Results.Text("Client received the result"));
+        if (oauth != null)
+            endpoints.MapGet("/authorize", (HttpRequest request) =>
+            {
+                Assert.Equal(0, request.Headers.Cookie.Count);
+                Assert.Equal(0, request.Headers.Referer.Count);
+                return Results.Redirect(oauth.Accept(new Uri(BackendAuthorize + request.QueryString)));
+            });
         await endpoints.StartAsync(Ct);
+        return endpoints;
+    }
 
-        // Route all three HTTPS origins to loopback while retaining browser-generated
+    private static Task<IBrowser> Browser(IPlaywright playwright, WebApplication portal, WebApplication endpoints)
+    {
+
+        // Route all HTTPS origins to loopback while retaining browser-generated
         // cookies, Origin and Referer headers throughout the real redirect chain.
         var appPort = new Uri(Assert.Single(portal.Urls)).Port;
         var testPort = new Uri(Assert.Single(endpoints.Urls)).Port;
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await playwright.Chromium.LaunchAsync(new()
+        return playwright.Chromium.LaunchAsync(new()
         {
             Channel = Environment.GetEnvironmentVariable("MCPKOSKINO_BROWSER_CHANNEL") ?? "chrome",
             Args = ["--no-proxy-server", $"--host-resolver-rules=MAP {Host} 127.0.0.1:{appPort}, " +
-                $"MAP login.microsoftonline.com 127.0.0.1:{testPort}, MAP client.example.org 127.0.0.1:{testPort}, MAP * ~NOTFOUND"]
+                $"MAP login.microsoftonline.com 127.0.0.1:{testPort}, MAP client.example.org 127.0.0.1:{testPort}, MAP login.example.org 127.0.0.1:{testPort}, MAP * ~NOTFOUND"]
         });
+    }
+
+    [Fact]
+    public async Task BackendBrowserCompletesTheProviderRedirectBeforeIssuingACode()
+    {
+        BackendGraph();
+        await using var portal = await StartAsync(graph, provider, https: true);
+        using var oauth = new IndependentProvider();
+        oauth.Attach(portal);
+        await using var endpoints = await BrowserEndpoints(oauth);
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await Browser(playwright, portal, endpoints);
+        var page = await browser.NewPageAsync(new() { IgnoreHTTPSErrors = true });
+        page.SetDefaultTimeout(10000);
+        var parameters = Request();
+        parameters["redirect_uri"] = WebRedirect;
+        await page.GotoAsync(QueryHelpers.AddQueryString(Origin + "authorize", parameters));
+        await page.GetByRole(AriaRole.Button, new() { Name = "Allow and connect" }).ClickAsync();
+        await page.WaitForURLAsync(Origin + "connections/complete/*");
+        Assert.DoesNotContain("seeded-", await page.ContentAsync());
+        Assert.Equal(0L, await Sql("""SELECT count(*) FROM "OpenIddictTokens" """));
+        Assert.Equal(1, oauth.Exchanges);
+        await page.GetByRole(AriaRole.Button, new() { Name = "Finish" }).ClickAsync();
+        await page.WaitForURLAsync(WebRedirect + "?*");
+        Assert.DoesNotContain("seeded-independent", page.Url);
+        Assert.True(QueryHelpers.ParseQuery(new Uri(page.Url).Query).ContainsKey("code"));
+        Assert.True((await SearchGrant(portal).ReadAsync(Ct))!.Approved);
+    }
+
+    [Fact]
+    public async Task BrowserPostsCanonicalOriginWithoutDisclosingSignInParameters()
+    {
+        await using var portal = await StartAsync(graph, provider, https: true);
+        await using var endpoints = await BrowserEndpoints();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await Browser(playwright, portal, endpoints);
         var page = await browser.NewPageAsync(new() { IgnoreHTTPSErrors = true });
         page.SetDefaultTimeout(10000);
         foreach (var action in new[] { "Finish", "Cancel" })

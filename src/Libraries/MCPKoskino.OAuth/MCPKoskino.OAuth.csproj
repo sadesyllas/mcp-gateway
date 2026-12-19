@@ -12,6 +12,7 @@
     <PackageReference Include="OpenIddict.Server.AspNetCore" />
     <PackageReference Include="OpenIddict.Validation.AspNetCore" />
     <PackageReference Include="OpenIddict.Validation.ServerIntegration" />
+    <ProjectReference Include="../MCPKoskino.Backends/MCPKoskino.Backends.csproj" />
     <ProjectReference Include="../MCPKoskino.Identity/MCPKoskino.Identity.csproj" />
     <ProjectReference Include="../MCPKoskino.Observability/MCPKoskino.Observability.csproj" />
   </ItemGroup>

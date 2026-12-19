@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M9 — One interactive backend
-- **Next action:** Implementer: add provider discovery, registration and browser consent, then run M9 checks.
+- **Next action:** Implementer: prepare the local read-only client and rerun checks including registration recovery.
 - **Blocker:** Live registration, site selection and sign-in need coordination after controlled tests.
-- **Verification:** Release build passed with managed credential selection. Public Atlassian v2 metadata advertises S256 and dynamic registration.
+- **Verification:** 319 Linux tests passed including Chromium. Rerun after changes to registration recovery and summary text.
 
 ## Tracking
 

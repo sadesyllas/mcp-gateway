@@ -167,11 +167,27 @@ internal static class EntraSignIn
             return;
         }
 
+        if (BackendWizard.Enabled(portal))
+        {
+            var wizard = http.RequestServices.GetRequiredService<BackendWizard>();
+            wizard.Bind(http, portal, caller);
+            if (pending.ClientId != null)
+            {
+                await wizard.ShowAsync(http, portal, pending);
+                return;
+            }
+        }
         if (pending.ClientId is null)
         {
             await http.RequestServices.GetRequiredService<ConnectionsPage>().ShowAsync(http, portal, pending);
             return;
         }
+        await FinishPageAsync(http, portal, pending, "No backends will be connected.");
+    }
+
+    internal static async Task FinishPageAsync(HttpContext http, PortalDefinition portal, InteractionStore.Pending pending,
+        string summary)
+    {
         var csrf = await http.RequestServices.GetRequiredService<InteractionStore>()
             .IssueFormAsync(http, portal, "wizard", pending);
         // A no-referrer document posts Origin: null. Keep the same-origin form verifiable
@@ -183,8 +199,8 @@ internal static class EntraSignIn
             <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
             <title>Authorize MCPKoskino</title>
             <main><h1>Authorize MCPKoskino</h1>
-            <p>Allow <strong>{HtmlEncoder.Default.Encode(pending.ClientId)}</strong> to access this portal?</p>
-            <p>No backends will be connected. Return to your client after finishing.</p>
+            <p>Allow <strong>{HtmlEncoder.Default.Encode(pending.ClientId!)}</strong> to access this portal?</p>
+            <p>{HtmlEncoder.Default.Encode(summary)} Return to your client after finishing.</p>
             <p>If your client stopped waiting, cancel and restart login in the client.
             You can manage this session later at <a href="/connections">Connections</a>.</p>
             <form method="post" action="/finish">

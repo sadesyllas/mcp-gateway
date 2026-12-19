@@ -118,6 +118,8 @@ public sealed partial class OAuthTests
         Assert.NotNull(await grant.TryLeaseAsync(record.Version, TimeSpan.FromMinutes(1), Ct));
         var state = await grant.BeginAsync("browser", "seeded-verifier", Ct);
         Assert.NotNull(state);
+        await a.Services.GetRequiredService<IBackendRegistrationStore>().GetOrRegisterAsync("bound",
+            _ => Task.FromResult("seeded-public-id"), Ct);
         await database.BackupAsync(db.Database, Ct);
 
         using var revoked = await Revoke(first, token);
@@ -132,6 +134,7 @@ public sealed partial class OAuthTests
         await using var check = new NpgsqlCommand("""
             SELECT EXISTS (SELECT FROM "OpenIddictTokens" WHERE "Status" = 'valid' AND "Type" LIKE '%access_token')
                 AND EXISTS (SELECT FROM "OpenIddictTokens" WHERE "Status" = 'valid' AND "Type" LIKE '%authorization_code')
+                AND EXISTS (SELECT FROM backend_auth.registrations)
                 AND EXISTS (SELECT FROM backend_auth.grants)
                 AND EXISTS (SELECT FROM backend_auth.logins)
             """, isolated);
@@ -141,6 +144,8 @@ public sealed partial class OAuthTests
         Assert.Equal(true, await purge.ExecuteScalarAsync(Ct));
         File.WriteAllText(Path.Combine(graph.Secrets, "oauth_database"), restored);
         await using var reopened = await StartAsync(graph, provider);
+        Assert.Equal("fresh", await reopened.Services.GetRequiredService<IBackendRegistrationStore>()
+            .GetOrRegisterAsync("bound", _ => Task.FromResult("fresh"), Ct));
         using var http = Http(reopened);
         await List(http, token, HttpStatusCode.Unauthorized);
         using var rejected = await http.PostAsync("/token", new FormUrlEncodedContent(Redemption(code, Client)), Ct);
