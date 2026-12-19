@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M10 — Refresh and recovery
-- **Next action:** Reviewer: review M10 with `spec-review` and verify [R34](REVIEW.md) at `63b8227`.
-- **Blocker:** None.
-- **Verification:** Release, format, dependencies, seeded log checks, 56 focused Linux and eight Python tests passed. One Entra telemetry test failed initially and passed alone and in the unchanged 390-test rerun. Kestrel verified the form and lost replies. [Supervised Cloudflare refresh](docs/cloudflare.md#refresh-on-2026-12-19) was not repeated.
+- **Next action:** Await user direction before any further `spec-exec` fixes for [R34 and R36](REVIEW.md).
+- **Blocker:** Independent review after takeover found two refresh failures. Automatic iteration stopped at M10 under [B004](DECISIONS.md).
+- **Verification:** At `e7612d2`, Release, format, 109 focused Linux tests, eight Python tests and seeded log checks passed. Three additional timing probes failed and two controls passed. Verified the 390-test rerun and [supervised Cloudflare evidence](docs/cloudflare.md#refresh-on-2026-12-19).
 
 ## Tracking
 
