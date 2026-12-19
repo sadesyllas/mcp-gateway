@@ -4,32 +4,32 @@
 > closure, maintains Reviewed and removes this file when all findings are resolved
 > and the affected milestones pass review.
 
-**Review scope:** M6 through `0b23496`, with [D020](DECISIONS.md)
+**Review scope:** M6 through `7c78e29`, with [D020](DECISIONS.md)
 **Reviewer:** Codex
 **Date:** 2026-12-19
 
 ## M6 — Single backend and explicit headers
 
-### R21 — Unvalidated parameter headers allow inconsistent tool calls
+### R21 — Validate parameter headers before calls
 
 - **Severity:** major
-- **Where:** `src/Libraries/MCPKoskino.Gateway/ToolGateway.cs:90–102`
-- **Problem:** The dynamic handler checks the tool name and reconstructs outbound headers without first validating the inbound annotations. With the existing Kestrel peer and 2026-07-28 client, both omitting `Mcp-Param-Site` and changing it to `south` while the argument remained `north` returned success. Each request executed one downstream call with `north`. Intermediaries and the backend can act on different values.
-- **Resolution:** Check the current tool's annotated parameters before dispatch under the negotiated [Streamable HTTP validation rules](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http#server-behavior-for-custom-headers). Verify HTTP 400 with a sanitized JSON-RPC `-32020` and zero executions for missing, conflicting or malformed required headers. Cover matching encoded values, nested properties and absent optional parameters. Preserve older client compatibility.
+- **Where:** `src/Libraries/MCPKoskino.Gateway/ToolGateway.cs:100–109`
+- **Problem:** Missing or inconsistent mirrored headers allowed tool execution.
+- **Resolution:** Verified HTTP 400 and JSON-RPC `-32020` without execution, matching encoded and nested values, optional parameters and older clients.
+- **Status:** resolved
+
+### R22 — Header annotation checks now discard valid schemas
+
+- **Severity:** minor
+- **Where:** `src/Libraries/MCPKoskino.Gateway/ParameterHeaders.cs:13–33`
+- **Problem:** The fix rejects invalid annotations under `anyOf` and `items`, but also searches literal data for annotation names. With `{"type":"object","examples":[{"x-mcp-header":"Example"}]}` the permitted tool vanished and a direct call failed. The same happened for objects under `default`, `enum` and `const`. All four wire cases listed and executed on `0b23496`. These [JSON Schema values](https://json-schema.org/draft/2020-12/json-schema-validation) can contain ordinary keys named `x-mcp-header`.
+- **Resolution:** Inspect actual subschemas for [MCP header annotations](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http#schema-extension). Preserve literal instance data and property names. Verify all four schemas round-trip and remain callable without generating extra headers. Keep the existing rejection and nested property tests.
 - **Status:** open
 
-### R22 — Invalid header annotations survive catalog filtering
+### R23 — Enforce a single dispatch on SDK continuations
 
 - **Severity:** major
-- **Where:** `src/Libraries/MCPKoskino.Gateway/ToolCatalog.cs:43–64`
-- **Problem:** JSON Schema validation and `AddKnownTools` both accepted `x-mcp-header` on a string under `anyOf[0].properties.site` or `properties.x.items`. Independent wire tests listed and executed `find__search` in both cases. [MCP requires a path through properties only](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http#schema-extension) for an annotated parameter.
-- **Resolution:** Reject invalid annotation locations during discovery for both listing and calling. Test both examples alongside a valid tool, retaining the valid tool and proving zero executions for the invalid one. Preserve legitimate nested object properties.
-- **Status:** open
-
-### R23 — An SDK continuation can dispatch a second tool call
-
-- **Severity:** major
-- **Where:** `src/Libraries/MCPKoskino.Gateway/ToolGateway.cs:98–106`, `src/Libraries/MCPKoskino.Backends/EndpointHandler.cs:15–26`
-- **Problem:** Returning [an incomplete result](https://modelcontextprotocol.io/specification/2026-07-28/schema#inputrequiredresult) with `resultType` set to `input_required` and only `requestState` caused two outbound `tools/call` requests for one inbound call. The SDK echoed the state in the second request and the portal reported success. Disabling connection retries leaves this continuation active, contrary to D020.
-- **Resolution:** Enforce one outbound tool dispatch per inbound call. Return a sanitized unsupported-interaction result if a continuation is needed. Verify exactly one wire call, no exposed state or provider details and no successful second execution. Retain the existing timeout, cancellation and refusal checks.
-- **Status:** open
+- **Where:** `src/Libraries/MCPKoskino.Backends/EndpointHandler.cs:23–27`
+- **Problem:** A backend `input_required` result previously caused a second tool invocation.
+- **Resolution:** Verified a single outbound call and sanitized unsupported-interaction result for JSON and SSE. Cancellation, refusal and timeout checks passed.
+- **Status:** resolved
