@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M4 — Revocation and client compatibility
-- **Next action:** Reviewer: review M4 with spec-review.
-- **Blocker:** None.
-- **Verification:** Release build, 181 tests, format and package checks passed. [Live client checks](docs/client-verification.md#live-tenant-checks-on-2026-12-19) passed on two replicas using Linux for Claude reference access.
+- **Next action:** Have spec-exec fix [R17 and R18](REVIEW.md), then request M4 re-review.
+- **Blocker:** [M4 review findings](REVIEW.md).
+- **Verification:** Linux Release build, 181 tests, format and package checks passed. Two additional connections checks failed. [Live client evidence](docs/client-verification.md#live-tenant-checks-on-2026-12-19) reviewed.
 
 ## Tracking
 
