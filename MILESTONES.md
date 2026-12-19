@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11 — Sequential connections and logout
-- **Next action:** Run the complete Linux solution and dependency checks after the focused wizard tests.
+- **Next action:** Reviewer: review M11 with `spec-review`.
 - **Blocker:** None.
-- **Verification:** Release build passed. 30 backend OAuth and 11 wizard-filtered tests passed on Linux before final cleanup edits. Full suite in progress.
+- **Verification:** At `a81344e`, restore, Release build, 408 Linux tests (no skips), format, dependency and seeded log checks, 14 Python tests and diff checks passed. Chromium ran against two replicas with controlled providers. Docker image inventory unchanged.
 
 ## Tracking
 
@@ -27,7 +27,7 @@
 | M8a | MCP tool call continuations | ✅ | ✅ | ✅ |
 | M9 | One interactive backend | ✅ | ✅ | ✅ |
 | M10 | Refresh and recovery | ✅ | ✅ | ✅ |
-| M11 | Sequential connections and logout | ⬜ | ⬜ | ⬜ |
+| M11 | Sequential connections and logout | ✅ | ✅ | ⬜ |
 | M12 | Replica resilience and capacity | ⬜ | ⬜ | ⬜ |
 | M13 | Docker and OpenShift delivery | ⬜ | ⬜ | ⬜ |
 | M14 | Client and operator acceptance | ⬜ | ⬜ | ⬜ |
