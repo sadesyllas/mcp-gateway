@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M10 — Refresh and recovery
-- **Next action:** Implementer to verify Cloudflare refresh or reconnection at natural expiry, then remove the isolated [D035](DECISIONS.md) trial.
-- **Blocker:** Live verification needs supervised Entra authorization. The retained trial remains offline.
-- **Verification:** Release, format, dependency and seeded log checks passed. All 372 Linux tests including Chromium and eight Python tests passed. Live verification pending.
+- **Next action:** Implementer to resume the [supervised Cloudflare check](DECISIONS.md) under B003 with the original client. Purge D035 after verification or when unusable.
+- **Blocker:** The probe expired before Entra sign-in. The user must approve the existing connection and finish portal authorization. Exact grant cutoff unknown.
+- **Verification:** Release, format, dependency and seeded log checks, 372 Linux tests including Chromium and eight Python tests passed. Trial offline, listeners closed and image removed. Live refresh or reconnection pending.
 
 ## Tracking
 
