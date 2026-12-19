@@ -4,8 +4,9 @@ MCPKoskino selects a portal by HTTPS authority and serves stateless MCP
 tool lists and calls at `/mcp`. Authorized clients use direct Entra access
 tokens or [interactive reference tokens](docs/interactive.md). Configure
 a [backend with fixed or mapped headers](docs/configuration.md#credentials-and-relay-risk)
-to expose permitted tools. The example backend addresses are placeholders.
-Use only disposable credentials with those examples.
+or [connect one OAuth backend](docs/interactive.md#connect-one-backend)
+to expose permitted tools. The default stack uses placeholder addresses.
+The separate [Atlassian v2 check](docs/atlassian.md) targets a real provider.
 Use [client setup and verification](docs/client-verification.md) for login,
 empty-catalog connections and logout. The [configuration guide](docs/configuration.md) covers validation, secrets,
 ingress trust and [direct authentication](docs/configuration.md#direct-entra-access).

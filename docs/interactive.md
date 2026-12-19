@@ -83,8 +83,7 @@ flow. The document cannot expand the locally approved callback list.
 Start a GET to `/authorize` with `client_id`, `redirect_uri`, `resource`,
 `scope=mcp.access`, `response_type=code`, an unpredictable `state` and
 the `code_challenge` with `code_challenge_method=S256`. Complete the
-sign-in page and choose Finish within ten minutes. The current wizard
-connects zero backends. Check the returned state and issuer. Within one
+sign-in page and choose Finish within ten minutes. When offered, [connect a backend](#connect-one-backend) or skip it. Check the returned state and issuer. Within one
 minute, POST form fields `client_id`, `redirect_uri`, `resource`,
 `grant_type=authorization_code`, `code` and `code_verifier` to `/token`.
 Use the opaque Bearer token at `/mcp`. Restart authorization for renewal.
@@ -149,9 +148,49 @@ ten minutes or until the direct token expires, whichever comes first.
 Sign in as that user, select the verified Entra application ID and confirm it.
 Listing again after confirmation starts another request. A manual visit
 cannot supply an arbitrary application ID. If pending requests are unavailable,
-retry listing after the store recovers. No backends are connected at this
-stage. Direct-only deployments need the interactive setup above to enable
+retry listing after the store recovers. Selecting an application opens the same backend consent step when configured. Direct-only deployments need the interactive setup above to enable
 this page. Workloads do not use it.
 
 See [client setup and verification](client-verification.md) for the tested
 versions, required registrations and live test procedure.
+
+## Connect one backend
+
+On an interactive portal, assign a backend with `auth.mode` set to
+`interactiveOAuth`. The current wizard offers the first such backend in
+configuration order. Check the client ID, destination, issuer and scope list
+before choosing **Allow and connect**. Complete the provider flow in the
+same browser. The backend login may use a different account. Select the
+intended site at the provider. The portal does not infer a provider account
+from unverified token contents. A later sign-in as a different Entra user
+in the browser invalidates the pending callback.
+
+Approving an existing connection authorizes just the selected client for
+that account and its granted scopes. Replacing a connection removes other
+clients’ permissions. **Skip** and declining provider consent leave existing
+permissions unchanged. **Cancel login** before connecting ends the flow.
+If you cancel portal login after completing a connection, that connection
+survives but the client receives no portal code. Finish the portal flow
+and list tools again. Until refresh is available, authorize again when the
+backend access token expires.
+
+Configure the exact HTTPS issuer and explicit OAuth scope names in the
+backend file. No extra scopes are added. Providers must support path-specific
+resource and authorization server metadata, code with S256, public HTTPS
+discovery and endpoints on the issuer origin. Keep the approved browser
+callback exactly `https://<portal>/signin-backend/<backend-id>`. A supplied
+response issuer must match and becomes mandatory when advertised.
+
+- `dynamic` requests a public client with token authentication method
+  `none`. The [registration store](grant-storage.md#lifecycle) reuses the result.
+- `preRegistered` uses `clientId` and an optional `clientSecret` filename.
+  With a secret, the portal prefers HTTP Basic and accepts client secret
+  POST when advertised instead.
+- `clientMetadata` uses the public HTTPS document URL as `clientId`.
+  This requires provider support and a document the provider can reach.
+
+The SDK transport's OAuth callback awaits browser completion inside the client
+operation. Its token cache can persist credentials, but that cannot transfer a
+waiting callback between replicas. MCPKoskino handles authorization separately
+and supplies only the approved bearer to each MCP transport send.
+See the [read-only Atlassian example](atlassian.md).

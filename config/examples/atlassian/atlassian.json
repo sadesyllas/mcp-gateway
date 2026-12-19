@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "id": "atlassian",
+  "code": "atl",
+  "endpoint": "https://mcp.atlassian.com/v2/mcp",
+  "auth": {
+    "mode": "interactiveOAuth",
+    "issuer": "https://auth.atlassian.com/VCeDsk8ZHncYF1g234fKtc4lNipbBhu3",
+    "registration": "dynamic",
+    "scopes": ["read:me", "read:account", "offline_access"]
+  },
+  "settings": {
+    "allow": ["getAccessibleAtlassianResources"]
+  }
+}

@@ -25,6 +25,9 @@ public sealed partial class OAuthTests
 
     private sealed class IndependentProvider : HttpMessageHandler
     {
+        internal string Method { get; init; } = "none";
+        internal bool Metadata { get; init; }
+        private string ClientId => Metadata ? Document : "controlled-client";
         internal int Registrations;
         internal int Exchanges;
         internal string? Challenge;
@@ -44,7 +47,7 @@ public sealed partial class OAuthTests
             Assert.Equal(BackendAuthorize, uri.GetLeftPart(UriPartial.Path));
             var query = QueryHelpers.ParseQuery(uri.Query);
             Assert.Equal("code", query["response_type"].ToString());
-            Assert.Equal("controlled-client", query["client_id"].ToString());
+            Assert.Equal(ClientId, query["client_id"].ToString());
             Assert.Equal(BackendRedirect, query["redirect_uri"].ToString());
             Assert.Equal(BackendResource, query["resource"].ToString());
             Assert.Equal("issues.read", query["scope"].ToString());
@@ -60,7 +63,14 @@ public sealed partial class OAuthTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             static HttpResponseMessage Reply(object value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };
-            Assert.Null(request.Headers.Authorization);
+            if (Method == "client_secret_basic" && request.RequestUri!.AbsolutePath == "/token")
+            {
+                Assert.Equal("Basic", request.Headers.Authorization?.Scheme);
+                Assert.Equal("controlled-client:seeded-secret", System.Text.Encoding.ASCII.GetString(
+                    Convert.FromBase64String(request.Headers.Authorization!.Parameter!)));
+            }
+            else
+                Assert.Null(request.Headers.Authorization);
             Assert.False(request.Headers.Contains("Cookie"));
             Assert.False(request.Headers.Contains("X-Backend-Token"));
             switch (request.RequestUri!.AbsoluteUri)
@@ -79,10 +89,11 @@ public sealed partial class OAuthTests
                     {
                         issuer = Fault == "issuer" ? Issuer : BackendIssuer,
                         authorization_endpoint = BackendAuthorize,
-                        authorization_response_iss_parameter_supported = true,
+                        authorization_response_iss_parameter_supported = !Metadata,
+                        client_id_metadata_document_supported = Metadata,
                         token_endpoint = Fault == "token" ? Origin + "token" : "https://login.example.org/token",
                         registration_endpoint = "https://login.example.org/register",
-                        token_endpoint_auth_methods_supported = new[] { "none" },
+                        token_endpoint_auth_methods_supported = new[] { Method },
                         response_types_supported = new[] { "code" },
                         code_challenge_methods_supported = new[] { Fault == "pkce" ? "plain" : "S256" }
                     });
@@ -104,13 +115,16 @@ public sealed partial class OAuthTests
                     Exchanges++;
                     var form = QueryHelpers.ParseQuery(await request.Content!.ReadAsStringAsync(ct));
                     Assert.Equal("authorization_code", form["grant_type"].ToString());
-                    Assert.Equal("controlled-client", form["client_id"].ToString());
+                    if (Method != "client_secret_basic")
+                        Assert.Equal(ClientId, form["client_id"].ToString());
+                    if (Method == "client_secret_post")
+                        Assert.Equal("seeded-secret", form["client_secret"].ToString());
                     Assert.Equal("seeded-independent-code", form["code"].ToString());
                     Assert.Equal(BackendResource, form["resource"].ToString());
                     Assert.Equal(BackendRedirect, form["redirect_uri"].ToString());
                     Proof = form["code_verifier"].ToString();
                     Assert.Equal(Challenge, Pkce(Proof));
-                    Assert.Equal(6, form.Count);
+                    Assert.Equal(Method switch { "client_secret_basic" => 5, "client_secret_post" => 7, _ => 6 }, form.Count);
                     Entered.TrySetResult();
                     if (Stall != null)
                         await Stall.Task.WaitAsync(ct);
@@ -353,6 +367,48 @@ public sealed partial class OAuthTests
             oauth.Fault = null;
         }
         Assert.Equal(2, oauth.Exchanges);
+    }
+
+    [Fact]
+    public async Task BackendOAuthAtlassianExampleValidatesWithExistingMountsAndSingleReadOnlyTool()
+    {
+        File.Copy(Path.Combine(graph.Root, "atlassian/atlassian.json"), Path.Combine(graph.Root, "backends/atlassian.json"));
+        graph.Edit("portals/atlassian-mcp", p => p["backends"] = new JsonArray("atlassian"));
+        Assert.Equal(0, await Program.Main(["--validate", .. graph.Arguments]));
+        var backend = Assert.Single(graph.Load().Portals[Host].Backends);
+        Assert.Equal("https://mcp.atlassian.com/v2/mcp", backend.Endpoint.AbsoluteUri);
+        Assert.False(backend.Options.AllowAll);
+        Assert.Equal("getAccessibleAtlassianResources", Assert.Single(backend.Options.Allow));
+    }
+
+    [Theory]
+    [InlineData("client_secret_post")]
+    [InlineData("client_secret_basic")]
+    [InlineData("none")]
+    public async Task BackendOAuthUsesTheConfiguredRegistrationAndOnlyAuthenticatesToTheTokenEndpoint(string method)
+    {
+        BackendGraph();
+        using var oauth = new IndependentProvider { Method = method, Metadata = method == "none" };
+        File.WriteAllText(Path.Combine(graph.Secrets, "test_secret"), "seeded-secret");
+        graph.Edit("backends/search", backend =>
+        {
+            var auth = backend["auth"]!;
+            auth["registration"] = oauth.Metadata ? "clientMetadata" : "preRegistered";
+            auth["clientId"] = oauth.Metadata ? Document : "controlled-client";
+            if (!oauth.Metadata)
+                auth["clientSecret"] = "test_secret";
+        });
+        await using var app = await StartAsync(graph, provider);
+        oauth.Attach(app);
+        using var http = Http(app);
+        var callback = await Connect(http, http, oauth);
+        var path = oauth.Metadata ? callback.Path.Split("&iss")[0] : callback.Path;
+        using var accepted = await Send(http, path, callback.Cookies);
+        using var result = await Receipt(http, accepted, callback.Cookies);
+        Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+        Assert.Equal(0, oauth.Registrations);
+        Assert.Equal(1, oauth.Exchanges);
+        Assert.True((await SearchGrant(app).ReadAsync(Ct))!.Approved);
     }
 
     [Fact]

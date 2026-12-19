@@ -27,6 +27,14 @@ dependency telemetry before reopening traffic.
 
 ## Lifecycle
 
+`backend_auth.registrations` stores a protected public client ID bound to the
+provider, portal, backend, redirect and OAuth configuration. A concurrent
+first login may need to restart after registration completes. A failed
+registration claim expires after one minute. No database lock spans the
+provider request. Successful registrations survive grant cleanup and portal
+logout. The offline recovery script clears them with the protected keys.
+Review obsolete registrations at the provider when changing deployments.
+
 For client-assisted calls, `backend_auth.continuations` stores only the digest
 of a random handle, the expiry and a protected payload. Only the replica
 that consumes the row may proceed. Restore invalidation clears these rows too.
