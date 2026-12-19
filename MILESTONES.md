@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M8 — Redis grants and deadlines
-- **Next action:** Use spec-exec to implement and test M8.
+- **Next action:** Wire protected Redis into the host and verify replica key rotation.
 - **Blocker:** None.
-- **Verification:** M7 review confirmed all 259 Linux tests and solution checks. Independent Release build, formatting, 58 focused tests and four additional paging and timeout checks passed. Docker images unchanged.
+- **Verification:** Release build and ten focused Redis tests passed. Linux solution checks pending.
 
 ## Tracking
 

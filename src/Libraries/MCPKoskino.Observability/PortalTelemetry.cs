@@ -78,7 +78,7 @@ public sealed class PortalTelemetry : IDisposable
     {
         if (Current.Value is not { } parent)
             return null;
-        var kind = operation is Operation.Entra or Operation.ClientMetadata or Operation.Store or Operation.BackendDiscovery or Operation.BackendCall
+        var kind = operation is Operation.Entra or Operation.ClientMetadata or Operation.Store or Operation.Redis or Operation.BackendDiscovery or Operation.BackendCall
             ? ActivityKind.Client : ActivityKind.Internal;
         return new Scope(parent.Owner, operation, kind, parent.Span.Context, elapsed) { Backend = backend?.Id };
     }

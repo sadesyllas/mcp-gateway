@@ -8,6 +8,7 @@
     <Project Path="src/Libraries/MCPKoskino.Gateway/MCPKoskino.Gateway.csproj" />
     <Project Path="src/Libraries/MCPKoskino.Configuration/MCPKoskino.Configuration.csproj" />
     <Project Path="src/Libraries/MCPKoskino.Identity/MCPKoskino.Identity.csproj" />
+    <Project Path="src/Libraries/MCPKoskino.Redis/MCPKoskino.Redis.csproj" />
     <Project Path="src/Libraries/MCPKoskino.OAuth/MCPKoskino.OAuth.csproj" />
     <Project Path="src/Libraries/MCPKoskino.Observability/MCPKoskino.Observability.csproj" />
   </Folder>

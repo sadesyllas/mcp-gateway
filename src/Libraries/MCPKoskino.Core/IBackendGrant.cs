@@ -1,0 +1,26 @@
+namespace MCPKoskino.Core;
+
+/// <summary>
+/// A single principal's connection. A failed precondition returns false or null.
+/// Storage or protection failures throw GrantStoreException and never authorize a fallback.
+/// </summary>
+public interface IBackendGrant
+{
+    /// <summary>Start a consented login with a browser-session binding and PKCE verifier. Return opaque state.</summary>
+    Task<string> BeginAsync(string browser, string verifier, CancellationToken ct);
+
+    /// <summary>Consume state once before exchanging the authorization code, even across replicas.</summary>
+    Task<IGrantTransaction?> TakeAsync(string browser, string state, CancellationToken ct);
+
+    /// <summary>Read current metadata. Credentials are withheld until this client has consent.</summary>
+    Task<GrantSnapshot?> ReadAsync(CancellationToken ct);
+
+    /// <summary>After explicit consent, approve this client for the displayed account and scopes only.</summary>
+    Task<bool> ApproveAsync(Guid generation, CancellationToken ct);
+
+    /// <summary>Conditionally rotate credentials for the same account and scopes. Cannot extend the session.</summary>
+    Task<bool> UpdateAsync(Guid version, BackendTokens tokens, CancellationToken ct);
+
+    /// <summary>Delete the specified generation and all pending actions. Use null to cancel a first login.</summary>
+    Task<bool> RemoveAsync(Guid? generation, CancellationToken ct);
+}

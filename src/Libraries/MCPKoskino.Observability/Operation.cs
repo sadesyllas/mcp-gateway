@@ -4,5 +4,5 @@ namespace MCPKoskino.Observability;
 public enum Operation
 {
     Http, Routing, Policy, DirectAuthentication, ReferenceAuthentication, Discovery, List, Call,
-    Authorize, Callback, Finish, Token, Revoke, Connections, Logout, ClientMetadata, Entra, Store, BackendDiscovery, BackendCall, ToolPolicy
+    Authorize, Callback, Finish, Token, Revoke, Connections, Logout, ClientMetadata, Entra, Store, Redis, BackendDiscovery, BackendCall, ToolPolicy
 }
