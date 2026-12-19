@@ -117,7 +117,10 @@ internal static class EntraSignIn
                 OnRemoteFailure = context =>
                 {
                     context.HandleResponse();
-                    context.Response.StatusCode = StatusCodes.Status400BadRequest;
+                    if (OAuthStore.IsUnavailable(context.Failure))
+                        OAuthEndpoints.Unavailable(context.Response);
+                    else
+                        context.Response.StatusCode = StatusCodes.Status400BadRequest;
                     return Task.CompletedTask;
                 }
             };

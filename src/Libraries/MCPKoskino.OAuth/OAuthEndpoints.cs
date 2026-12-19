@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Data.Common;
 using System.Security.Cryptography;
 using System.Text;
 using MCPKoskino.Configuration;
@@ -100,13 +99,18 @@ public static class OAuthEndpoints
             await ErrorAsync(http, "invalid_request");
         }
         catch (Exception ex) when (!http.Response.HasStarted && !http.RequestAborted.IsCancellationRequested &&
-            ex is DbException or DbUpdateException or TimeoutException or HttpRequestException or
-                OperationCanceledException or System.Security.Cryptography.CryptographicException or InvalidOperationException)
+            (OAuthStore.IsUnavailable(ex) || ex is HttpRequestException or CryptographicException or InvalidOperationException))
         {
-            http.Response.Clear();
-            http.Response.Headers.CacheControl = "no-store";
-            http.Response.StatusCode = 503;
+            Unavailable(http.Response);
         }
+    }
+
+    internal static void Unavailable(HttpResponse response)
+    {
+        response.Clear();
+        response.Headers.CacheControl = "no-store";
+        response.Headers["Referrer-Policy"] = "no-referrer";
+        response.StatusCode = StatusCodes.Status503ServiceUnavailable;
     }
 
     private static async Task RedeemAsync(HttpContext http, RequestDelegate next)

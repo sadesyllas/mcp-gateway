@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
@@ -8,6 +9,16 @@ internal sealed class OAuthStore(DbContextOptions<OAuthStore> options) : DbConte
 {
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
     public DbSet<Interaction> Interactions => Set<Interaction>();
+
+    // OIDC and EF can wrap database errors. A missing or expired interaction returns
+    // no row and must remain distinct from an unavailable store.
+    internal static bool IsUnavailable(Exception? error)
+    {
+        for (; error is not null; error = error.InnerException)
+            if (error is DbException or DbUpdateException or TimeoutException or OperationCanceledException)
+                return true;
+        return false;
+    }
 
     internal sealed class Interaction
     {

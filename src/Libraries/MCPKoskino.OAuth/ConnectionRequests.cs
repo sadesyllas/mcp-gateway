@@ -1,10 +1,8 @@
-using System.Data.Common;
 using System.Security.Cryptography;
 using MCPKoskino.Configuration;
 using MCPKoskino.Core;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace MCPKoskino.OAuth;
@@ -37,7 +35,7 @@ public static class ConnectionRequests
             await http.RequestServices.GetRequiredService<DirectRequests>().RememberAsync(portal, caller, timeout.Token);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested &&
-            ex is DbException or OperationCanceledException or DbUpdateException or TimeoutException or CryptographicException or InvalidOperationException)
+            (OAuthStore.IsUnavailable(ex) || ex is CryptographicException or InvalidOperationException))
         {
             // Unavailable storage cannot create or confirm a request. A later list can retry.
         }

@@ -24,6 +24,40 @@ public sealed partial class OAuthTests
     }
 
     [Fact]
+    public async Task ConnectionsCallbackDuringStoreOutageReturnsTemporaryFailureAndRecovers()
+    {
+        var callback = await Begin(first, provider, null);
+        await Sql("""ALTER TABLE "Interactions" RENAME TO unavailable""");
+        using var failed = await Send(second, callback.Path, callback.Cookies);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, failed.StatusCode);
+        Assert.True(failed.Headers.CacheControl!.NoStore);
+        Assert.Null(failed.Headers.Location);
+        Assert.Empty(failed.Headers.WwwAuthenticate);
+        Assert.Empty(await failed.Content.ReadAsByteArrayAsync(Ct));
+        Assert.Equal(0, provider.Exchanges);
+        await Sql("""ALTER TABLE unavailable RENAME TO "Interactions" """);
+        await Connections();
+        Assert.Equal(1, provider.Exchanges);
+    }
+
+    [Fact]
+    public async Task InvalidExpiredAndReplayedConnectionsCallbacksRemainClientErrors()
+    {
+        var expired = await Begin(first, provider, null);
+        using var malformed = await Send(second, expired.Path + "invalid", expired.Cookies);
+        Assert.Equal(HttpStatusCode.BadRequest, malformed.StatusCode);
+        await Sql("""UPDATE "Interactions" SET "ExpiresAt"=now()-interval '1 minute' """);
+        using var late = await Send(second, expired.Path, expired.Cookies);
+        Assert.Equal(HttpStatusCode.BadRequest, late.StatusCode);
+        var valid = await Begin(first, provider, null);
+        using var accepted = await Send(second, valid.Path, valid.Cookies);
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        using var replayed = await Send(first, valid.Path, valid.Cookies);
+        Assert.Equal(HttpStatusCode.BadRequest, replayed.StatusCode);
+        Assert.Equal(1, provider.Exchanges);
+    }
+
+    [Fact]
     public async Task HeadlessClientCredentialsReceiveNoBrowserHandoffOrInteractiveAccess()
     {
         using var tenant = new HttpClient(provider, disposeHandler: false);

@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M4 — Revocation and client compatibility
-- **Next action:** Fix the connections callback outage response in [R18](REVIEW.md).
-- **Blocker:** M4 review findings need verification.
-- **Verification:** Linux Release build and all 36 OAuth tests passed, including the R17 regressions.
+- **Next action:** Reviewer: verify [R17 and R18](REVIEW.md) and re-review M4 with spec-review.
+- **Blocker:** None.
+- **Verification:** Linux Release build, all 187 tests including six new regressions, format and package checks passed. [Live client evidence](docs/client-verification.md#live-tenant-checks-on-2026-12-19) predates these fixes.
 
 ## Tracking
 
