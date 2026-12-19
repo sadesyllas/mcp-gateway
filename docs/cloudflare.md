@@ -24,7 +24,8 @@ Select **Minimal**. The requested resource permissions are `user:read` and
 because the issuer advertises it separately. The portal rejects additional
 scopes. Stop if the provider asks for broader access. The portal allows
 exactly `whoami`, `search` and `docs`. It denies `execute` and all other names
-on both lists and calls.
+on both lists and calls. The profile explicitly sets `allowAll` to `false`
+even when the shared defaults allow all tools.
 
 ## Run with a temporary local profile
 
@@ -94,5 +95,7 @@ backend callback, response issuer and resource binding passed. After an
 initial exchange failed the portal's strict bearer check, a fresh authorization
 used the same protected registration and [opaque token validation](interactive.md#connect-one-backend).
 The user confirmed **Minimal** and the intended personal account privately.
-The grant, exact filtered list and one read-only call passed. Refresh and
-reconnection at expiry require separate verification.
+The grant, exact filtered list and one read-only call passed. The trial's
+effective `allowAll` was already `false`. Making that setting explicit preserves
+the verified policy. Controlled tests cover permissive shared defaults.
+Refresh and reconnection at expiry require separate verification.

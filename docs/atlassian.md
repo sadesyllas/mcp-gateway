@@ -29,7 +29,8 @@ advertises S256, dynamic registration and public token authentication.
 Check these before connecting. The origin-level legacy document describes
 another endpoint. The example requests only the [three base scopes](https://support.atlassian.com/rovo/kb/mcp-v2-oauth-required-base-scopes-for-custom-clients/)
 and allows only [site discovery](https://support.atlassian.com/atlassian-ai-gateway/docs/supported-tools/).
-No product-specific tool or write scope is needed for this probe.
+The profile sets `allowAll` to `false` so permissive shared defaults cannot
+expand this list. No product-specific tool or write scope is needed for this probe.
 
 ## Run with a temporary local profile
 

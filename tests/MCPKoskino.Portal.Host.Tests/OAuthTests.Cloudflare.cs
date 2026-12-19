@@ -16,11 +16,18 @@ public sealed partial class OAuthTests
     }
 
     [Theory]
-    [InlineData(true, "seeded-account:opaque:access")]
-    [InlineData(false, "eyJhbGciOiJSUzI1NiJ9.eyJ2ZXIiOiIyLjAifQ.seeded-signature")]
-    [InlineData(false, "seeded-opaque/+~@%$!?&==")]
-    public async Task BackendOAuthCloudflareConsentFiltersListAndDirectCalls(bool offline, string access)
+    [InlineData(true, "colon")]
+    [InlineData(false, "jwt")]
+    [InlineData(false, "opaque")]
+    public async Task BackendOAuthCloudflareConsentFiltersListAndDirectCalls(bool offline, string format)
     {
+        var access = format switch
+        {
+            "colon" => "seeded-account:opaque:access",
+            "jwt" => "eyJhbGciOiJSUzI1NiJ9.eyJ2ZXIiOiIyLjAifQ.seeded-signature",
+            _ => "seeded-opaque/+~@%$!?&=="
+        };
+        graph.Edit("defaults", d => d["settings"]!["allowAll"] = true);
         CloudflareGraph(offline);
         await using var receiver = new OtlpReceiver();
         await receiver.StartAsync();

@@ -10,6 +10,7 @@
     "scopes": ["read:me", "read:account", "offline_access"]
   },
   "settings": {
+    "allowAll": false,
     "allow": ["getAccessibleAtlassianResources"]
   }
 }

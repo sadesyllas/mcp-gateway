@@ -407,6 +407,7 @@ public sealed partial class OAuthTests
     [Fact]
     public async Task BackendOAuthAtlassianExampleValidatesWithExistingMountsAndSingleReadOnlyTool()
     {
+        graph.Edit("defaults", d => d["settings"]!["allowAll"] = true);
         File.Copy(Path.Combine(graph.Root, "atlassian/atlassian.json"), Path.Combine(graph.Root, "backends/atlassian.json"));
         graph.Edit("portals/atlassian-mcp", p => p["backends"] = new JsonArray("atlassian"));
         Assert.Equal(0, await Program.Main(["--validate", .. graph.Arguments]));
