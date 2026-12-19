@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""Exercise the ordinary image on Colima without using the private deployment."""
+
+import json
+import os
+from pathlib import Path
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+from local_https import HOST, ROOT, prepare, project_id
+from local_profile import PROXY, WORKLOAD
+from profile_test import SCRIPT, snapshot
+
+DOCKER = ("docker", "--context", "colima")
+
+
+def run(*args, expected=0, **kwargs):
+    result = subprocess.run(args, capture_output=True, **kwargs)
+    assert all(value not in result.stdout + result.stderr for value in markers), "Secret in command output"
+    if result.returncode != expected:
+        raise AssertionError((args, result.stderr[-1000:]))
+    return result.stdout.strip()
+
+
+def projected(root, config, credentials):
+    # Read the operator example itself. Simulate kubelet's ..data symlink and
+    # per-entry links so .NET must follow projected directories and files.
+    external, deployment = json.loads(run("ruby", "-ryaml", "-rjson", "-e",
+        "puts JSON.dump(YAML.load_stream(STDIN.read))", input=(ROOT / "docs/openshift-mounts.yaml").read_bytes()))
+    pod = deployment["spec"]["template"]["spec"]
+    container, = pod["containers"]
+    paths = {e["name"]: e["value"] for e in container["env"]}
+    graph = paths["ConfigDirectory"]
+    keys = paths["SecretDirectory"]
+    assert {item["name"]: item["mountPath"] for item in container["volumeMounts"] if item["readOnly"]} == {
+        "graph": graph, "credentials": keys}
+    spec = external["spec"]
+    assert spec["secretStoreRef"] == {"name": "portal-vault", "kind": "SecretStore"}
+    names = {item["secretKey"] for item in spec["data"]}
+    assert names == {PROXY, "oauth_database", "oauth_signing.pfx", "oauth_encryption.pfx"}
+    for item in spec["data"]:
+        assert (item["remoteRef"].get("decodingStrategy") == "Base64") == item["secretKey"].endswith(".pfx")
+    files = {f.name: f for f in config.rglob("*.json")}
+    files["empty"] = config / "backends/.gitkeep"
+    for volume in pod["volumes"]:
+        mount = root / volume["name"]
+        data = mount / "..revision"
+        data.mkdir(parents=True)
+        source, = volume["projected"]["sources"]
+        if "configMap" in source:
+            projection = source["configMap"]
+            assert projection["name"] == "mcpkoskino-graph-v1"
+            inputs = files
+        else:
+            projection = source["secret"]
+            assert projection["name"] == spec["target"]["name"]
+            inputs = {key: credentials / key for key in names}
+        assert set(inputs) == {i["key"] for i in projection["items"]}
+        for item in projection["items"]:
+            destination = data / item["path"]
+            destination.parent.mkdir(exist_ok=True)
+            shutil.copyfile(inputs[item["key"]], destination)
+        (mount / "..data").symlink_to(data.name)
+        for entry in data.iterdir():
+            (mount / entry.name).symlink_to(Path("..data") / entry.name)
+    return graph, keys
+
+
+def ready(container, valid):
+    url = "http://127.0.0.1:8080/health/"
+    for _ in range(100):
+        if subprocess.run([*DOCKER, "exec", container, "wget", "-qO-", url + "live"],
+                          capture_output=True).stdout == b"MCPKoskino live":
+            break
+        time.sleep(0.2)
+    else:
+        raise AssertionError("Container never became live")
+    probe = run(*DOCKER, "exec", container, "sh", "-c", "wget -SO- " + url + "ready 2>&1 || true")
+    assert (b"200 OK" in probe and b"MCPKoskino ready" in probe) if valid else b"503" in probe, probe
+
+
+def path_checks(root, image, network, graph, keys):
+    def exercise(config_path="/app/config", secret_path="/run/secrets", env=(), options=(), missing=None):
+        args = [*DOCKER, "run", "--user", f"{os.getuid()}:0", "--network", network,
+                "-v", f"{root}/graph:{config_path}:ro", "-v", f"{root}/credentials:{secret_path}:ro", *env]
+        validate = [*args, "--rm", image, "--validate", *options]
+        if missing:
+            missing.rename(missing.with_suffix(".missing"))
+        run(*validate, expected=1 if missing else 0)
+        container = run(*args, "-d", image, *options).decode()
+        try:
+            ready(container, not missing)
+            if missing:
+                missing.with_suffix(".missing").rename(missing)
+                run(*validate)
+                ready(container, False)
+                run(*DOCKER, "restart", container)
+                ready(container, True)
+            run(*DOCKER, "logs", container)
+        finally:
+            run(*DOCKER, "rm", "-f", container)
+
+    config_env = ["-e", "ConfigDirectory=" + graph]
+    secret_env = ["-e", "SecretDirectory=" + keys]
+    exercise()
+    exercise(config_path=graph, env=config_env)
+    exercise(secret_path=keys, env=secret_env)
+    exercise(graph, keys, ["-e", "ConfigDirectory=/missing", "-e", "SecretDirectory=/missing"],
+             ["--ConfigDirectory", graph, "--SecretDirectory", keys])
+    for name in ("graph/defaults.json", "credentials/" + PROXY, "credentials/oauth_encryption.pfx"):
+        exercise(graph, keys, config_env + secret_env, missing=root / name)
+
+
+def smoke(root):
+    fixture, deployment = root / "controlled", root / "normal"
+    prepare(fixture)
+    controlled = snapshot(fixture)
+    graph, credentials = root / "inputs", root / "files"
+    shutil.copytree(fixture / "config", graph)
+    portal = graph / "portals/atlassian-mcp.json"
+    portal.write_text(portal.read_text().replace("proxy_secret", PROXY))
+    env = dict(os.environ, MCPKOSKINO_LOCAL_DIR=str(deployment), MCPKOSKINO_TLS_DIR=str(fixture),
+               MCPKOSKINO_CONFIG_DIR=str(graph), MCPKOSKINO_SECRET_DIR=str(credentials))
+
+    def local(*args):
+        return run(SCRIPT, *args, env=env)
+
+    local("prepare")
+    proxy, workload = (secrets.token_hex(32).encode() for _ in range(2))
+    markers.extend([proxy, workload, (credentials / "postgres_password").read_bytes()])
+    (credentials / PROXY).write_bytes(proxy)
+    project = project_id(deployment)
+    assert project != project_id(fixture)
+    client = deployment / "client-secrets" / WORKLOAD
+    local("validate")
+    try:
+        local("up", "--deployment")
+        assert not client.exists()
+        client.write_bytes(workload)
+        local("validate")
+        assert run("curl", "-q", "--noproxy", "*", "--cacert", fixture / "portal.crt", "--connect-to",
+                   f"{HOST}:443:127.0.0.1:18443", "-fsS", f"https://{HOST}/health/ready") == b"MCPKoskino ready"
+        expected = {"portal": {"/app/config": graph, "/run/secrets/portal.pfx": fixture / "portal.pfx",
+                               **{"/run/secrets/" + name: credentials / name for name in (
+                                   PROXY, "oauth_database", "oauth_signing.pfx", "oauth_encryption.pfx")}},
+                    "postgres": {"/run/secrets/postgres_password": credentials / "postgres_password"},
+                    "redis": {}}
+        for service, sources in expected.items():
+            name = project + "-" + service + "-1"
+            info, = json.loads(run(*DOCKER, "inspect", name))
+            assert not run(*DOCKER, "port", name)
+            assert all(WORKLOAD not in value for value in info["Config"]["Env"])
+            mounts = [m for m in info["Mounts"] if m["Type"] == "bind"]
+            assert {m["Destination"]: Path(m["Source"]) for m in mounts} == sources
+            assert not any(m["RW"] for m in mounts)
+            run(*DOCKER, "logs", name)
+        mounts = projected(root, graph, credentials)
+        path_checks(root, project + "-portal", project + "_default", *mounts)
+    finally:
+        local("down", "--deployment")
+    assert not (deployment / "tunnel.sock").exists()
+    assert not run(*DOCKER, "ps", "-aq", "--filter", "label=com.docker.compose.project=" + project)
+    assert snapshot(fixture) == controlled
+    assert client.read_bytes() == workload
+    run("git", "grep", "-lF", "-f", "-", "--", cwd=ROOT, input=b"\n".join(markers), expected=1)
+    print("Normal HTTPS, isolated mounts, projected paths, validation, readiness, restart and teardown passed.")
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("Assertions must be enabled.")
+    os.umask(0o077)
+    markers = []
+    with tempfile.TemporaryDirectory(dir=Path.home()) as private:
+        smoke(Path(private))

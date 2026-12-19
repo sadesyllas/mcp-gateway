@@ -13,6 +13,9 @@ Request logging providers are disabled to keep credentials out of diagnostics.
 
 For an interactive empty catalog at `https://atlassian-mcp.mcpkoskino.test/mcp`,
 use the [local HTTPS setup on Colima](docs/local-https.md).
+The [private environment](docs/local-https.md#private-local-environment) guide
+covers migration and hidden credential prompts. The [OpenShift mount example](docs/configuration.md#openshift-file-mounts)
+uses the same image and independent application paths.
 
 ## Start with Docker Compose
 

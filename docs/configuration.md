@@ -30,8 +30,14 @@ For example, `portals[0].policy` identifies the policy reference in the first
 portal file. Startup uses the same loader. A failure keeps liveness available,
 returns a bounded error with HTTP 503 at `/health/ready` and blocks portal traffic.
 
-Set `ConfigDirectory` and `SecretDirectory` via environment variables or command
-line. Defaults are `config` relative to the working directory and `/run/secrets`.
+Resolve each path independently. Explicit `--ConfigDirectory` and
+`--SecretDirectory` arguments override the corresponding `ConfigDirectory`
+and `SecretDirectory` environment variables. Defaults are `config` relative
+to the working directory and `/run/secrets`. These are paths **inside**
+the container. The application never searches a home directory. Both
+startup and `--validate` use the selected roots for the whole graph,
+referenced secrets, database string and OAuth keys. A missing input fails
+without searching another root.
 Mount the directories read-only. Validate an immutable revision before restarting
 the host. JSON and secret changes take effect on restart. For security-sensitive
 changes, drain the previous revision before opening traffic to the new one.
@@ -130,3 +136,53 @@ mappings must use distinct destinations.
   ]
 }
 ```
+
+## OpenShift file mounts
+
+This [mount example](openshift-mounts.yaml) uses the normal image with
+[projected volumes](https://kubernetes.io/docs/concepts/storage/projected-volumes/).
+It shows the file wiring only. Use an existing namespace with an approved
+[OpenShift External Secrets Operator](https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/html/security_and_compliance/external-secrets-operator-for-red-hat-openshift)
+and a namespaced [Vault SecretStore](https://external-secrets.io/latest/provider/hashicorp-vault/)
+named `portal-vault` authorized to read the portal's KV path.
+
+1. Prepare an immutable revision of the nonsecret graph. The example uses
+   the local filenames, a portal whose `oauth.clientSecret` is
+   `entra_proxy_secret` and an empty backend list. Substitute the deployment
+   origin and exact ingress trust settings. Set `graph` to its source directory.
+
+   ```sh
+   oc create configmap mcpkoskino-graph-v1 \
+     --from-file="$graph/defaults.json" \
+     --from-file="$graph/policies/local.json" \
+     --from-file="$graph/portals/atlassian-mcp.json" \
+     --from-literal=empty=
+   ```
+
+   The `empty` key projects as `backends/.keep` to create the required
+   directory. Add separate keys and item paths for additional JSON files.
+2. Apply the first document as an [ExternalSecret](https://external-secrets.io/latest/api/externalsecret/).
+   Vault KV entry `mcpkoskino/portal` holds text properties `proxy` and
+   `database` and Base64-encoded passwordless PKCS#12 properties `signing`
+   and `encryption`. The operator decodes the latter into binary files.
+   Wait for `oc wait --for=condition=Ready externalsecret/mcpkoskino-portal`.
+   Its target Secret `mcpkoskino-portal-files` supplies exactly the four
+   filenames listed in the manifest. Workload credentials stay with the client.
+3. Merge the second document into the Deployment pod template. Validate
+   the candidate revision with the same image, UID, environment and read-only
+   mounts. For example, inside a validation container in `/app`, these
+   commands select the same paths. Omit `--validate` for ordinary startup.
+
+   ```sh
+   export ConfigDirectory=/etc/mcpkoskino/graph
+   export SecretDirectory=/var/run/mcpkoskino/credentials
+   dotnet MCPKoskino.Portal.Host.dll --validate
+   dotnet MCPKoskino.Portal.Host.dll --validate --ConfigDirectory /etc/mcpkoskino/graph --SecretDirectory /var/run/mcpkoskino/credentials
+   ```
+
+4. Use a new versioned ConfigMap name for a changed graph. For credential
+   rotation, verify the expected Secret revision has synced first. Restart
+   after validation with `oc rollout restart deployment/mcpkoskino` and check
+   `oc rollout status deployment/mcpkoskino` and readiness. Mounted updates
+   alone do not reload the startup snapshot. Drain previous replicas first
+   for sensitive changes. Follow the [shared key and database rollout](interactive.md#shared-state-and-rollout).

@@ -1,0 +1,56 @@
+# Worked mount example only. Create the versioned ConfigMap as in configuration.md.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: mcpkoskino-portal
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: portal-vault
+    kind: SecretStore
+  target:
+    name: mcpkoskino-portal-files
+    creationPolicy: Owner
+  data:
+    - secretKey: entra_proxy_secret
+      remoteRef: {key: mcpkoskino/portal, property: proxy}
+    - secretKey: oauth_database
+      remoteRef: {key: mcpkoskino/portal, property: database}
+    - secretKey: oauth_signing.pfx
+      remoteRef: {key: mcpkoskino/portal, property: signing, decodingStrategy: Base64}
+    - secretKey: oauth_encryption.pfx
+      remoteRef: {key: mcpkoskino/portal, property: encryption, decodingStrategy: Base64}
+---
+# Pod template fragment for the portal Deployment.
+spec:
+  template:
+    spec:
+      containers:
+        - name: portal
+          env:
+            - {name: ConfigDirectory, value: /etc/mcpkoskino/graph}
+            - {name: SecretDirectory, value: /var/run/mcpkoskino/credentials}
+          volumeMounts:
+            - {name: graph, mountPath: /etc/mcpkoskino/graph, readOnly: true}
+            - {name: credentials, mountPath: /var/run/mcpkoskino/credentials, readOnly: true}
+      volumes:
+        - name: graph
+          projected:
+            sources:
+              - configMap:
+                  name: mcpkoskino-graph-v1
+                  items:
+                    - {key: defaults.json, path: defaults.json}
+                    - {key: local.json, path: policies/local.json}
+                    - {key: atlassian-mcp.json, path: portals/atlassian-mcp.json}
+                    - {key: empty, path: backends/.keep}
+        - name: credentials
+          projected:
+            sources:
+              - secret:
+                  name: mcpkoskino-portal-files
+                  items:
+                    - {key: entra_proxy_secret, path: entra_proxy_secret}
+                    - {key: oauth_database, path: oauth_database}
+                    - {key: oauth_signing.pfx, path: oauth_signing.pfx}
+                    - {key: oauth_encryption.pfx, path: oauth_encryption.pfx}

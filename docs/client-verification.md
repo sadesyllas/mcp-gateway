@@ -33,6 +33,14 @@ dedicated database. Keep everything below outside the checkout. The paths
 are examples of deployment mounts. Never send tokens, codes or secret values
 in chat or put them in command arguments, screenshots or logs.
 
+On Colima, follow the [private environment steps](local-https.md#private-local-environment)
+for the local hostname and empty backend list. Use `scripts/local_https.py save-proxy`
+for the portal registration and `scripts/local_https.py save-workload` for the
+test workload. Have the headless client read the latter directly from
+`client-secrets/entra_test_workload_secret` under the environment root.
+Only the web proxy uses `secrets/entra_proxy_secret`. The two-replica
+example below uses different filenames and a sample backend.
+
 1. Choose a portal DNS name with trusted HTTPS. It can be independent of
    the API Application ID URI.
    Below, replace `east.example.org` throughout. Route the origin to two

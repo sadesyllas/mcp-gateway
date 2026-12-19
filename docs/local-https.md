@@ -109,25 +109,154 @@ and marker until removal succeeds. To renew or discard the fixture, stop
 both profiles, remove Mac integration and move the private synthetic folder
 aside. The next `up` creates fresh files. Repeat installation for the new leaf.
 
-## Reuse TLS with a separately prepared deployment
+## Private local environment
 
-For later approved tenant testing, stop the relay and synthetic stack first.
-Keep the local TLS files. Prepare a **separate**, private
-`~/.mcpkoskino/atlassian-mcp-live` directory with these contents.
+The normal image uses one environment at `~/.mcpkoskino/environments/local/`.
+Multiple portals can reference one policy and share backend definitions here.
+Keep the directory private and outside the checkout. The managed TLS leaf
+remains in `~/.mcpkoskino/atlassian-mcp/` so existing Mac trust and cleanup
+continue to work. Only its `portal.pfx` is shared with the normal container.
 
-- `config/` holds the [validated graph](configuration.md) including an empty
-  `backends/` directory, the exact portal ID and callback above, the API GUID,
-  delegated `mcp.access`, the proxy registration, authorized callers and
-  [client registrations](client-verification.md#prepare-a-live-run).
-- `secrets/` holds `proxy_secret` for the web application, `postgres_password`,
-  `oauth_database` for this Compose PostgreSQL service at host `postgres` with
-  the matching password, and distinct `oauth_signing.pfx` and
-  `oauth_encryption.pfx` as described in [shared state](interactive.md#shared-state-and-rollout).
-  Use fresh disposable credentials. Keep workload credentials with the client.
+### Move an older profile
 
-When ready, `scripts/local_https.py up --deployment` uses the ordinary image
-and these private mounts. It omits the controlled provider override and
-shares only the development TLS certificate with the synthetic profile.
-Start the foreground relay as above. Use `scripts/local_https.py down --deployment`
-after stopping the relay. This also discards that local test database.
-A live client run requires separate verification.
+Stop the relay and both projects before moving files. On an older checkout,
+use that version's `scripts/local_https.py down --deployment` first. The local
+PostgreSQL volume is disposable. With no per-directory overrides, run
+
+```zsh
+scripts/local_https.py migrate
+```
+
+This moves `~/.mcpkoskino/atlassian-mcp-live/` on the same filesystem,
+keeps the original graph in the private sibling `local.config-before-migration/`,
+renames `secrets/proxy_secret` to `secrets/entra_proxy_secret` if present
+and updates the corresponding secret references. It verifies the graph and
+file inventory without displaying values. A completed move can be rerun.
+The script refuses conflicting destinations, backups, links or proxy files.
+
+For a new installation, create the private graph directly under `config/`.
+Use the [graph layout](configuration.md#file-layout), including
+`defaults.json`, `policies/`, `portals/` and `backends/`. An empty
+`backends/` directory and `"backends": []` are valid. Configure the exact
+origin and callback above, the API GUID, delegated `mcp.access`, the Entra
+proxy registration with `"clientSecret": "entra_proxy_secret"`, authorized
+callers and [client registrations](client-verification.md#prepare-a-live-run).
+The controlled example retains its own `proxy_secret` name.
+
+### Save credentials and run
+
+From the checkout in an interactive zsh terminal, run **one command at a time**.
+Paste only the value when prompted, then press Return. Input stays hidden
+and out of shell history. Skip any command whose file already exists.
+
+```zsh
+scripts/local_https.py save-proxy
+```
+
+This saves the web application's secret in `secrets/entra_proxy_secret`.
+For a headless client test only, save the separate workload application's
+secret in `client-secrets/entra_test_workload_secret` with
+
+```zsh
+scripts/local_https.py save-workload
+```
+
+Each command creates a private file exclusively. A retry after interruption
+cannot replace an existing value. To rotate a secret, stop the project, move
+the original into private storage outside all mounts and rerun its command.
+Never paste credentials into command lines, environment variables or chat.
+Only the client reads the workload file. The portal runs without it.
+
+Keep the development TLS files from the controlled setup. On a fresh Mac,
+run the controlled setup once and stop it before using the same port.
+For an approved tenant run, execute each step after the preceding one succeeds.
+
+```zsh
+scripts/local_https.py prepare
+scripts/local_https.py validate
+scripts/local_https.py up --deployment
+```
+
+`prepare` generates missing local `postgres_password`, the matching
+`oauth_database` connection string and distinct 30-day `oauth_signing.pfx`
+and `oauth_encryption.pfx` files under `secrets/`. It leaves both Entra
+files and existing database and OAuth files intact. If only a database
+string remains, restore its corresponding password before retrying.
+`validate` uses the normal image and read-only mounts without starting
+dependencies or the portal listener. `up --deployment` starts the
+separate Compose project and checks readiness and validation before
+opening the SSH tunnel. Use the same curl check and optional relay above.
+A healthy local portal does not establish live client compatibility.
+
+Stop the relay first, then run
+
+```zsh
+scripts/local_https.py down --deployment
+```
+
+This closes the private tunnel, removes this project's containers and
+discards its local database. It leaves the host files and Mac trust intact.
+Repeat validation and startup after configuration, path or credential changes.
+Use the same overrides during teardown as during startup.
+
+### Host path overrides
+
+The launcher supplies these **host sources** to [Compose](../compose.https.yaml).
+Per-directory settings win over defaults derived from the environment root.
+Use absolute paths accessible to Colima. Keep the configuration and credential
+directories separate, without symlink aliases or enclosing one another.
+
+| Variable | Default | Use |
+|---|---|---|
+| `MCPKOSKINO_LOCAL_DIR` | `$HOME/.mcpkoskino/environments/local` | Project ID, SSH tunnel, `client-secrets/` and defaults below |
+| `MCPKOSKINO_CONFIG_DIR` | `$MCPKOSKINO_LOCAL_DIR/config` | Entire graph, read-only at `/app/config` |
+| `MCPKOSKINO_SECRET_DIR` | `$MCPKOSKINO_LOCAL_DIR/secrets` | Selected files only at `/run/secrets` in each service |
+| `MCPKOSKINO_TLS_DIR` | `$HOME/.mcpkoskino/atlassian-mcp` | Portal TLS bundle only. Keep the trusted hostname and certificate pair. |
+
+For example, with a second graph and credentials already provisioned,
+
+```zsh
+export MCPKOSKINO_LOCAL_DIR="$HOME/.mcpkoskino/environments/sandbox"
+export MCPKOSKINO_CONFIG_DIR="$MCPKOSKINO_LOCAL_DIR/graph-v2"
+export MCPKOSKINO_SECRET_DIR="$MCPKOSKINO_LOCAL_DIR/server-files"
+scripts/local_https.py validate
+```
+
+The launcher also supplies the Mac UID and project ID. The controlled
+`up` and `down` use their own files. PostgreSQL gets only its password.
+Redis gets no credential mounts. To introduce a new backend or proxy
+credential, add the named file to the Compose top-level secrets and the
+portal's explicit list. For example, append `- search_token` to
+`services.portal.secrets` in [compose.deployment.yaml](../compose.deployment.yaml) and add this entry under
+its top-level `secrets` mapping to retain the selected host source.
+
+```yaml
+  search_token:
+    file: ${MCPKOSKINO_SECRET_DIR:-${MCPKOSKINO_LOCAL_DIR:?}/secrets}/search_token
+```
+
+The launcher merges `compose.yaml` and `compose.https.yaml` with
+`compose.deployment.yaml` for the normal project only. The controlled
+fixture uses `tests/https/controlled.yaml` as its third file. Never mount
+a parent directory to pick up more files. For application-side path selection see [configuration](configuration.md#validate-a-deployment).
+
+### Recovery and verification
+
+On a conflict, keep both profiles and the original graph backup private.
+Move unrelated destinations aside before retrying. For an interrupted move,
+find the root containing the original secrets (legacy before the final
+rename, environment after). With both projects stopped, move that root
+back to the legacy name if needed and free. Move any revised `config/` aside
+and restore the backup as `config/` if the backup exists. Reverse the
+proxy rename only if the legacy file previously existed and its name is
+free. Resolve any divergent credentials privately. Never merge by overwriting.
+Then rerun migration. Preserve the controlled folder and its trust markers.
+
+Run these disposable checks before starting a persistent stack. The last
+uses Ruby's YAML library to exercise the documented OpenShift mounts in
+the ordinary image with isolated synthetic credentials.
+
+```sh
+python3 tests/https/profile_test.py
+python3 tests/https/deployment_smoke.py
+```
