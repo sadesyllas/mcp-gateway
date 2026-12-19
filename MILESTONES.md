@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M10 — Refresh and recovery
-- **Next action:** Reviewer: review M10 with spec-review.
-- **Blocker:** None.
-- **Verification:** Release, format, dependency and seeded log checks, 372 Linux tests including Chromium and eight Python tests passed. [Live Cloudflare refresh](docs/cloudflare.md#refresh-on-2026-12-19), filtered list and one read-only call passed. D035 cleanup verified.
+- **Next action:** Use `spec-exec` to fix [R33–R35](REVIEW.md) and rerun M10 checks before re-review.
+- **Blocker:** [Three open M10 findings](REVIEW.md).
+- **Verification:** At `34f5e09`, 38 Linux refresh tests and eight Python tests passed. Six additional controlled probes failed. Reviewed the 372-test suite evidence and [supervised Cloudflare refresh](docs/cloudflare.md#refresh-on-2026-12-19).
 
 ## Tracking
 
