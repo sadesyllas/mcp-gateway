@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M12 — Replica resilience and capacity
-- **Next action:** Reviewer: review M12 with `spec-review` and verify [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot).
-- **Blocker:** None.
-- **Verification:** Linux Release restore and build, 432 tests, formatting, package checks, six offline configuration checks and three Python checks passed. [Updated two-replica measurements](docs/capacity.md).
+- **Next action:** Await user direction before another `spec-exec` fix and independent M12 review.
+- **Blocker:** [B005](DECISIONS.md) · [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) remains open after takeover.
+- **Verification:** At `f85fa09`, 15 focused Linux Release tests, two timeout checks and three Python checks passed. Two mixed browser and MCP checks failed under grant locks and issuer metadata stalls.
 
 ## Tracking
 

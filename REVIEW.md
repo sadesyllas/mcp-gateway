@@ -3,7 +3,7 @@
 > **Open finding** [R45](#r45--slow-grant-checks-can-occupy-every-reference-slot) for M12.
 > The twelve resolved findings remain under [D040](DECISIONS.md).
 
-**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M12 through `569b5fb`
+**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M12 through `f85fa09`
 **Reviewer:** Codex
 **Date:** 2026-12-19
 
@@ -114,7 +114,7 @@
 ### R45 — Slow grant checks can occupy every reference slot
 
 - **Severity:** major
-- **Where:** `src/Libraries/MCPKoskino.Gateway/ToolGateway.cs:157–173,196–212`, `src/Hosts/MCPKoskino.Portal.Host/Admission.cs:35,83–88`
-- **Problem:** After losing the 16-slot backend reservation, a reference request still reads the grant while holding a store slot. With only `backend_auth.grants` rows locked, eight managed calls each from four principals put 32 PostgreSQL sessions into lock waits for one backend. Readiness stayed healthy but a fifth principal's reference discovery and fixed-credential call both received 429. The fixed call worked before the burst and after unlock. The same isolation check passed at `6656281`.
-- **Resolution:** Bound concurrent grant eligibility checks for one backend so they cannot consume all spare reference capacity. Keep R43's handling of skipped callers and unconsumed forms. Reproduce the lock wait on real PostgreSQL, verify bounded waits and prompt backpressure, successful independent discovery and fixed calls during the stall, then recovery without replay. Document any additional limit.
+- **Where:** `src/Hosts/MCPKoskino.Portal.Host/Admission.cs:35–37,81–89`, `src/Libraries/MCPKoskino.Gateway/ToolGateway.cs:163–179,202–219`, `src/Libraries/MCPKoskino.OAuth/BackendWizard.cs:245–250,261–270`
+- **Problem:** [D051](DECISIONS.md) bounds MCP grant checks in isolation. Browser work for the same backend uses a separate allowance. Together they can still take all 32 shared slots on one portal. Two Kestrel checks reproduced this with one backend ID. Locking its grant rows in PostgreSQL stalled 16 browser Keep submissions and 16 managed calls from two principals. Separately, stalling only the issuer metadata endpoint held 16 browser Connect actions and 16 distinct callers' refreshes. In both cases an unrelated principal's reference discovery and fixed-credential call returned 429 while readiness and direct fixed access succeeded. The reference call worked before and after each stall.
+- **Resolution:** Preserve independent reference capacity when browser and MCP work share a slow backend. Test both mixed loads above, including prompt backpressure, successful reference discovery and fixed calls during the stall, and recovery without replay. Preserve skipped callers, one-use state and callback protections. Document the effective limits across both paths.
 - **Status:** open
