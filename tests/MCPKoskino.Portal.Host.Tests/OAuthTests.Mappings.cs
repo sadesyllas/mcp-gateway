@@ -133,4 +133,115 @@ public sealed partial class OAuthTests
             Assert.True(await grant.ApproveAsync(generation, Ct));
         }
     }
+
+    [Fact]
+    public async Task MappingPortalRollbackKeepsCallbacksFormsAndDirectRequestsRetired()
+    {
+        BackendGraph();
+        using var oauth = new IndependentProvider();
+        (string Cookies, string Csrf) form;
+        (string Path, string Cookies) login;
+        await using (var original = await StartAsync(graph, provider))
+        {
+            oauth.Attach(original);
+            using var client = Http(original);
+            form = await Consent(client, client);
+            login = await Connect(client, client, oauth);
+            await WireBackend.SendAsync(client, provider.AccessToken!);
+            var active = await ManageAsync(client, client);
+            Assert.Contains(Proxy, active.Html);
+            Assert.Contains("connection attempt is pending", active.Html);
+        }
+
+        foreach (var assignments in new[] { """["search","issues"]""", """["search"]""" })
+        {
+            MapSearch(assignments);
+            await using var a = await StartAsync(graph, provider);
+            await using var b = await StartAsync(graph, provider);
+            oauth.Attach(a);
+            oauth.Attach(b);
+            using var left = Http(a);
+            using var right = Http(b);
+            using var rejected = await Send(left, login.Path, login.Cookies);
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+            using var stale = await Choose(right, form, "connect");
+            Assert.Equal(HttpStatusCode.BadRequest, stale.StatusCode);
+            Assert.Equal(0, oauth.Exchanges);
+            Assert.Null(await SearchGrant(a).ReadAsync(Ct));
+            var visit = await ManageAsync(left, right);
+            Assert.Contains("No pending direct clients", visit.Html);
+            Assert.DoesNotContain(Proxy, visit.Html);
+        }
+    }
+
+    [Fact]
+    public async Task MappingPortalLoginStatusFollowsTheLiveWizardAcrossReplicas()
+    {
+        BackendGraph();
+        using var oauth = new IndependentProvider();
+        await using (var original = await StartAsync(graph, provider))
+        {
+            oauth.Attach(original);
+            using var client = Http(original);
+            await Connect(client, client, oauth);
+            Assert.True((await SearchGrant(original).InspectAsync(Ct))!.LoginPending);
+        }
+
+        MapSearch("""["search","issues"]""");
+        await using var a = await StartAsync(graph, provider);
+        await using var b = await StartAsync(graph, provider);
+        oauth.Attach(a);
+        oauth.Attach(b);
+        using var left = Http(a);
+        using var right = Http(b);
+        async Task Check(bool expected)
+        {
+            Assert.Equal(expected, (await SearchGrant(a).InspectAsync(Ct))!.LoginPending);
+            var visit = await ManageAsync(left, right);
+            Assert.Equal(expected, visit.Html.Contains("connection attempt is pending", StringComparison.Ordinal));
+        }
+
+        await Check(false);
+        var fresh = await Connect(right, left, oauth);
+        await Check(true);
+        using var success = await Send(right, fresh.Path, fresh.Cookies);
+        using var result = await Receipt(left, success, fresh.Cookies);
+        result.EnsureSuccessStatusCode();
+        Assert.True((await SearchGrant(b).ReadAsync(Ct))!.Approved);
+        using var replay = await Send(left, fresh.Path, fresh.Cookies);
+        Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
+        Assert.Equal(1, oauth.Exchanges);
+        await Check(false);
+    }
+
+    [Theory]
+    [InlineData("[\"search\"]", "[\"search\",\"issues\"]")]
+    [InlineData("[\"search\",\"issues\"]", "[\"issues\",\"search\"]")]
+    [InlineData("[\"search\",\"issues\"]", "[\"search\"]")]
+    public async Task MappingPortalRollbackDoesNotRestoreCursors(string before, string changed)
+    {
+        var token = await Redeem(first, await Code());
+        graph.Edit("backends/search", b => b["settings"]!["allowAll"] = true);
+        await using var target = new WireBackend { Tools = WireBackend.ToolData(Enumerable.Range(0, 101).Select(i => "tool" + i)) };
+        await target.StartAsync();
+        MapSearch(before);
+        string cursor;
+        await using (var original = await StartAsync(graph, provider))
+        {
+            target.Attach(original);
+            using var client = Http(original);
+            cursor = (string)(await WireBackend.SendAsync(client, token))["result"]!["nextCursor"]!;
+        }
+
+        target.Messages.Clear();
+        foreach (var assignments in new[] { changed, before })
+        {
+            MapSearch(assignments);
+            await using var next = await StartAsync(graph, provider);
+            target.Attach(next);
+            using var client = Http(next);
+            Assert.NotNull((await WireBackend.SendAsync(client, token, cursor: cursor))["error"]);
+            Assert.Empty(target.Messages);
+        }
+    }
 }

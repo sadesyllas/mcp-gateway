@@ -21,6 +21,16 @@ internal sealed class MappingRevisions(PortalConfiguration graph) : IMappingRevi
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await db.Database.ExecuteSqlRawAsync("LOCK TABLE backend_auth.mappings IN SHARE ROW EXCLUSIVE MODE", ct);
         var previous = await db.Mappings.ToDictionaryAsync(m => m.Id, ct);
+
+        Guid RetainOrCreate(string id)
+        {
+            if (previous.Remove(id, out var current))
+                return current.Revision;
+            var revision = Guid.NewGuid();
+            db.Mappings.Add(new() { Id = id, Revision = revision });
+            return revision;
+        }
+
         foreach (var portal in graph.Portals.Values.DistinctBy(p => p.Id))
         {
             foreach (var backend in portal.Backends)
@@ -46,14 +56,14 @@ internal sealed class MappingRevisions(PortalConfiguration graph) : IMappingRevi
                     backend.Options.AllowAll,
                     Names = backend.PolicyNames()
                 });
-                if (!previous.Remove(id, out var current))
-                {
-                    current = new() { Id = id, Revision = Guid.NewGuid() };
-                    db.Mappings.Add(current);
-                }
-                assignments.Add((portal.Id, backend.Id), current.Revision);
+                assignments.Add((portal.Id, backend.Id), RetainOrCreate(id));
             }
-            portals.Add(portal.Id, Digest(portal.Backends.Select(b => Assignment(portal.Id, b.Id))));
+
+            // A surviving assignment keeps its approvals. The ordered portal list
+            // has a separate lifetime, even if it is empty or returns to a prior order.
+            var ordered = portal.Backends.Select(b => Assignment(portal.Id, b.Id));
+            var portalKey = "portal:" + Digest(new { portal.Id, ordered });
+            portals.Add(portal.Id, RetainOrCreate(portalKey).ToString("N"));
         }
         db.Mappings.RemoveRange(previous.Values);
         await db.SaveChangesAsync(ct);

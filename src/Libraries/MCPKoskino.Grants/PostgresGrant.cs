@@ -15,7 +15,7 @@ namespace MCPKoskino.Grants;
 
 internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, TimeProvider time,
     BackendDefinition backend, string key, string binding, IDataProtector protector, CallerContext caller,
-    DbTransaction? transaction, Guid revision) : IBackendGrant
+    DbTransaction? transaction, Guid revision, string portalRevision) : IBackendGrant
 {
     // Legacy permissions contain only the client digest. Preserve the protected
     // grant but require consent for this exact revision before exposing tokens.
@@ -31,8 +31,9 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
 
     // Withdrawal must retire both unused verifiers and claims already at the provider.
     // Scope the opaque prefix to this owner so it cannot link clients across connections.
-    private string MappingPrefix => Digest(new { key, revision }) + ".";
-    private string LoginPrefix => MappingPrefix + Digest(new { key, client }) + ".";
+    // Only logins from the current ordered wizard can still complete.
+    private string WizardPrefix => Digest(new { key, portalRevision }) + ".";
+    private string LoginPrefix => WizardPrefix + Digest(new { key, client }) + ".";
     private string Transaction(string browser, string state) =>
         LoginPrefix + Digest(new { key, binding, client, browser, state });
 
@@ -136,7 +137,7 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
 
     public Task<ConnectionStatus?> InspectAsync(CancellationToken ct) => Run<ConnectionStatus?>(async slot =>
     {
-        var prefix = MappingPrefix;
+        var prefix = WizardPrefix;
         var pending = await slot.Db.Logins.AnyAsync(item => item.Owner == key && item.Id.StartsWith(prefix) && item.ExpiresAt > slot.Now, ct);
         var now = await slot.Db.NowAsync(time, ct);
         return new(now < slot.Until ? slot.Current?.Snapshot(slot.Clients.Contains(client), now) : null,

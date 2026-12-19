@@ -192,6 +192,32 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
     }
 
     [Fact]
+    public async Task MappingPortalEditsRetireOnlyTheAffectedWizardAndLeaveApprovalsAlone()
+    {
+        await Connect(Open());
+        var east = await Open().BeginAsync("browser", "seeded-verifier", Ct);
+        var west = await Open(portal: "west").BeginAsync("browser", "seeded-verifier", Ct);
+        Assert.NotNull(east);
+        Assert.NotNull(west);
+
+        async Task Reload(string assignments, bool eastPending)
+        {
+            graph.Edit("portals/east", p => p["backends"] = JsonNode.Parse(assignments));
+            revisions = new MappingRevisions(graph.Load());
+            await revisions.InitializeAsync(db, Ct);
+            Assert.True((await Open().ReadAsync(Ct))!.Approved);
+            Assert.Equal(eastPending, (await Open().InspectAsync(Ct))!.LoginPending);
+            Assert.True((await Open(portal: "west").InspectAsync(Ct))!.LoginPending);
+        }
+
+        await Reload("""[{"backend":"alpha"},"beta"]""", true);
+        await Reload("""["beta","alpha"]""", false);
+        await Reload("""["alpha","beta"]""", false);
+        Assert.Null(await Open().TakeAsync("browser", east, Ct));
+        Assert.NotNull(await Open(portal: "west").TakeAsync("browser", west, Ct));
+    }
+
+    [Fact]
     public async Task MappingLegacyApprovalCannotReleaseTokensBeforeReapproval()
     {
         var current = await Connect(Open());

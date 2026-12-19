@@ -39,9 +39,14 @@ lock, including when a portal has no assignments. Each continuously present
 assignment keeps a random revision keyed by a digest of portal, backend,
 trust, effective prefix and tool policy. Removed or changed assignments lose
 their revision. Rolling the configuration back or adding a mapping again
-creates a fresh revision. Other portals keep their own approvals. A change
-to the ordered assignments also invalidates pending browser forms. Restart
-login and relist tools after cutover.
+creates a fresh revision. Other portals keep their own approvals.
+
+A separate row with an ID starting with `portal:` tracks the ordered
+assignment list for each portal, including empty lists. Adding, removing
+or reordering entries retires this row and invalidates the portal's
+outstanding browser forms, direct requests, login attempts and paging
+cursors. Restoring the previous order cannot revive them. Approvals for
+unchanged assignments survive. Restart login and relist tools after cutover.
 
 The first upgrade from client-only permissions requires fresh consent for
 each client. Usable provider grants keep their existing deadlines. A prefix
@@ -53,8 +58,14 @@ Roll back configuration only on a mapping-aware host with the current
 database. Fence older binaries from the database, since they cannot enforce
 these permissions. If the deployment will stop using PostgreSQL entirely,
 first start a drained revision with empty assignments on all portals and
-the database still mounted. Verify `SELECT count(*) FROM backend_auth.mappings`
-returns zero before detaching the database. Keep old writers stopped.
+the database still mounted. Verify that only portal rows remain before
+detaching the database. The following query must return zero.
+
+```sql
+SELECT count(*) FROM backend_auth.mappings WHERE "Id" NOT LIKE 'portal:%';
+```
+
+Keep old writers stopped.
 For direct-only deployments with shared cursor keys, allow two minutes
 after draining to expire outstanding cursors before restoring earlier rules.
 Never roll back data to restore a mapping. Follow the recovery procedure
