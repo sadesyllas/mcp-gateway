@@ -104,7 +104,12 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
         "permissions:" + Digest(new { record.Generation, record.Account, record.Scopes });
 
     public Task<GrantSnapshot?> ReadAsync(CancellationToken ct) => Run<GrantSnapshot?>(async slot =>
-        slot.Current is { } current && await slot.LiveAsync() ? current.Snapshot(slot.Clients.Contains(client)) : null, ct);
+    {
+        if (slot.Current is not { } current)
+            return null;
+        var observedAt = await slot.Db.NowAsync(time, ct);
+        return observedAt < slot.Until ? current.Snapshot(slot.Clients.Contains(client), observedAt) : null;
+    }, ct);
 
     public Task<bool> ApproveAsync(Guid generation, CancellationToken ct) => Run(async slot =>
     {
@@ -189,8 +194,6 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
         internal GrantDatabase.Grant? Row { get; init; }
         internal GrantRecord? Current { get; init; }
         internal HashSet<string> Clients { get; init; } = [];
-
-        internal async Task<bool> LiveAsync() => await db.NowAsync(clock, ct) < Until;
 
         internal async Task<bool> SaveAsync(DateTimeOffset limit)
         {

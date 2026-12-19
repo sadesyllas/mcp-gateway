@@ -533,4 +533,27 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
         Assert.False(await claim.CommitAsync(Tokens(), [], null, Ct));
         Assert.False(await lease.RevokeAsync(Ct));
     }
+
+    [Fact]
+    public async Task AuthoritativeReadWithholdsExpiredBearerEvenWhenReplicaRunsBehind()
+    {
+        var grant = Open();
+        var end = Now.AddMinutes(1);
+        var slow = end.AddMilliseconds(-1);
+        var current = await Connect(grant, tokens: new BackendTokens("seeded-live", end, "seeded-refresh"));
+        Assert.Equal("seeded-live", current.Access(slow));
+        var unapproved = (await Open(OtherClient).ReadAsync(Ct))!;
+        Assert.False(unapproved.Approved);
+        Assert.Null(unapproved.Access(slow));
+        Assert.Null(unapproved.Refresh(slow));
+        clock.Advance(TimeSpan.FromMinutes(1));
+        foreach (var delay in new[] { TimeSpan.Zero, TimeSpan.FromSeconds(1) })
+        {
+            clock.Advance(delay);
+            var expired = (await grant.ReadAsync(Ct))!;
+            Assert.True(expired.Approved);
+            Assert.Null(expired.Access(slow));
+            Assert.Equal("seeded-refresh", expired.Refresh(slow));
+        }
+    }
 }

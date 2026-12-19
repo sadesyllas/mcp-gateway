@@ -42,9 +42,9 @@ internal sealed record GrantRecord(Guid Generation, Guid Version, DateTimeOffset
 
     internal static DateTimeOffset Min(DateTimeOffset left, DateTimeOffset right) => left < right ? left : right;
 
-    internal GrantSnapshot Snapshot(bool approved) =>
+    internal GrantSnapshot Snapshot(bool approved, DateTimeOffset observedAt) =>
         new(Generation, Version, AuthorizedAt, Deadline, StoredUntil, AccessExpiresAt, GrantExpiresAt, Scopes, Account,
-            approved ? new BackendTokens(Access, AccessExpiresAt, Refresh, GrantExpiresAt) : null);
+            approved ? new BackendTokens(Access, AccessExpiresAt, Refresh, GrantExpiresAt) : null, observedAt);
 
     public override string ToString() => "[protected grant]";
 }

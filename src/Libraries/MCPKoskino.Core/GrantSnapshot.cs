@@ -8,7 +8,7 @@ namespace MCPKoskino.Core;
 /// </summary>
 public sealed class GrantSnapshot(Guid generation, Guid version, DateTimeOffset authorizedAt, DateTimeOffset deadline,
     DateTimeOffset storedUntil, DateTimeOffset accessExpiresAt, DateTimeOffset? grantExpiresAt,
-    ImmutableArray<string> scopes, string? account, BackendTokens? approvedTokens)
+    ImmutableArray<string> scopes, string? account, BackendTokens? approvedTokens, DateTimeOffset observedAt)
 {
     public Guid Generation { get; } = generation;
     public Guid Version { get; } = version;
@@ -21,9 +21,12 @@ public sealed class GrantSnapshot(Guid generation, Guid version, DateTimeOffset 
     public string? Account { get; } = account;
     public bool Approved => approvedTokens != null;
 
-    /// <summary>Return only live access. Re-read before dispatch if the snapshot may be stale.</summary>
+    /// <summary>
+    /// Require live access at both the authoritative read and local use. A slow replica cannot
+    /// override expiry already observed by the primary. Re-read before dispatch.
+    /// </summary>
     public string? Access(DateTimeOffset now) =>
-        now < StoredUntil && now < AccessExpiresAt ? approvedTokens?.Access() : null;
+        observedAt < AccessExpiresAt && now < StoredUntil && now < AccessExpiresAt ? approvedTokens?.Access() : null;
 
     /// <summary>Refresh material is never a bearer for the MCP endpoint.</summary>
     public string? Refresh(DateTimeOffset now) => now < StoredUntil ? approvedTokens?.Refresh() : null;
