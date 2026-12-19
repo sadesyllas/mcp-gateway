@@ -33,6 +33,16 @@ internal sealed partial record FormPrompt(string Key, JsonObject Schema)
         return (new(key, schema), request.Deserialize<InputRequest>(McpJsonUtilities.DefaultOptions)!);
     }
 
+    // Clients can render option values, labels and defaults as well as
+    // descriptions. Inspect decoded strings at every depth of the flat form.
+    private static bool RequestsCredential(JsonNode? node) => node switch
+    {
+        JsonObject obj => obj.Any(p => Credential().IsMatch(p.Key) || RequestsCredential(p.Value)),
+        JsonArray array => array.Any(RequestsCredential),
+        JsonValue value when value.TryGetValue<string>(out var text) => Credential().IsMatch(text),
+        _ => false
+    };
+
     private static bool ValidSchema(JsonObject schema)
     {
         if ((string?)schema["type"] != "object" || schema["properties"] is not JsonObject { Count: <= 64 } fields ||
@@ -40,13 +50,8 @@ internal sealed partial record FormPrompt(string Key, JsonObject Schema)
             schema.ContainsKey("$schema") && (string?)schema["$schema"] != "https://json-schema.org/draft/2020-12/schema" ||
             schema.ContainsKey("required") && schema["required"]!.AsArray().Any(n => !fields.ContainsKey(n!.GetValue<string>())))
             return false;
-        foreach (var (name, node) in fields)
-        {
-            if (node is not JsonObject field || Credential().IsMatch(name) ||
-                Credential().IsMatch((string?)field["title"] ?? "") || Credential().IsMatch((string?)field["description"] ?? "") ||
-                !ValidField(field))
-                return false;
-        }
+        if (RequestsCredential(fields) || fields.Any(p => p.Value is not JsonObject field || !ValidField(field)))
+            return false;
         // Only local, flat constraints may reach the evaluator. No upstream
         // refs, patterns, identifiers or external schema resolution.
         return MetaSchemas.Draft202012.Evaluate(JsonSerializer.SerializeToElement(schema)).IsValid;
