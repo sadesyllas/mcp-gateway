@@ -4,10 +4,10 @@
 
 ## Current work
 
-- **Milestone:** M11 — Sequential connections and logout
-- **Next action:** Reviewer: review M11 with `spec-review`, including [R37–R39](REVIEW.md#m11--sequential-connections-and-logout).
+- **Milestone:** M11a — JSON Schemas and configuration examples
+- **Next action:** Have `spec-exec` implement and verify [M11a](#m11a--json-schemas-and-configuration-examples).
 - **Blocker:** None.
-- **Verification:** At `65d9786`, restore, Release build, 418 Linux tests (no skips), format, dependency and seeded log checks, 14 Python tests and diff checks passed. Includes 10 new regressions and two-replica Chromium coverage. Docker image inventory unchanged.
+- **Verification:** M11 passed independent review at `65d9786`. Verified the 418-test Linux run and dependency reports. Release build, 101 targeted tests with Chromium and PostgreSQL, format, seeded log checks and 14 Python tests passed. Docker image inventory unchanged.
 
 ## Tracking
 
@@ -27,7 +27,7 @@
 | M8a | MCP tool call continuations | ✅ | ✅ | ✅ |
 | M9 | One interactive backend | ✅ | ✅ | ✅ |
 | M10 | Refresh and recovery | ✅ | ✅ | ✅ |
-| M11 | Sequential connections and logout | ✅ | ✅ | ⬜ |
+| M11 | Sequential connections and logout | ✅ | ✅ | ✅ |
 | M11a | JSON Schemas and configuration examples | ⬜ | ⬜ | ⬜ |
 | M12 | Replica resilience and capacity | ⬜ | ⬜ | ⬜ |
 | M13 | Docker and OpenShift delivery | ⬜ | ⬜ | ⬜ |

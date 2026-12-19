@@ -1,9 +1,9 @@
-# REVIEW — M11 findings
+# REVIEW — resolved findings
 
-> M11 has open findings below. The four M10 findings remain resolved and
-> are preserved under [D040](DECISIONS.md).
+> **No open findings.** The reviewer verified closure of all seven M10 and M11
+> findings. The review record is preserved under [D040](DECISIONS.md).
 
-**Review scope:** M10 through `e488e4d`, M11 through `a81344e`
+**Review scope:** M10 through `e488e4d`, M11 through `65d9786`
 **Reviewer:** Codex
 **Date:** 2026-12-19
 
@@ -46,23 +46,23 @@
 ### R37 — An earlier reconnect can undo withdrawal for one client
 
 - **Severity:** major
-- **Where:** `src/Libraries/MCPKoskino.OAuth/BackendWizard.cs:259–288,354–357`, `src/Libraries/MCPKoskino.Grants/PostgresGrant.cs:58–66,97–116,138–144`
-- **Problem:** Withdrawal changes only the approval set. A replacement login already in progress for that client still matches the grant generation. Its late completion replaces the shared grant, approves the withdrawn client again and removes the other clients' approvals. Earlier consent forms also lack a check for an intervening withdrawal. This contradicts [D041](DECISIONS.md).
-- **Resolution:** Invalidate that client's earlier choices and pending replacements for this connection when withdrawal commits. Cover two replicas and simultaneous tabs, including a callback already waiting for a provider response. Verify that the shared grant and other clients' access survive, that the withdrawn client's lists and calls reflect removal, and that fresh consent works. Document the effect on pending sign-ins.
-- **Status:** open
+- **Where:** `src/Libraries/MCPKoskino.OAuth/BackendWizard.cs:274–279`, `src/Libraries/MCPKoskino.OAuth/InteractionStore.cs:31–58`, `src/Libraries/MCPKoskino.Grants/PostgresGrant.cs:30–34,142–150`
+- **Problem:** A replacement already in progress could restore a withdrawn client's access and remove other clients' approvals.
+- **Resolution:** Verified [D041](DECISIONS.md) with direct and proxy clients on two replicas. Old forms and a delayed replacement failed after withdrawal. The withdrawn client lost its tools and could not dispatch until fresh consent. The shared grant, another client's access and its pending login survived. The [connection guide](docs/interactive.md#connect-backends) explains this behavior.
+- **Status:** resolved
 
 ### R38 — Expired or superseded wizard steps can leave a blank page
 
 - **Severity:** minor
-- **Where:** `src/Libraries/MCPKoskino.OAuth/BackendWizard.cs:253–282,307–338,354–356`
-- **Problem:** A user returning after the provider step expires, or choosing Keep after another tab replaces the grant, can get an empty HTTP 400. These branches bypass the restart guidance used for a stale Finish form. The user has no indication whether to continue waiting or restart authorization.
-- **Resolution:** Give these browser journeys sanitized restart guidance while rejecting the stale action. Check an expired provider return and a superseded choice across replicas. Verify that the page identifies the next action, issues no client code, exposes no provider data and preserves completed connections.
-- **Status:** open
+- **Where:** `src/Libraries/MCPKoskino.OAuth/BackendWizard.cs:205–217`, `src/Libraries/MCPKoskino.OAuth/ConnectionsPage.cs:182–191`
+- **Problem:** Returning after a provider step expired or choosing Keep after another tab replaced the grant could produce an empty HTTP 400.
+- **Resolution:** Both cases returned restart guidance with HTTP 400, no-store and no-referrer across replicas. No client code or provider data appeared and the current grant remained intact.
+- **Status:** resolved
 
 ### R39 — Failed provider returns still appear as pending connections
 
 - **Severity:** minor
-- **Where:** `src/Libraries/MCPKoskino.OAuth/BackendWizard.cs:142–143,168–171,337–351`, `src/Libraries/MCPKoskino.Grants/PostgresGrant.cs:69–91,130–135`
-- **Problem:** After claiming the one-use receipt, a missing required response issuer or empty authorization code ends the callback without retiring the receipt. The management page counts it as pending until expiry and offers Disconnect all clients even for a failed first login that can never complete.
-- **Resolution:** Retire the affected receipt on terminal rejection. Extend the controlled callback tests to inspect the next management visit on another replica. Confirm that failed attempts disappear, independent live attempts stay visible, and existing grants and approvals remain unchanged.
-- **Status:** open
+- **Where:** `src/Libraries/MCPKoskino.OAuth/BackendWizard.cs:336–392`, `src/Libraries/MCPKoskino.Grants/PostgresGrant.cs:85–95,134–140`
+- **Problem:** A rejected callback could leave an unusable login receipt visible as a pending connection until expiry.
+- **Resolution:** Verified six rejection cases on two replicas. Each retired its own receipt and rejected replay without a provider exchange. Management showed only live attempts and preserved existing grants and approvals.
+- **Status:** resolved
