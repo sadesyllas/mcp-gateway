@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11b — Portal mappings and tool policy
-- **Next action:** Implement M11b with `spec-exec` on the existing branch.
+- **Next action:** Reviewer: review M11b with spec-review.
 - **Blocker:** None for M11b. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
-- **Verification:** Planning only. M11b checks not run.
+- **Verification:** 34a269e passed Linux Release restore/build, 448 tests with Chromium and PostgreSQL, format, dependency and telemetry checks, 7 schema/editor/loader tests and 3 synthetic client tests. Docker image inventory unchanged.
 
 ## Tracking
 
@@ -29,7 +29,7 @@
 | M10 | Refresh and recovery | ✅ | ✅ | ✅ |
 | M11 | Sequential connections and logout | ✅ | ✅ | ✅ |
 | M11a | JSON Schemas and configuration examples | ✅ | ✅ | ✅ |
-| M11b | Portal mappings and tool policy | ⬜ | ⬜ | ⬜ |
+| M11b | Portal mappings and tool policy | ✅ | ✅ | ⬜ |
 | M11c | Common Entra return and browser handoff | ⬜ | ⬜ | ⬜ |
 | M11d | Shared backend returns and registration binding | ⬜ | ⬜ | ⬜ |
 | M11e | Named connections and portal permissions | ⬜ | ⬜ | ⬜ |
