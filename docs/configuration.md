@@ -178,6 +178,43 @@ for values that cannot be represented directly. The portal returns HTTP
 List tools again to check the current schema. A tool with header annotations
 outside a chain of `properties` entries is excluded.
 
+## Catalog limits and paging
+
+The portal lists tools in ordinal order by public name. It excludes names
+that are empty, contain characters outside ASCII letters, digits, dot, dash
+and underscore, or exceed 128 characters with the code and `__` prefix.
+If a backend repeats a name, all copies from that backend are excluded.
+Allow and deny entries match the original name exactly, including case.
+For two accounts on the same endpoint, use distinct backend files, IDs,
+codes and credentials. Assign each ID only to the intended portals.
+
+Each list request runs up to four backend discoveries concurrently for up to
+30 seconds in total. Each backend also has its own `timeout`, `maxPages`,
+`maxBytes` and `maxTools` settings. The byte limit covers backend responses
+including negotiation. The tool count includes excluded tools. The total
+budget for pages, bytes and tools is the sum of the assigned backend limits.
+These limits apply per request on one replica. Concurrent requests and other
+replicas have separate budgets.
+
+A backend exceeding a limit or repeating a cursor loses its entire contribution.
+Healthy backends can still return tools, including an empty list. A recent
+operational discovery failure triggers a generic warning for two minutes on
+that replica's connections page for this portal. See `BackendDiscovery` outcomes
+in [telemetry](telemetry.md) to compare replicas.
+
+Each page contains up to 100 tools. Pass `nextCursor` unchanged as `cursor`
+on the next list request within two minutes. The portal repeats authorization
+and discovery on every page. After a change to the portal, caller, client,
+policy, effective credentials or catalog, start a fresh list without a cursor.
+No prior list is required to call a tool.
+
+Replicas must share ASP.NET Core Data Protection keys to accept one another's
+cursors. Interactive deployments already share the protected key ring in
+PostgreSQL. For direct-only replicas use the same application path and a
+shared, access-controlled, encrypted volume for the ASP.NET Core key ring.
+With isolated or ephemeral keys, a replica change or restart can require a
+fresh list.
+
 ## OpenShift file mounts
 
 This [mount example](openshift-mounts.yaml) uses the normal image with

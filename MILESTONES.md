@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M7 — Aggregation and tool policy
-- **Next action:** Add protected catalog paging and verify policy boundaries.
+- **Next action:** Run full Linux solution checks including catalog policy tests.
 - **Blocker:** None.
-- **Verification:** Release build and 11 focused Linux aggregation and degradation tests passed.
+- **Verification:** Release build and formatting passed. Full tests pending after 18 focused Linux passes and further edits.
 
 ## Tracking
 

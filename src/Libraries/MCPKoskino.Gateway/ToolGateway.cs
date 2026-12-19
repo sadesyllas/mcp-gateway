@@ -1,6 +1,8 @@
 using MCPKoskino.Backends;
 using MCPKoskino.Configuration;
+using MCPKoskino.Core;
 using MCPKoskino.Observability;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using ModelContextProtocol;
@@ -9,7 +11,8 @@ using ModelContextProtocol.Protocol;
 namespace MCPKoskino.Gateway;
 
 /// <summary>Stateless MCP handlers. Invoke only after routing and portal authorization.</summary>
-public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient clients, CatalogHealth health)
+public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient clients, CatalogHealth health,
+    IDataProtectionProvider protection, TimeProvider time)
 {
     private const int DiscoveryConcurrency = 4;
     private static readonly TimeSpan ListTimeout = TimeSpan.FromSeconds(30);
@@ -19,19 +22,19 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
     /// <summary>Re-evaluate credentials and discover the authorized catalog for this request.</summary>
     public async ValueTask<ListToolsResult> ListAsync(ListToolsRequestParams? parameters, CancellationToken ct)
     {
-        if (parameters?.Cursor != null)
-            throw new McpProtocolException("List tools again.", McpErrorCode.InvalidParams);
         var portal = Portal;
-        var aborted = Http.RequestAborted;
+        var page = new CatalogPage(protection, portal, Http.Features.GetRequiredFeature<CallerContext>(),
+            parameters?.Cursor, time.GetUtcNow());
         // HttpContext isn't thread safe. Workers only read this snapshot and
         // select their own explicitly mapped fields from it.
         var headers = new HeaderDictionary(Http.Request.Headers.ToDictionary(StringComparer.OrdinalIgnoreCase)) { IsReadOnly = true };
         using var limit = new CancellationTokenSource(ListTimeout);
+        var request = new Request(portal, headers, Http.RequestAborted, limit.Token, page.Key);
         var results = new Result[portal.Backends.Length];
         var options = new ParallelOptions { MaxDegreeOfParallelism = DiscoveryConcurrency, CancellationToken = ct };
         await Parallel.ForEachAsync(Enumerable.Range(0, results.Length), options, async (i, cancellation) =>
         {
-            results[i] = await ExecuteAsync(portal, portal.Backends[i], headers, null, cancellation, aborted, limit.Token);
+            results[i] = await ExecuteAsync(request, portal.Backends[i], null, cancellation);
         });
 
         // Each session enforces its own page, byte and tool budgets, so a failed
@@ -42,7 +45,7 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
             (successful.Length == 0 && results.Any(r => r.Failed)))
             throw new McpProtocolException("Catalog temporarily unavailable. Retry listing.", McpErrorCode.InternalError);
         var tools = successful.SelectMany(t => t).OrderBy(t => t.Name, StringComparer.Ordinal).ToList();
-        return new ListToolsResult { Tools = tools };
+        return page.Slice(tools, results.Select(r => r.Binding), time.GetUtcNow());
     }
 
     /// <summary>Resolve the exact original tool for this request. A call never depends on a prior client list.</summary>
@@ -58,11 +61,12 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
                 var name = call.Name[prefix.Length..];
                 if (!ToolCatalog.Allowed(backend, name))
                     break;
-                var result = await ExecuteAsync(Portal, backend, Http.Request.Headers, new CallToolRequestParams
+                var request = new Request(Portal, Http.Request.Headers, Http.RequestAborted);
+                var result = await ExecuteAsync(request, backend, new CallToolRequestParams
                 {
                     Name = name,
                     Arguments = call.Arguments
-                }, ct, Http.RequestAborted);
+                }, ct);
                 if (result.HeaderMismatch)
                 {
                     Http.Response.StatusCode = StatusCodes.Status400BadRequest;
@@ -80,12 +84,16 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
         throw new McpProtocolException("Tool unavailable.", McpErrorCode.InvalidParams);
     }
 
-    private sealed record Result(ICollection<Tool>? Tools = null, CallToolResult? Call = null, bool Failed = false, bool HeaderMismatch = false);
+    private sealed record Request(PortalDefinition Portal, IHeaderDictionary Headers, CancellationToken Aborted,
+        CancellationToken ListLimit = default, byte[]? PageKey = null);
 
-    private async Task<Result> ExecuteAsync(PortalDefinition portal, BackendDefinition backend, IHeaderDictionary headers,
-        CallToolRequestParams? call, CancellationToken ct, CancellationToken aborted, CancellationToken listLimit = default)
+    private sealed record Result(ICollection<Tool>? Tools = null, byte[]? Binding = null,
+        CallToolResult? Call = null, bool Failed = false, bool HeaderMismatch = false);
+
+    private async Task<Result> ExecuteAsync(Request request, BackendDefinition backend, CallToolRequestParams? call,
+        CancellationToken ct)
     {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct, aborted, listLimit);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct, request.Aborted, request.ListLimit);
         // The timer API has a maximum representable delay, even for a larger configured limit.
         deadline.CancelAfter(TimeSpan.FromMilliseconds(Math.Min(backend.Options.Timeout.TotalMilliseconds, uint.MaxValue - 1)));
         var token = deadline.Token;
@@ -94,7 +102,7 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
         BackendClient.Session? session = null;
         try
         {
-            await using var selection = session = clients.Select(backend, headers, token);
+            await using var selection = session = clients.Select(backend, request.Headers, token);
             if (session == null)
             {
                 operation?.Complete(Outcome.Rejected);
@@ -106,11 +114,11 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
             token.ThrowIfCancellationRequested();
             operation?.Complete(Outcome.Success);
             if (call == null)
-                return new(Tools: tools.Values);
+                return new(Tools: tools.Values, Binding: session.CredentialBinding(request.PageKey!));
             if (!tools.TryGetValue(call.Name, out var tool))
                 return new();
-            if (headers["MCP-Protocol-Version"] == "2026-07-28" &&
-                !ParameterHeaders.Match(tool.InputSchema, call.Arguments, headers))
+            if (request.Headers["MCP-Protocol-Version"] == "2026-07-28" &&
+                !ParameterHeaders.Match(tool.InputSchema, call.Arguments, request.Headers))
             {
                 using var invalid = PortalTelemetry.Begin(Operation.ToolPolicy, backend: backend);
                 invalid?.Complete(Outcome.Rejected);
@@ -139,14 +147,14 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
         catch (Exception)
         {
             // Provider exceptions may contain credentials, caller data or raw JSON-RPC errors.
-            var cancelled = ct.IsCancellationRequested || aborted.IsCancellationRequested;
+            var cancelled = ct.IsCancellationRequested || request.Aborted.IsCancellationRequested;
             var refused = session?.Refused == true;
             operation?.Complete(cancelled ? Outcome.Cancelled : token.IsCancellationRequested ? Outcome.Timeout :
                 refused ? Outcome.Forbidden : Outcome.Unavailable);
             if (cancelled)
                 throw new OperationCanceledException(token);
             if (!dispatched && !refused)
-                health.Failed(portal);
+                health.Failed(request.Portal);
             return new(Failed: dispatched || !refused);
         }
         finally

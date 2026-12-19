@@ -7,9 +7,6 @@ namespace MCPKoskino.Portal.Host.Tests;
 
 public sealed partial class EntraTests
 {
-    private static string ToolData(params IEnumerable<string> names) =>
-        JsonSerializer.Serialize(names.Select(name => new { name, inputSchema = new { type = "object" } }));
-
     private static string[] Names(JsonNode response) =>
         response["result"]!["tools"]!.AsArray().Select(tool => (string)tool!["name"]!).ToArray();
 
@@ -49,7 +46,7 @@ public sealed partial class EntraTests
             p["backends"] = new JsonArray("alpha");
             p["apiAudiences"] = new JsonArray(Api);
         });
-        await using var target = new WireBackend { Tools = ToolData("search", "read", "Search", "new") };
+        await using var target = new WireBackend { Tools = WireBackend.ToolData("search", "read", "Search", "new") };
         await using var portal = await StartCatalog(target, reverse ? ["beta", "alpha"] : ["alpha", "beta"]);
         using var east = BackendHttp(portal);
         using var west = BackendHttp(portal);
@@ -147,8 +144,8 @@ public sealed partial class EntraTests
                     await Task.Delay(TimeSpan.FromSeconds(10), ct);
                 return failure switch
                 {
-                    "maxTools" => "{\"tools\":" + ToolData("search", "unknown") + "}",
-                    "maxBytes" => "{\"tools\":" + ToolData("search", new string('x', 1024)) + "}",
+                    "maxTools" => "{\"tools\":" + WireBackend.ToolData("search", "unknown") + "}",
+                    "maxBytes" => "{\"tools\":" + WireBackend.ToolData("search", new string('x', 1024)) + "}",
                     _ => page[..^1] + ",\"nextCursor\":\"seeded-loop\"}"
                 };
             }

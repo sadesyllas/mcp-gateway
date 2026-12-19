@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text.Json;
 using MCPKoskino.Configuration;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -57,12 +59,14 @@ public sealed class BackendClient(IHttpMessageHandlerFactory handlers)
     /// <summary>Contains credentials for one operation. Dispose at the end of that request.</summary>
     public sealed class Session : IAsyncDisposable
     {
+        private readonly Dictionary<string, string> headers;
         private readonly EndpointHandler handler;
         private readonly HttpClient http;
         private readonly HttpClientTransport transport;
 
         internal Session(BackendDefinition backend, Dictionary<string, string> fields, HttpMessageHandler inner, CancellationToken deadline)
         {
+            headers = fields;
             handler = new EndpointHandler(backend, fields, inner, deadline);
             http = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
             transport = new HttpClientTransport(new()
@@ -72,6 +76,21 @@ public sealed class BackendClient(IHttpMessageHandlerFactory handlers)
                 EnableStandaloneGetStream = false,
                 MaxReconnectionAttempts = 0
             }, http);
+        }
+
+        /// <summary>Bind paging to the exact selected fields using a protected per-list key.
+        /// Never log this value or persist it outside the protected catalog binding.</summary>
+        public byte[] CredentialBinding(byte[] key)
+        {
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(headers);
+            try
+            {
+                return HMACSHA256.HashData(key, bytes);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(bytes);
+            }
         }
 
         /// <summary>True on an HTTP authentication or authorization refusal at the target.</summary>

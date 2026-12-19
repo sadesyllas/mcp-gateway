@@ -131,6 +131,9 @@ internal sealed class WireBackend : IAsyncDisposable
         await http.Response.WriteAsync(EventStream ? $"event: message\ndata: {json.ToJsonString()}\n\n" : json.ToJsonString(), ct);
     }
 
+    internal static string ToolData(params IEnumerable<string> names) =>
+        JsonSerializer.Serialize(names.Select(name => new { name, inputSchema = new { type = "object" } }));
+
     internal static void Relay(ExampleGraph graph)
     {
         graph.Edit("backends/search", f => f["auth"] = JsonNode.Parse("""
@@ -142,7 +145,7 @@ internal sealed class WireBackend : IAsyncDisposable
 
     internal static async Task<JsonNode> SendAsync(HttpClient client, string token, string? name = null,
         string? credential = null, string? workspace = null, Action<HttpRequestMessage>? change = null, CancellationToken? ct = null,
-        JsonObject? arguments = null, HttpStatusCode expected = HttpStatusCode.OK, bool legacy = false)
+        JsonObject? arguments = null, HttpStatusCode expected = HttpStatusCode.OK, bool legacy = false, string? cursor = null)
     {
         var method = name == null ? "tools/list" : "tools/call";
         using var request = new HttpRequestMessage(HttpMethod.Post, "/mcp");
@@ -166,6 +169,8 @@ internal sealed class WireBackend : IAsyncDisposable
                 ["other"] = "seeded-client-meta"
             }
         };
+        if (cursor != null)
+            args["cursor"] = cursor;
         if (legacy)
             args.Remove("_meta");
         if (name != null)
@@ -188,6 +193,11 @@ internal sealed class WireBackend : IAsyncDisposable
         Assert.Equal(expected, response.StatusCode);
         Assert.DoesNotContain("seeded-", response.Headers + raw);
         Assert.DoesNotContain(token, response.Headers + raw);
+        if (expected is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+        {
+            Assert.Empty(raw);
+            return new JsonObject();
+        }
         return JsonNode.Parse(raw.StartsWith('{') ? raw : raw.Split('\n').Single(line => line.StartsWith("data:"))[5..])!;
     }
 

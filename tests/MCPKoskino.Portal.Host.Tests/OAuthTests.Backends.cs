@@ -92,4 +92,37 @@ public sealed partial class OAuthTests
             Assert.DoesNotContain(reference, html);
         }
     }
+
+    [Fact]
+    public async Task CatalogCursorCrossesReplicasButRejectsChangedPolicyAndClientType()
+    {
+        var reference = await Redeem(first, await Code());
+        var direct = provider.AccessToken!;
+        graph.Edit("portals/atlassian-mcp", p => p["backends"] = new JsonArray("search"));
+        graph.Edit("backends/search", f => f["settings"]!["allowAll"] = true);
+        await using var target = new WireBackend { Tools = WireBackend.ToolData(Enumerable.Range(0, 101).Select(i => $"item{i:D3}")) };
+        await target.StartAsync();
+
+        async Task<JsonNode> List(string bearer, string? cursor)
+        {
+            await using var portal = await StartAsync(graph, provider);
+            target.Attach(portal);
+            using var client = Http(portal);
+            return await WireBackend.SendAsync(client, bearer, cursor: cursor);
+        }
+
+        var cursor = (string)(await List(reference, null))["result"]!["nextCursor"]!;
+        var last = await List(reference, cursor);
+        Assert.Equal("find__item100", (string?)Assert.Single(last["result"]!["tools"]!.AsArray())!["name"]);
+        Assert.NotNull((await List(direct, cursor))["error"]);
+        File.WriteAllText(graph.Token, "Bearer seeded-rotated");
+        Assert.NotNull((await List(reference, cursor))["error"]);
+        File.WriteAllText(graph.Token, "Bearer seeded-credential");
+        graph.Edit("backends/search", f => f["settings"]!["deny"] = new JsonArray("absent"));
+        Assert.NotNull((await List(reference, cursor))["error"]);
+        graph.Edit("backends/search", f => f["settings"]!.AsObject().Remove("deny"));
+        graph.Edit("policies/engineering", p => p["anyOf"]![0]!["anyRole"]!.AsArray().Add("NewRole"));
+        Assert.NotNull((await List(reference, cursor))["error"]);
+        Assert.Empty(target.Calls);
+    }
 }
