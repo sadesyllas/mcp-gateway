@@ -1,3 +1,4 @@
+using MCPKoskino.Observability;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
@@ -42,13 +43,32 @@ public static class OAuthEndpoints
         }
 
         var path = request.Path.Value!;
-        var oauth = path.TrimEnd('/').ToLowerInvariant() is "/authorize" or "/finish" or "/token" or "/revoke" or "/connections"
-            || request.Path.StartsWithSegments("/signin-entra") || request.Path.StartsWithSegments("/.well-known");
+        var operation = path.TrimEnd('/').ToLowerInvariant() switch
+        {
+            "/authorize" => Operation.Authorize,
+            "/finish" => Operation.Finish,
+            "/token" => Operation.Token,
+            "/revoke" => Operation.Revoke,
+            "/connections" => Operation.Connections,
+            _ when request.Path.StartsWithSegments("/signin-entra") => Operation.Callback,
+            _ when request.Path.StartsWithSegments("/.well-known") => Operation.Discovery,
+            _ => (Operation?)null
+        };
+        var oauth = operation.HasValue;
         if (!oauth && ReferenceBearer.Select(http) is null)
         {
             await next(http);
             return;
         }
+        using var scope = operation is { } known ? PortalTelemetry.Begin(known) : null;
+        await ProcessAsync(http, next, portal, path, oauth);
+        scope?.Complete(http.Response.StatusCode);
+    }
+
+    private static async Task ProcessAsync(HttpContext http, RequestDelegate next, PortalDefinition portal,
+        string path, bool oauth)
+    {
+        var request = http.Request;
         try
         {
             if (oauth)

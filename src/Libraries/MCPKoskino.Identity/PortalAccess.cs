@@ -1,3 +1,4 @@
+using MCPKoskino.Observability;
 using System.Collections.Immutable;
 using MCPKoskino.Configuration;
 using MCPKoskino.Core;
@@ -9,6 +10,14 @@ public sealed record PortalAccess(bool Allowed, ImmutableArray<string> ScopeHint
 {
     /// <summary>Requires a trusted portal audience and one complete alternative for an authenticated caller.</summary>
     public static PortalAccess Evaluate(PortalDefinition portal, CallerContext caller)
+    {
+        using var scope = PortalTelemetry.Begin(Operation.Policy);
+        var decision = Decide(portal, caller);
+        scope?.Complete(decision.Allowed ? Outcome.Success : Outcome.Forbidden);
+        return decision;
+    }
+
+    private static PortalAccess Decide(PortalDefinition portal, CallerContext caller)
     {
         ImmutableArray<string> hint = [];
         if (!portal.ApiAudiences.Contains(caller.ApiAudience))

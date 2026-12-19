@@ -12,6 +12,7 @@ public sealed class SolutionTests
     [InlineData(typeof(Identity.PortalAccess), "MCPKoskino.Identity")]
     [InlineData(typeof(OAuth.OAuthProxy), "MCPKoskino.OAuth")]
     [InlineData(typeof(PortalConfiguration), "MCPKoskino.Configuration")]
+    [InlineData(typeof(Observability.PortalTelemetry), "MCPKoskino.Observability")]
     [InlineData(typeof(Program), "MCPKoskino.Portal.Host")]
     [InlineData(typeof(SolutionTests), "MCPKoskino.Portal.Host.Tests")]
     public void AssembliesAndNamespacesUseTheProductName(Type representative, string project)

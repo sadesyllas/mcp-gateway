@@ -1,3 +1,4 @@
+using MCPKoskino.Observability;
 using System.Text.Json;
 using MCPKoskino.Configuration;
 using Client = MCPKoskino.Configuration.InteractiveAuthorization.Client;
@@ -15,7 +16,7 @@ internal sealed class ClientMetadata(IHttpClientFactory factory)
 
         // Only a URL from the immutable deployment graph can reach the outbound transport.
         using var http = factory.CreateClient(nameof(ClientMetadata));
-        using var response = await http.GetAsync(client.Id, ct);
+        using var response = await PortalTelemetry.SendAsync(Operation.ClientMetadata, () => http.GetAsync(client.Id, ct));
         if (response.StatusCode != System.Net.HttpStatusCode.OK ||
             response.Content.Headers.ContentType?.MediaType is not ("application/json" or "application/client-id+json"))
             return false;

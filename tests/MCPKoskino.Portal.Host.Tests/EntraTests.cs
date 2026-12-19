@@ -16,8 +16,12 @@ using Xunit;
 namespace MCPKoskino.Portal.Host.Tests;
 
 /// <summary>Exercise the real bearer handler and stateless endpoint, replacing only the metadata transport.</summary>
-public sealed class EntraTests : IAsyncLifetime
+[Collection(typeof(ConsoleCapture))]
+public sealed partial class EntraTests : IAsyncLifetime
 {
+    [CollectionDefinition(DisableParallelization = true)]
+    public sealed class ConsoleCapture;
+
     private const string Tenant = "11111111-1111-4111-8111-111111111111";
     private const string Other = "33333333-3333-4333-8333-333333333333";
     private const string Api = "55555555-5555-4555-8555-555555555555";
@@ -37,7 +41,12 @@ public sealed class EntraTests : IAsyncLifetime
         graph.Edit("policies/engineering", p => p["anyOf"]![0]!["requiredScopes"] = new JsonArray("tools.read", "list"));
         graph.Edit("policies/engineering", p => p["anyOf"]![1]!["clientIds"]!.AsArray().Add("00444444-4444-4444-8444-444444444444"));
         graph.Edit("portals/east", p => p["apiAudiences"]!.AsArray().Add("77777777-7777-4777-8777-777777777777"));
-        app = Program.CreateApplication(["--urls", "http://127.0.0.1:0", .. graph.Arguments]);
+        app = Create();
+    }
+
+    private WebApplication Create(params string[] args)
+    {
+        var app = Program.CreateApplication(["--urls", "http://127.0.0.1:0", .. graph.Arguments, .. args]);
         var monitor = app.Services.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>();
         foreach (var portal in new[] { "east", "west" })
         {
@@ -45,6 +54,7 @@ public sealed class EntraTests : IAsyncLifetime
             options.ConfigurationManager = new ConfigurationManager<OpenIdConnectConfiguration>(
                 options.MetadataAddress!, new OpenIdConnectConfigurationRetriever(), provider);
         }
+        return app;
     }
 
     public async ValueTask InitializeAsync()

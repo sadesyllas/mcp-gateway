@@ -1,3 +1,4 @@
+using MCPKoskino.Observability;
 using MCPKoskino.Configuration;
 
 namespace MCPKoskino.Portal.Host;
@@ -8,8 +9,25 @@ internal static class PortalRouting
     {
         if (context.GetEndpoint()?.Metadata.GetMetadata<Program.Probe>() is not null)
             return next(context);
+        using (var decision = PortalTelemetry.Begin(Operation.Routing))
+        {
+            var status = Route(context, graph);
+            if (context.Features.Get<PortalDefinition>() is { } portal)
+                decision?.Routed(portal);
+            decision?.Complete(status);
+            if (status != StatusCodes.Status200OK)
+            {
+                context.Response.StatusCode = status;
+                return Task.CompletedTask;
+            }
+        }
+        return next(context);
+    }
+
+    private static int Route(HttpContext context, PortalConfiguration? graph)
+    {
         if (graph is null)
-            return Reject(context, StatusCodes.Status503ServiceUnavailable);
+            return StatusCodes.Status503ServiceUnavailable;
 
         var request = context.Request;
         var headers = request.Headers;
@@ -23,7 +41,7 @@ internal static class PortalRouting
             if (headers.TryGetValue("X-Forwarded-Host", out var host))
             {
                 if (host is not [string singleHost])
-                    return Reject(context, StatusCodes.Status400BadRequest);
+                    return StatusCodes.Status400BadRequest;
                 authority = singleHost;
             }
             if (headers.TryGetValue("X-Forwarded-Proto", out var proto))
@@ -33,14 +51,14 @@ internal static class PortalRouting
         if (authority.EndsWith(":443", StringComparison.Ordinal) && authority.IndexOf(':') == authority.Length - 4)
             authority = authority[..^4];
         if (!graph.Portals.TryGetValue(authority, out var portal))
-            return Reject(context, StatusCodes.Status404NotFound);
+            return StatusCodes.Status404NotFound;
         if (!https)
-            return Reject(context, StatusCodes.Status400BadRequest);
+            return StatusCodes.Status400BadRequest;
 
         var canonical = portal.Origin.GetLeftPart(UriPartial.Authority);
         if (headers.TryGetValue("Origin", out var origin) &&
             (origin is not [string value] || !value.Equals(canonical, StringComparison.OrdinalIgnoreCase)))
-            return Reject(context, StatusCodes.Status403Forbidden);
+            return StatusCodes.Status403Forbidden;
 
         // Downstream URL generation must never see raw forwarding data or public aliases.
         headers.Remove("Forwarded");
@@ -50,12 +68,6 @@ internal static class PortalRouting
         request.Scheme = portal.Origin.Scheme;
         request.Host = new HostString(portal.Origin.Authority);
         context.Features.Set(portal);
-        return next(context);
-    }
-
-    private static Task Reject(HttpContext context, int status)
-    {
-        context.Response.StatusCode = status;
-        return Task.CompletedTask;
+        return StatusCodes.Status200OK;
     }
 }

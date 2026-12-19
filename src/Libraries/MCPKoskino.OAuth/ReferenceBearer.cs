@@ -1,3 +1,4 @@
+using MCPKoskino.Observability;
 using System.Text.Encodings.Web;
 using MCPKoskino.Configuration;
 using MCPKoskino.Identity;
@@ -28,6 +29,14 @@ internal sealed class ReferenceBearer(IOptionsMonitor<AuthenticationSchemeOption
     }
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
+    {
+        using var authentication = PortalTelemetry.Begin(Operation.ReferenceAuthentication);
+        var result = await ValidateAsync();
+        authentication?.Complete(result.Succeeded ? Outcome.Success : Outcome.Unauthorized);
+        return result;
+    }
+
+    private async Task<AuthenticateResult> ValidateAsync()
     {
         if (Request.Query.ContainsKey("access_token"))
             return AuthenticateResult.Fail("Conflicting credentials.");

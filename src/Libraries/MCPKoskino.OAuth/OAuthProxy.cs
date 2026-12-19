@@ -1,3 +1,4 @@
+using MCPKoskino.Observability;
 using MCPKoskino.Configuration;
 using MCPKoskino.Core;
 using MCPKoskino.Identity;
@@ -8,6 +9,7 @@ using OpenIddict.Abstractions;
 using OpenIddict.Server;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace MCPKoskino.OAuth;
@@ -15,6 +17,20 @@ namespace MCPKoskino.OAuth;
 /// <summary>Installs the interactive server only for explicitly configured portals.</summary>
 public static class OAuthProxy
 {
+    // Consume structured timings only. Never format SQL, provider errors or connection details.
+    private static void ObserveStore(EventData data)
+    {
+        var elapsed = data switch
+        {
+            CommandEndEventData command => command.Duration,
+            ConnectionErrorEventData connection => connection.Duration,
+            _ => TimeSpan.Zero
+        };
+        using var store = PortalTelemetry.Begin(Operation.Store, elapsed);
+        store?.Complete(data.EventId == RelationalEventId.CommandExecuted ? Outcome.Success :
+            data.EventId == RelationalEventId.CommandCanceled ? Outcome.Cancelled : Outcome.Unavailable);
+    }
+
     internal const string Scope = DirectEntra.PortalScope;
     internal static readonly TimeSpan InteractionLifetime = TimeSpan.FromMinutes(10);
 
@@ -38,7 +54,9 @@ public static class OAuthProxy
         var browser = services.AddAuthentication().AddCookie("Browser");
         foreach (var portal in portals)
             EntraSignIn.Configure(browser, portal);
-        services.AddDbContext<OAuthStore>(options => options.UseNpgsql(credentials.ConnectionString));
+        services.AddDbContext<OAuthStore>(options => options.UseNpgsql(credentials.ConnectionString)
+            .LogTo((id, _) => id == RelationalEventId.CommandExecuted || id == RelationalEventId.CommandError ||
+                id == RelationalEventId.CommandCanceled || id == RelationalEventId.ConnectionError, ObserveStore));
         services.AddHostedService<StoreInitialization>();
         services.AddDataProtection().SetApplicationName(Product.Name)
             .PersistKeysToDbContext<OAuthStore>().ProtectKeysWithCertificate(credentials.Encryption[0])

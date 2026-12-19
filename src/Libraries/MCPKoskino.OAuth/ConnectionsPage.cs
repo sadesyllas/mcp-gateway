@@ -1,3 +1,4 @@
+using MCPKoskino.Observability;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -151,6 +152,11 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
             summary = $"Selected {client.Caller.EntraApplicationId:D}. No backends are connected. List tools again in your client.";
         }
         await transaction.CommitAsync(ct);
+        if (pending.Session is not null)
+        {
+            using var logout = PortalTelemetry.Begin(Operation.Logout);
+            logout?.Complete(Outcome.Success);
+        }
         InteractionStore.ClearForm(http, "connections", form);
         if (pending.Session is not null)
             http.Response.Cookies.Delete(SessionCookie + pending.Session, new CookieOptions { Secure = true, Path = "/" });

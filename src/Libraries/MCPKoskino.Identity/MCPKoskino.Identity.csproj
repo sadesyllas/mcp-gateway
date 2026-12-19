@@ -6,5 +6,6 @@
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
     <ProjectReference Include="../MCPKoskino.Core/MCPKoskino.Core.csproj" />
     <ProjectReference Include="../MCPKoskino.Configuration/MCPKoskino.Configuration.csproj" />
+    <ProjectReference Include="../MCPKoskino.Observability/MCPKoskino.Observability.csproj" />
   </ItemGroup>
 </Project>

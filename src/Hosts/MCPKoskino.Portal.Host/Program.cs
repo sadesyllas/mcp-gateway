@@ -1,3 +1,4 @@
+using MCPKoskino.Observability;
 using MCPKoskino.Configuration;
 using MCPKoskino.Core;
 using MCPKoskino.Identity;
@@ -65,6 +66,7 @@ public static class Program
     public static WebApplication CreateApplication(string[] args)
     {
         var builder = CreateBuilder(args);
+        builder.Services.AddSingleton(_ => new PortalTelemetry(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]));
         var graph = Load(builder.Configuration, out var failure, out var credentials);
         if (graph is not null)
         {
@@ -85,15 +87,38 @@ public static class Program
                 };
             }).WithMessageFilters(filters => filters.AddIncomingFilter(next => async (message, ct) =>
             {
-                if (message.JsonRpcMessage is JsonRpcRequest { Method: "server/discover" or "initialize" or "tools/list" } &&
+                var operation = (message.JsonRpcMessage as JsonRpcRequest)?.Method switch
+                {
+                    "initialize" or "server/discover" => Operation.Discovery,
+                    "tools/list" => Operation.List,
+                    "tools/call" => Operation.Call,
+                    _ => (Operation?)null
+                };
+                using var scope = operation is { } known ? PortalTelemetry.Begin(known) : null;
+                if (operation is Operation.Discovery or Operation.List &&
                     message.Services?.GetRequiredService<IHttpContextAccessor>().HttpContext is { } http)
                     await ConnectionRequests.RecordAsync(http, ct);
                 await next(message, ct);
+            }).AddOutgoingFilter(next => async (message, ct) =>
+            {
+                await next(message, ct);
+                if (message.JsonRpcMessage is JsonRpcResponse or JsonRpcError)
+                    PortalTelemetry.ProtocolResponse(message.JsonRpcMessage is JsonRpcResponse);
             }))
               .WithListToolsHandler((_, _) => ValueTask.FromResult(new ListToolsResult { Tools = [] }));
         }
 
         var app = builder.Build();
+        var telemetry = app.Services.GetRequiredService<PortalTelemetry>();
+        app.Use(async (http, next) =>
+        {
+            using var request = telemetry.Request(http.Request.Headers["traceparent"].ToString());
+            await next(http);
+            if (http.RequestAborted.IsCancellationRequested)
+                request.Complete(Outcome.Cancelled);
+            else
+                request.Complete(http.Response.StatusCode);
+        });
         // The default development exception page includes request headers and cookies.
         // Keep unexpected failures opaque even when running locally with real credentials.
         app.UseExceptionHandler(errors => errors.Run(context =>

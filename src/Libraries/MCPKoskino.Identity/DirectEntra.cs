@@ -1,3 +1,4 @@
+using MCPKoskino.Observability;
 using MCPKoskino.Configuration;
 using MCPKoskino.Core;
 using Microsoft.AspNetCore.Authentication;
@@ -54,7 +55,11 @@ public static class DirectEntra
                         if (context.SecurityToken is JsonWebToken token &&
                             EntraClaims.Read(token) is { } caller && portal.ApiAudiences.Contains(caller.ApiAudience) &&
                             caller.ExpiresAt > context.Options.TimeProvider!.GetUtcNow())
+                        {
+                            using var authentication = PortalTelemetry.Begin(Operation.DirectAuthentication);
+                            authentication?.Complete(Outcome.Success);
                             context.HttpContext.Features.Set(caller);
+                        }
                         else
                             context.Fail("Invalid Entra access token.");
                         return Task.CompletedTask;
@@ -116,6 +121,9 @@ public static class DirectEntra
 
     private static Task Challenge(JwtBearerChallengeContext context)
     {
+        using var authentication = PortalTelemetry.Begin(Operation.DirectAuthentication);
+        authentication?.Complete(context.AuthenticateFailure is SecurityTokenExpiredException
+            ? Outcome.Expired : Outcome.Unauthorized);
         context.HandleResponse();
         return Challenge(context.HttpContext, context.AuthenticateFailure is not null);
     }

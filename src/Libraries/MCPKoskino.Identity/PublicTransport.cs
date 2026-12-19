@@ -8,6 +8,7 @@ internal static class PublicTransport
 {
     internal static SocketsHttpHandler Create() => new()
     {
+        ActivityHeadersPropagator = null,
         AllowAutoRedirect = false,
         UseCookies = false,
         UseProxy = false,
