@@ -11,6 +11,9 @@ public sealed partial class EntraTests
     [InlineData("""{"type":"object","properties":{"x":{"type":"array","items":{"type":"string","x-mcp-header":"Site"}}}}""")]
     [InlineData("""{"type":"object","$defs":{"x":{"type":"string","x-mcp-header":"Site"}},"properties":{"x":{"$ref":"#/$defs/x"}}}""")]
     [InlineData("""{"type":"object","if":{"properties":{"site":{"type":"string","x-mcp-header":"Site"}}}}""")]
+    [InlineData("""{"type":"object","dependentSchemas":{"x":{"properties":{"site":{"type":"string","x-mcp-header":"Site"}}}}}""")]
+    [InlineData("""{"type":"object","additionalProperties":{"type":"string","x-mcp-header":"Site"}}""")]
+    [InlineData("""{"type":"object","properties":{"x":{"type":"array","prefixItems":[{"type":"string","x-mcp-header":"Site"}]}}}""")]
     public async Task BackendUnreachableAnnotationExcludesOnlyTheAffectedTool(string schema)
     {
         await using var backend = new WireBackend
@@ -28,6 +31,30 @@ public sealed partial class EntraTests
         Assert.Empty(backend.Calls);
         Assert.NotNull((await WireBackend.SendAsync(client, token, "find__read"))["result"]);
         Assert.Equal("read", (string?)Assert.Single(backend.Calls).Body["params"]!["name"]);
+    }
+
+    [Theory]
+    [InlineData("""{"type":"object","examples":[{"x-mcp-header":"Example"}]}""")]
+    [InlineData("""{"type":"object","properties":{"metadata":{"default":{"x-mcp-header":"Site"}}}}""")]
+    [InlineData("""{"type":"object","properties":{"metadata":{"const":{"x-mcp-header":"Site"}}}}""")]
+    [InlineData("""{"type":"object","properties":{"metadata":{"enum":[{"x-mcp-header":"Site"}]}}}""")]
+    [InlineData("""{"type":"object","properties":{"x-mcp-header":{"type":"string"}},"$defs":{"x-mcp-header":{"type":"object"}}}""")]
+    public async Task BackendHeaderKeywordInDataOrNamesPreservesTheSchema(string schema)
+    {
+        await using var backend = new WireBackend { Tools = "[{\"name\":\"search\",\"inputSchema\":" + schema + "}]" };
+        await using var portal = await StartBackend(backend);
+        using var client = BackendHttp(portal);
+        var token = Token();
+        var list = await WireBackend.SendAsync(client, token);
+        var tool = Assert.Single(list["result"]!["tools"]!.AsArray());
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(schema), tool!["inputSchema"]));
+
+        var arguments = JsonNode.Parse("""{"x-mcp-header":"Example","metadata":{"x-mcp-header":"Site"}}""")!.AsObject();
+        var result = await WireBackend.SendAsync(client, token, "find__search", arguments: arguments);
+        Assert.NotNull(result["result"]);
+        var call = Assert.Single(backend.Calls);
+        Assert.True(JsonNode.DeepEquals(arguments, call.Body["params"]!["arguments"]));
+        Assert.DoesNotContain(call.Headers.Keys, key => key.StartsWith("Mcp-Param-", StringComparison.OrdinalIgnoreCase));
     }
 
     [Theory]

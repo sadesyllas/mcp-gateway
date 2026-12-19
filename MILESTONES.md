@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M6 — Single backend and explicit headers
-- **Next action:** Have spec-exec fix [R22](REVIEW.md) and request independent M6 re-review.
-- **Blocker:** [R22](REVIEW.md) remains open.
-- **Verification:** Linux Release build and all 31 backend tests passed. Four additional valid schema cases failed on re-review.
+- **Next action:** Reviewer: review M6 with spec-review
+- **Blocker:** None.
+- **Verification:** [R22](REVIEW.md) fix passed 12 focused checks, Linux restore, Release build, all 240 tests, format and package checks.
 
 ## Tracking
 

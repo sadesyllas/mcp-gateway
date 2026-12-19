@@ -8,27 +8,42 @@ internal static class ParameterHeaders
 {
     private const string Annotation = "x-mcp-header";
 
-    // The SDK validates names and types along properties paths but skips
-    // other branches. An annotation in any such branch invalidates the tool.
-    internal static bool ValidLocations(JsonElement schema, bool property = false, bool reachable = true)
+    private enum Location { Root, Property, Unreachable }
+
+    // The SDK checks names and types along properties paths. Walk only
+    // subschemas in the validated Draft 2020-12 document. Literal data
+    // (examples, defaults, etc.) and map keys can contain the same name.
+    internal static bool ValidLocations(JsonElement schema) => ValidLocations(schema, Location.Root);
+
+    private static bool ValidLocations(JsonElement schema, Location location)
     {
-        if (schema.ValueKind == JsonValueKind.Array)
-            return schema.EnumerateArray().All(item => ValidLocations(item, reachable: false));
         if (schema.ValueKind != JsonValueKind.Object)
             return true;
 
         foreach (var member in schema.EnumerateObject())
         {
-            if (member.NameEquals(Annotation) && !property)
-                return false;
-            if (member.NameEquals("properties") && member.Value.ValueKind == JsonValueKind.Object)
+            switch (member.Name)
             {
-                foreach (var child in member.Value.EnumerateObject())
-                    if (!ValidLocations(child.Value, property: reachable, reachable: reachable))
+                case Annotation when location != Location.Property:
+                    return false;
+                case "properties" or "patternProperties" or "$defs" or "definitions" or "dependentSchemas" or "dependencies":
+                    var childLocation = location != Location.Unreachable && member.NameEquals("properties")
+                        ? Location.Property : Location.Unreachable;
+                    foreach (var child in member.Value.EnumerateObject())
+                        if (!ValidLocations(child.Value, childLocation))
+                            return false;
+                    break;
+                case "allOf" or "anyOf" or "oneOf" or "prefixItems":
+                    foreach (var child in member.Value.EnumerateArray())
+                        if (!ValidLocations(child, Location.Unreachable))
+                            return false;
+                    break;
+                case "not" or "if" or "then" or "else" or "items" or "contains" or "additionalItems" or
+                    "additionalProperties" or "propertyNames" or "unevaluatedItems" or "unevaluatedProperties" or "contentSchema":
+                    if (!ValidLocations(member.Value, Location.Unreachable))
                         return false;
+                    break;
             }
-            else if (!ValidLocations(member.Value, reachable: false))
-                return false;
         }
         return true;
     }
