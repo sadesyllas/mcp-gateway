@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M9 — One interactive backend
-- **Next action:** Implementer: finish controlled Cloudflare regression checks and update the trial guide.
-- **Blocker:** None. Keep the stopped test volume for M10 only under [D035](DECISIONS.md).
-- **Verification:** Live Cloudflare public registration, independent consent, grant, exact list and read-only call passed. Revised solution checks pending.
+- **Next action:** Reviewer: review M9 with spec-review.
+- **Blocker:** None. Keep the offline test volume for M10 only under [D035](DECISIONS.md).
+- **Verification:** Release, format, dependency and seeded log checks passed. All 335 Linux tests including Chromium and three Python checks passed. [Live Cloudflare](docs/cloudflare.md) public registration, independent consent, grant, exact list and read-only call passed.
 
 ## Tracking
 
@@ -25,7 +25,7 @@
 | M7 | Aggregation and tool policy | ✅ | ✅ | ✅ |
 | M8 | PostgreSQL grants and deadlines | ✅ | ✅ | ✅ |
 | M8a | MCP tool call continuations | ✅ | ✅ | ✅ |
-| M9 | One interactive backend | ⬜ | ⬜ | ⬜ |
+| M9 | One interactive backend | ✅ | ✅ | ⬜ |
 | M10 | Refresh and recovery | ⬜ | ⬜ | ⬜ |
 | M11 | Sequential connections and logout | ⬜ | ⬜ | ⬜ |
 | M12 | Replica resilience and capacity | ⬜ | ⬜ | ⬜ |
