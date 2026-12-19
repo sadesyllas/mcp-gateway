@@ -53,13 +53,38 @@ Pin and check these starting versions together during implementation. Prefer fra
 - `defaults.json` supplies shared backend settings such as session cap, storage TTL, timeout and catalog limits. `backends/<id>.json` defines **one backend** with stable ID, public tool code, exact endpoint, auth configuration, tool rules and explicit overrides. `policies/<id>.json` defines a reusable Entra access policy. `portals/<id>.json` maps exact public hostnames to canonical origins, trusted API registrations, a policy ID and an ordered list of backend IDs. Multiple portals can reference one definition without sharing user grants.
 - Inherit omitted scalar defaults. Replace lists as units, reject ambiguous nulls, never merge credentials across auth modes. Keep credentials out of tracked JSON. Fixed header values may be nonsecret literals or references to runtime secrets. Require references for secrets. Publish a schema, sanitized examples and a validation command using the same loader as startup.
 - Reject unknown or duplicate fields, unresolved references, ambiguous host or tool codes, unsafe URLs or header combinations, impossible policy combinations and nonpositive durations. Validate the entire graph before readiness. Version the JSON files and restart the host to apply changes. Prevent mixed policy versions serving traffic during a security-sensitive cutover. Invalidate affected grants and cached state if the destination, OAuth identity or trust settings change.
+- At startup and with `--validate`, resolve `ConfigDirectory` and `SecretDirectory` independently. Explicit command-line options take precedence over the same named environment variables, which override the respective defaults of `config` relative to the working directory and `/run/secrets`. Use the selected read-only roots for the entire graph and all referenced and shared OAuth credentials. Support arbitrary mount locations, including projected volumes. Missing required inputs fail validation and readiness without falling back to another profile. The application has no home-directory convention. Apply path, JSON and secret changes on restart.
 - Derive public URLs only from configured origins. Trust forwarded host and scheme only from configured ingress proxies. Reject unknown hosts before discovery and authentication. Require HTTPS, validate Origin when present and reject invalid origins with 403. Restrict outbound destinations including metadata, token and redirect targets. Check resolved addresses at connection time, explicitly authorize private services, block metadata endpoints and do not follow arbitrary redirects. Never let a tool argument select a transport destination.
 
 ### Deployment
 
 - Use the same image and JSON contracts locally and on OpenShift. A Docker Compose setup must start the host, Redis for backend grants, PostgreSQL for OpenIddict and local dependencies with mounted config and secret files, without an installed SDK, Kubernetes or cloud secret provider. Provide a controlled provider setup and a separate live profile with documented HTTPS, DNS and callback prerequisites. Keep live credentials outside the checkout.
 - Provide a local-only Docker Compose setup on Colima for interactive portal `atlassian-mcp` at `https://atlassian-mcp.mcpkoskino.test/mcp`. Its Entra web callback is `https://atlassian-mcp.mcpkoskino.test/signin-entra/atlassian-mcp`. Resolve the hostname to loopback and serve HTTPS with a trusted development certificate for that name. Keep the stack private and preserve host, Origin and forwarding checks. Document repeatable setup, validation and teardown, including how to undo only the local resolution and trust changes made for this setup. Use synthetic examples and keep tenant-specific configuration, secrets and private keys outside the checkout. The empty catalog must be testable locally without a live tenant or Atlassian connection.
-- Target OpenShift with an [arbitrary-UID compatible image](https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/images/creating-images), unprivileged ports, TLS Route, Service, Deployment, probes, resource settings and graceful shutdown. Mount versioned JSON from ConfigMaps and credential files from Secrets synchronized by [External Secrets Operator](https://external-secrets.io/latest/api/externalsecret/). Document key-ring persistence across replicas, rotations and rollout. No platform-specific secret API in application libraries. Test the same logical configuration under both deployment profiles.
+- Target OpenShift with an [arbitrary-UID compatible image](https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/images/creating-images), unprivileged ports, TLS Route, Service, Deployment, probes, resource settings and graceful shutdown. Mount versioned JSON from ConfigMaps and credential files from Secrets synchronized by [External Secrets Operator](https://external-secrets.io/latest/api/externalsecret/). Show how a Vault-backed `ExternalSecret` populates a Secret, how its keys map to mounted files and how the two path settings select the mounts independently of any home directory. Document key-ring persistence across replicas, rotations and rollout. No platform-specific secret API in application libraries. Test the same logical configuration under both deployment profiles.
+
+#### Private local environment
+
+Local development tooling defaults to `~/.mcpkoskino/environments/local/` for the normal deployment. One environment can contain multiple portals, policies and backends. Its initial layout is
+
+```text
+config/
+  defaults.json
+  policies/
+  portals/
+  backends/
+secrets/
+  entra_proxy_secret
+  postgres_password
+  oauth_database
+  oauth_signing.pfx
+  oauth_encryption.pfx
+client-secrets/
+  entra_test_workload_secret
+```
+
+- Migrate the existing private `~/.mcpkoskino/atlassian-mcp-live/` profile without replacing its graph with examples. Preserve the configured portals, registrations, policies, backend definitions and assignments, including empty directories and lists. Update the local proxy secret filename and corresponding references from `proxy_secret` to `entra_proxy_secret`. Preserve existing credentials and unrelated state, leave a recovery path and never overwrite conflicting data on migration or retry.
+- Provide commands to save the Entra proxy and test workload secrets privately without echoing them or placing real values in command arguments, history, environment variables, logs or the checkout. Mount only each service's required files read-only. Only the client uses the workload secret. Keep `client-secrets/` outside every portal mount.
+- Allow environment overrides for local paths in the scripts and Compose. Document precedence and distinguish host source paths from container mount locations. Keep the synthetic provider, its credentials and tests isolated from the normal project and its files. Preserve the existing development TLS reuse, trust and teardown behavior.
 
 ### Catalog and invocation
 
