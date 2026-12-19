@@ -154,6 +154,9 @@ public sealed partial class OAuthTests
             Assert.Equal(200, pair.Target.Calls.Count());
             pair.Target.Messages.Clear();
             await Task.Delay(1200, Ct);
+            // PostgreSQL's clock advances during the preceding load groups. Start the
+            // five-second continuation budget at actual dispatch time on slower runners.
+            pair.Clock.Advance(Math.Max(0, (int)Math.Ceiling((DateTimeOffset.UtcNow - pair.Now).TotalSeconds)));
             pair.Target.Reply = (m, _) => m.Method == "tools/call" && m.Body["params"]!["requestState"] == null
                 ? Prompt(1, "seeded-state") : null;
             await stats.Measure("form resume", 100, 6, async i =>

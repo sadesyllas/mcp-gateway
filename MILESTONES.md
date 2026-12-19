@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11d — Shared backend returns and registration binding
-- **Next action:** Finish M11d Release, schema and controlled HTTPS verification, then pause before review.
+- **Next action:** Finish the M11d Release rerun and controlled HTTPS checks, then pause before review.
 - **Blocker:** None for M11d. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
-- **Verification:** Focused issuer, browser and registration checks passed. Rerunning the suite after preserving compatible registrations across mapping removals.
+- **Verification:** Shared returns, registration, capacity, schema and profile checks passed. Repeating the suite after a PostgreSQL test setup timeout.
 
 ## Tracking
 
