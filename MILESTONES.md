@@ -5,7 +5,7 @@
 ## Current work
 
 - **Milestone:** M11 — Sequential connections and logout
-- **Next action:** Use `spec-exec` to implement and test the sequential connection flow, disconnect and logout across replicas.
+- **Next action:** Implement sequential consent, client withdrawal and disconnect with cross-replica cancellation under D041–D043.
 - **Blocker:** None.
 - **Verification:** M10 passed independent review at `e488e4d`. Release, format, 117 focused Linux tests, 15 timing checks, eight Python tests and seeded log scans passed. Verified the 398-test run, dependency checks and prior [supervised Cloudflare refresh](docs/cloudflare.md#refresh-on-2026-12-19).
 
