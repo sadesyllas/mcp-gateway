@@ -1,4 +1,12 @@
-# Client verification with an empty catalog
+# Client verification
+
+For the supervised live backend check, follow the [Cloudflare guide](cloudflare.md).
+Use the same Entra portal registration, a temporary configuration and the
+public Python client. It checks the exact filtered list and makes one read-only
+call without printing account data. See the [optional Atlassian trial](atlassian.md)
+for its separate redirect requirements and verification history.
+
+The checks below establish front-door compatibility with an empty catalog.
 
 ## Controlled evidence on 2026-12-18
 

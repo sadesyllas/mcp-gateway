@@ -6,7 +6,9 @@ tokens or [interactive reference tokens](docs/interactive.md). Configure
 a [backend with fixed or mapped headers](docs/configuration.md#credentials-and-relay-risk)
 or [connect one OAuth backend](docs/interactive.md#connect-one-backend)
 to expose permitted tools. The default stack uses placeholder addresses.
-The separate [Atlassian v2 check](docs/atlassian.md) targets a real provider.
+The [Cloudflare check](docs/cloudflare.md) uses independent OAuth and allows
+only `whoami`, `search` and `docs`. The [Atlassian v2 example](docs/atlassian.md)
+is optional and requires organization approval.
 Use [client setup and verification](docs/client-verification.md) for login,
 empty-catalog connections and logout. The [configuration guide](docs/configuration.md) covers validation, secrets,
 ingress trust and [direct authentication](docs/configuration.md#direct-entra-access).
@@ -70,6 +72,8 @@ export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
 Run the following checks from the repository root.
 
 ```sh
+python3 tests/https/atlassian_test.py
+python3 tests/https/cloudflare_test.py
 dotnet --version
 dotnet restore MCPKoskino.slnx
 dotnet build MCPKoskino.slnx --configuration Release --no-restore

@@ -180,6 +180,20 @@ resource and authorization server metadata, code with S256, public HTTPS
 discovery and endpoints on the issuer origin. Keep the approved browser
 callback exactly `https://<portal>/signin-backend/<backend-id>`. A supplied
 response issuer must match and becomes mandatory when advertised.
+When the issuer advertises protected resources, the exact configured endpoint
+must be one of them. A returned scope outside the requested set fails the
+exchange. For refresh, explicitly configure `offline_access` only when needed.
+The issuer can advertise it independently of the resource scopes. If the
+issuer omits its scope list, the resource must itself advertise this permission.
+
+Backend OAuth access tokens remain opaque. The portal accepts visible ASCII
+including colons, JWT and JWE separators and base64 padding. This deliberately
+allows more formats than [RFC 6750 section 2.1](https://www.rfc-editor.org/rfc/rfc6750#section-2.1).
+At exchange and again before each send, the portal rejects empty and padding-only
+tokens, whitespace, controls, non-ASCII, commas, double quotes, backslashes and
+fields over 8192 characters including `Bearer `. It sends one unchanged token to
+the bound endpoint. Inbound authentication and explicit header mappings retain
+their own validation rules.
 
 - `dynamic` requests a public client with token authentication method
   `none`. The response must confirm that method and the exact callback.
@@ -195,4 +209,4 @@ The SDK transport's OAuth callback awaits browser completion inside the client
 operation. Its token cache can persist credentials, but that cannot transfer a
 waiting callback between replicas. MCPKoskino handles authorization separately
 and supplies only the approved bearer to each MCP transport send.
-See the [read-only Atlassian example](atlassian.md).
+See the [Cloudflare guide](cloudflare.md) and [optional Atlassian example](atlassian.md).

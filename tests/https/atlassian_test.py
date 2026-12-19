@@ -12,13 +12,14 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 sys.dont_write_bytecode = True
 import atlassian as probe
+import oauth_probe
 
 
 class AtlassianTest(unittest.TestCase):
     def test_loopback_and_single_read_only_call(self):
         started = queue.Queue()
         with ThreadPoolExecutor() as pool:
-            handoff = pool.submit(probe.authorize, "cli", 0, started.put, 5)
+            handoff = pool.submit(oauth_probe.authorize, "cli", 0, started.put, 5)
             url = urlsplit(started.get(timeout=5).split()[1])
 
             def get(path):
@@ -35,7 +36,7 @@ class AtlassianTest(unittest.TestCase):
             self.assertEqual(status, 302)
             params = parse_qs(urlsplit(target).query)
             self.assertEqual(params["redirect_uri"], ["http://" + url.netloc + "/return"])
-            correct = dict(code="controlled-code", state=params["state"][0], iss=probe.ORIGIN + "/")
+            correct = dict(code="controlled-code", state=params["state"][0], iss=oauth_probe.ORIGIN + "/")
             for key in ("state", "iss"):
                 wrong = {**correct, key: "foreign"}
                 self.assertEqual(400, get("/return?" + urlencode(wrong))[0])
@@ -68,7 +69,7 @@ class AtlassianTest(unittest.TestCase):
 
     def test_disallows_ambiguous_callback_and_nonmatching_tool(self):
         with self.assertRaises(ValueError):
-            probe.callback("/return?state=x&state=y&code=z&iss=bad", "x")
+            oauth_probe.callback("/return?state=x&state=y&code=z&iss=bad", "x")
 
         def send(path, body, headers):
             if path == "/token":
