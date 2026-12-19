@@ -18,8 +18,12 @@ or live account is needed for the Compose checks.
 
 ## Upgrade a single-name installation
 
-The launcher refuses an older single-name leaf or a graph missing the
-local shared return. It never silently replaces existing trust or configuration.
+The launcher requires the public leaf in Kestrel’s passwordless `portal.pfx`
+to match `portal.crt` and cover both names. Validation, startup and Mac
+trust installation reject a single-name leaf or mixed certificate pair.
+Keep the original pair and trust marker together for removal. If files were
+partially replaced, restore the original files from backup before cleanup.
+The launcher also refuses a graph missing the local shared return.
 
 1. Stop the foreground relay and both projects. Preserve any needed local
    database data before using `down`, which removes disposable volumes.

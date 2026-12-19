@@ -73,6 +73,30 @@ class MacClientTests(unittest.TestCase):
         self.assertEqual(self.entries, {self.other})
         self.assertFalse(marker.exists())
 
+    def test_stale_or_unrelated_bundle_fails_before_launch_or_trust(self):
+        self.simulate_keychain()
+        graph = self.folder / "config"
+        graph.mkdir()
+        (graph / "defaults.json").write_text('{"version":1,"callbackOrigin":"https://' + CALLBACK + '"}')
+        bundle = self.folder / "portal.pfx"
+        correct = bundle.read_bytes()
+        for names in ((HOST,), (HOST, CALLBACK)):
+            with self.subTest(names=names), tempfile.TemporaryDirectory() as temp:
+                with patch.object(local_https, "NAMES", names):
+                    certificate(Path(temp), "portal")
+                bundle.write_bytes((Path(temp) / "portal.pfx").read_bytes())
+                before = {p: p.read_bytes() for p in self.folder.rglob("*") if p.is_file()}
+                with patch.object(local_https, "compose") as compose:
+                    with self.assertRaisesRegex(SystemExit, "same TLS leaf"):
+                        local_https.up(self.folder)
+                    compose.assert_not_called()
+                with self.assertRaisesRegex(SystemExit, "same TLS leaf"):
+                    mac_client.trust(self.folder, True)
+                self.assertEqual(self.entries, {self.other})
+                self.assertEqual(before, {p: p.read_bytes() for p in self.folder.rglob("*") if p.is_file()})
+        bundle.write_bytes(correct)
+        local_https.check_return(graph, self.folder)
+
     def test_failed_ssh_exit_never_unlinks_a_live_listener(self):
         path = self.folder / "tunnel.sock"
         with socket.socket(socket.AF_UNIX) as listener:

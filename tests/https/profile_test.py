@@ -9,11 +9,15 @@ import select
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/local_https.py"
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(SCRIPT.parent))
+from local_https import certificate
 
 
 def snapshot(folder):
@@ -130,6 +134,23 @@ class ProfileTests(unittest.TestCase):
         self.assertIn(b"callbackOrigin", self.cli("validate", False))
         self.assertEqual(snapshot(self.new), before)
         self.assertEqual(json.loads((self.new / "config/defaults.json").read_text()), value)
+
+    def test_mismatched_deployment_bundle_stops_before_creating_a_project(self):
+        self.cli("migrate")
+        tls = self.new.parent.parent / "atlassian-mcp"
+        tls.mkdir()
+        # Generate two unrelated dual-name leaves without using any private profile.
+        certificate(tls, "portal")
+        with tempfile.TemporaryDirectory() as other:
+            certificate(Path(other), "portal")
+            shutil.copyfile(Path(other) / "portal.pfx", tls / "portal.pfx")
+        (self.new / "project").unlink(missing_ok=True)
+        for args in (["validate"], ["up", "--deployment"]):
+            before = snapshot(tls.parent)
+            result = subprocess.run([SCRIPT, *args], env=self.env, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b"same TLS leaf", result.stderr)
+            self.assertEqual(snapshot(tls.parent), before)
 
     def test_move_restore_and_retry(self):
         config = self.old / "config"

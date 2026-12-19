@@ -10,6 +10,7 @@ import re
 import secrets
 import shutil
 import socket
+import ssl
 import stat
 import subprocess
 import sys
@@ -17,7 +18,7 @@ import tempfile
 
 sys.dont_write_bytecode = True
 from local_profile import (CLIENT, CONFIG, DEPLOYMENT, LEGACY, LOCAL, PROXY, ROOT, SECRETS,
-                           TLS, WORKLOAD, check_mount, check_paths, check_profile_roots, install,
+                           TLS, WORKLOAD, check_file, check_mount, check_paths, check_profile_roots, install,
                            migrate, private_directory, save)
 
 HOST = "atlassian-mcp.mcpkoskino.test"
@@ -49,8 +50,20 @@ def certificate(folder, name):
 def check_certificate(folder):
     # Never rotate the leaf while a trust marker or an old project can refer to it.
     cert = folder / "portal.crt"
-    result = run(OPENSSL, "x509", "-in", cert, "-noout", "-text",
-                 stdout=subprocess.PIPE, text=True)
+    bundle = folder / "portal.pfx"
+    check_file(cert)
+    check_file(bundle)
+    try:
+        # Inspect only the public leaf from the passwordless Kestrel bundle.
+        # Reject ambiguous bundles instead of guessing which leaf is served.
+        public = run(OPENSSL, "pkcs12", "-in", bundle, "-passin", "pass:", "-clcerts", "-nokeys",
+                     capture_output=True, text=True).stdout
+        leaves = re.findall(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", public, re.DOTALL)
+        if len(leaves) != 1 or ssl.PEM_cert_to_DER_cert(leaves[0]) != ssl.PEM_cert_to_DER_cert(cert.read_text()):
+            raise ValueError()
+        result = run(OPENSSL, "x509", "-in", cert, "-noout", "-text", capture_output=True, text=True)
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        raise SystemExit("Expected portal.pfx and portal.crt with the same TLS leaf. See docs/local-https.md.") from None
     names = {name.strip() for line in result.stdout.splitlines() if "DNS:" in line for name in line.split(",")}
     if names != {"DNS:" + name for name in NAMES} or "CA:FALSE" not in result.stdout:
         raise SystemExit("Expected the two-name non-CA TLS leaf. See the safe upgrade in docs/local-https.md.")
@@ -186,7 +199,10 @@ def up(folder):
     if folder != DEPLOYMENT:
         prepare(folder)
         check_mount(folder / "config")
-    check_return(CONFIG if folder == DEPLOYMENT else folder / "config", TLS if folder == DEPLOYMENT else folder)
+        check_return(folder / "config", folder)
+    else:
+        check_return(CONFIG, TLS)
+        deployment_project()
     compose(folder, "up", "-d", "--build", "--wait", "--wait-timeout", "90")
     compose(folder, "exec", "-T", "portal", "dotnet", "MCPKoskino.Portal.Host.dll", "--validate")
     forward(folder)
@@ -216,7 +232,11 @@ def main():
         migrate(LEGACY, DEPLOYMENT)
     elif args.action == "down":
         down(DEPLOYMENT)
+    elif args.action == "up":
+        up(DEPLOYMENT)
     else:
+        if args.action == "validate":
+            check_return(CONFIG, TLS)
         deployment_project()
         if args.action == "prepare":
             private_directory(CLIENT)
@@ -226,10 +246,7 @@ def main():
         elif args.action == "save-workload":
             save(CLIENT / WORKLOAD)
         elif args.action == "validate":
-            check_return(CONFIG, TLS)
             compose(DEPLOYMENT, "run", "--build", "--no-deps", "--rm", "-T", "portal", "--validate")
-        else:
-            up(DEPLOYMENT)
 
 
 if __name__ == "__main__":
