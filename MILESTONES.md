@@ -4,10 +4,10 @@
 
 ## Current work
 
-- **Milestone:** M5 — Telemetry and credential protection
-- **Next action:** Reviewer: review M5 with spec-review and verify [R19 and R20](REVIEW.md).
+- **Milestone:** M6 — Single backend and explicit headers
+- **Next action:** Have spec-exec implement and test M6.
 - **Blocker:** None.
-- **Verification:** R19 and R20 fixes passed three fresh-process regressions. Linux restore, Release build, all 199 tests, format and package checks passed.
+- **Verification:** M5 passed independent review. Verified 199 passing Linux tests and reran all six telemetry cases, authentication checks, Release build, format and package checks.
 
 ## Tracking
 
@@ -20,7 +20,7 @@
 | M3a | Entra Application ID URI and local HTTPS | ✅ | ✅ | ✅ |
 | M3b | Private local environment and configurable mounts | ✅ | ✅ | ✅ |
 | M4 | Revocation and client compatibility | ✅ | ✅ | ✅ |
-| M5 | Telemetry and credential protection | ✅ | ✅ | ⬜ |
+| M5 | Telemetry and credential protection | ✅ | ✅ | ✅ |
 | M6 | Single backend and explicit headers | ⬜ | ⬜ | ⬜ |
 | M7 | Aggregation and tool policy | ⬜ | ⬜ | ⬜ |
 | M8 | Redis grants and deadlines | ⬜ | ⬜ | ⬜ |
