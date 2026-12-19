@@ -9,7 +9,9 @@ ingress trust and [direct authentication](docs/configuration.md#direct-entra-acc
 The local Compose stack starts
 Redis and PostgreSQL alongside it. The sample configuration is direct-only.
 Interactive portals use PostgreSQL to share OAuth state.
-Request logging providers are disabled to keep credentials out of diagnostics.
+The portal writes structured audit events and keeps framework request logging
+disabled. See [telemetry](docs/telemetry.md) to enable OTLP logs, traces and
+metrics and configure safe ingress logging.
 
 For an interactive empty catalog at `https://atlassian-mcp.mcpkoskino.test/mcp`,
 use the [local HTTPS setup on Colima](docs/local-https.md).

@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M5 — Telemetry and credential protection
-- **Next action:** Have spec-exec implement and verify M5.
+- **Next action:** Reviewer: review M5 with spec-review.
 - **Blocker:** None.
-- **Verification:** M4 review passed on Linux with 192 tests, Release build, format and package checks. Twelve focused checks confirmed session selection and callback outage recovery. [Live client checks](docs/client-verification.md#live-tenant-checks-on-2026-12-19) predate the fixes.
+- **Verification:** Linux restore, Release build, all 196 tests, format and package checks passed, including OTLP capture, collector loss and PostgreSQL outage.
 
 ## Tracking
 
@@ -20,7 +20,7 @@
 | M3a | Entra Application ID URI and local HTTPS | ✅ | ✅ | ✅ |
 | M3b | Private local environment and configurable mounts | ✅ | ✅ | ✅ |
 | M4 | Revocation and client compatibility | ✅ | ✅ | ✅ |
-| M5 | Telemetry and credential protection | ⬜ | ⬜ | ⬜ |
+| M5 | Telemetry and credential protection | ✅ | ✅ | ⬜ |
 | M6 | Single backend and explicit headers | ⬜ | ⬜ | ⬜ |
 | M7 | Aggregation and tool policy | ⬜ | ⬜ | ⬜ |
 | M8 | Redis grants and deadlines | ⬜ | ⬜ | ⬜ |
