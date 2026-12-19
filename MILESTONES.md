@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M12 — Replica resilience and capacity
-- **Next action:** Exercise faults and measure two replicas with shared PostgreSQL.
+- **Next action:** Finish M12 Linux solution and configuration checks.
 - **Blocker:** None.
-- **Verification:** 15 focused Linux checks passed including admission, telemetry loss, migration and outage. Full verification pending.
+- **Verification:** Two [capacity and recovery checks](docs/capacity.md) and 15 focused Linux checks passed. Full verification running.
 
 ## Tracking
 

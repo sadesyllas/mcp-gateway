@@ -29,6 +29,14 @@ public sealed class OAuthDatabase : IAsyncLifetime
         await command.ExecuteNonQueryAsync(ct);
     }
 
+    internal async Task<(long Micros, long Memory)> Resources(CancellationToken ct)
+    {
+        var result = await container.ExecAsync(["cat", "/sys/fs/cgroup/cpu.stat", "/sys/fs/cgroup/memory.current"], ct);
+        Assert.Equal(0, result.ExitCode);
+        var lines = result.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        return (long.Parse(lines.Single(s => s.StartsWith("usage_usec ")).Split(' ')[1]), long.Parse(lines.Last()));
+    }
+
     internal async Task BackupAsync(string name, CancellationToken ct)
     {
         var result = await container.ExecAsync(["pg_dump", "-U", "postgres", "-Fc", "-f", "/tmp/" + name, name], ct);

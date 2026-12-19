@@ -68,6 +68,8 @@ For an SDK unpacked into the ignored `.dotnet/` directory, set
 `export DOTNET_ROOT="$PWD/.dotnet" PATH="$PWD/.dotnet:$PATH"`.
 
 Tests start real Kestrel and use Docker for disposable PostgreSQL instances.
+The [two-replica tests](docs/capacity.md#repeat-the-controlled-measurements)
+measure PostgreSQL resource use through Linux cgroup v2 inside the container.
 The browser test runs installed Google Chrome headlessly via Playwright. To use
 Playwright's installed Chromium instead, set `MCPKOSKINO_BROWSER_CHANNEL=chromium`.
 The browser uses an isolated profile and maps the test HTTPS domains to loopback.

@@ -55,6 +55,11 @@ internal sealed class WireBackend : IAsyncDisposable
 
     internal Task StartAsync() => server.StartAsync(TestContext.Current.CancellationToken);
 
+    internal HttpClient Direct() => new(new HttpClientHandler { UseCookies = false })
+    {
+        BaseAddress = new Uri(Assert.Single(server.Urls))
+    };
+
     internal void Attach(WebApplication portal, string id = "search")
     {
         var address = new Uri(Assert.Single(server.Urls));
@@ -204,7 +209,7 @@ internal sealed class WireBackend : IAsyncDisposable
             Assert.Equal(TimeSpan.FromSeconds(1), response.Headers.RetryAfter?.Delta);
             return new JsonObject();
         }
-        if (expected is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+        if (expected is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.ServiceUnavailable)
         {
             Assert.Empty(raw);
             return new JsonObject();

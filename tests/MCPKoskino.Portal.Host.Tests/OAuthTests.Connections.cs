@@ -97,8 +97,7 @@ public sealed partial class OAuthTests
         Assert.Equal(1, provider.Exchanges);
     }
 
-    [Fact]
-    public async Task HeadlessClientCredentialsReceiveNoBrowserHandoffOrInteractiveAccess()
+    private async Task<string> WorkloadAsync()
     {
         using var tenant = new HttpClient(provider, disposeHandler: false);
         using var grant = await tenant.PostAsync(Authority + "/oauth2/v2.0/token",
@@ -109,7 +108,13 @@ public sealed partial class OAuthTests
                 ["grant_type"] = "client_credentials",
                 ["scope"] = ApplicationIdUri + "/.default"
             }), Ct);
-        var token = JsonNode.Parse(await grant.Content.ReadAsStringAsync(Ct))!["access_token"]!.ToString();
+        return JsonNode.Parse(await grant.Content.ReadAsStringAsync(Ct))!["access_token"]!.ToString();
+    }
+
+    [Fact]
+    public async Task HeadlessClientCredentialsReceiveNoBrowserHandoffOrInteractiveAccess()
+    {
+        var token = await WorkloadAsync();
         await Both(token, HttpStatusCode.OK);
         using var discovery = await Protocol(first, token, "server/discover");
         Assert.Equal(HttpStatusCode.OK, discovery.StatusCode);

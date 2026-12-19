@@ -288,7 +288,8 @@ The backend `timeout` starts before credential selection. It covers grant
 lookups, discovery, dispatch and all continuations, including time spent
 waiting for the user. The original `maxBytes` counts all backend response
 bytes including repeated negotiation, lists and results. Neither budget
-resets on another request or replica.
+resets on another request or replica. Each individual HTTP exchange also
+has a [60-second host ceiling](capacity.md#replica-local-admission).
 Portal handles expire within ten minutes and before caller authority or
 the operation deadline can be exceeded. Allow enough time for user input
 when configuring interactive tools. Use the `Continuation`, `ContinuationStore`
@@ -311,7 +312,9 @@ Each list request runs up to four backend discoveries concurrently for up to
 including negotiation. The tool count includes excluded tools. The total
 budget for pages, bytes and tools is the sum of the assigned backend limits.
 These limits apply per request on one replica. Concurrent requests and other
-replicas have separate budgets.
+replicas have separate budgets. Requests on the same host also share
+[admission limits](capacity.md#replica-local-admission), including a limit
+of 16 active operations per backend ID.
 
 A backend exceeding a limit or repeating a cursor loses its entire contribution.
 Healthy backends can still return tools, including an empty list. A recent

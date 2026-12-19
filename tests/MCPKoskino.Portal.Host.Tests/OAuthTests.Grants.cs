@@ -106,7 +106,17 @@ public sealed partial class OAuthTests
         var token = await Redeem(first, await Code());
         var code = await Code();
         EnableGrants();
-        await using var a = await StartAsync(graph, provider);
+        var clock = new RefreshClock();
+        await using var a = await StartAsync(graph, provider, time: clock);
+        var other = grantCaller with { Identity = grantCaller.Identity with { ObjectId = Guid.NewGuid() } };
+        IBackendGrant Expiring(WebApplication replica) =>
+            replica.Services.GetRequiredService<IGrantStore>().Open("atlassian-mcp", "issues", other);
+        var shortGrant = Expiring(a);
+        var begin = await shortGrant.BeginAsync("browser", "seeded-verifier", Ct);
+        var shortLogin = await shortGrant.TakeAsync("browser", begin!, Ct);
+        Assert.True(await shortLogin!.CommitAsync(new BackendTokens("seeded-short", clock.GetUtcNow().AddSeconds(30)),
+            ["issues.read"], "test", Ct));
+        Assert.NotNull(await shortGrant.ReadAsync(Ct));
         var grant = Grant(a);
         var login = await grant.BeginAsync("browser", "seeded-verifier", Ct);
         Assert.NotNull(login);
@@ -126,6 +136,10 @@ public sealed partial class OAuthTests
         await Both(token, HttpStatusCode.Unauthorized);
         Assert.NotNull(await grant.TakeAsync("browser", state, Ct));
         Assert.True(await grant.RemoveAsync(record.Generation, Ct));
+        clock.Advance(31);
+        Assert.Null(await shortGrant.ReadAsync(Ct));
+        await Task.WhenAll(a.StopAsync(Ct), one.StopAsync(Ct), two.StopAsync(Ct));
+        await DisableDatabaseAsync();
 
         // Restore into a different database, with no portal attached until invalidation succeeds.
         var restored = await database.RestoreAsync(db.Database, Ct);
@@ -135,7 +149,7 @@ public sealed partial class OAuthTests
             SELECT EXISTS (SELECT FROM "OpenIddictTokens" WHERE "Status" = 'valid' AND "Type" LIKE '%access_token')
                 AND EXISTS (SELECT FROM "OpenIddictTokens" WHERE "Status" = 'valid' AND "Type" LIKE '%authorization_code')
                 AND EXISTS (SELECT FROM backend_auth.registrations)
-                AND EXISTS (SELECT FROM backend_auth.grants)
+                AND (SELECT count(*) FROM backend_auth.grants) = 2
                 AND EXISTS (SELECT FROM backend_auth.logins)
             """, isolated);
         Assert.Equal(true, await check.ExecuteScalarAsync(Ct));
@@ -152,6 +166,13 @@ public sealed partial class OAuthTests
         Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
         Assert.Null(await Grant(reopened).ReadAsync(Ct));
         Assert.Null(await Grant(reopened).TakeAsync("browser", state, Ct));
+        Assert.Null(await Expiring(reopened).ReadAsync(Ct));
+        await using var peer = await StartAsync(graph, provider);
+        using var otherClient = Http(peer);
+        await List(otherClient, token, HttpStatusCode.Unauthorized);
+        Assert.Null(await Grant(peer).ReadAsync(Ct));
+        Assert.Null(await Grant(peer).TakeAsync("browser", state, Ct));
+        Assert.Null(await Expiring(peer).ReadAsync(Ct));
         NpgsqlConnection.ClearPool(isolated);
     }
 }

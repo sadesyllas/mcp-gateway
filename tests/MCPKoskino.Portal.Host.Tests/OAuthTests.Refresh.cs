@@ -60,7 +60,7 @@ public sealed partial class OAuthTests
         internal GrantSnapshot Original = null!;
         internal DateTimeOffset Now => Clock.GetUtcNow();
 
-        internal async Task StartAsync(string endpoint = "", int timeout = 120, bool shorterStorage = true)
+        internal async Task StartAsync(string endpoint = "", int timeout = 120, bool shorterStorage = true, Action<int>? configure = null)
         {
             test.BackendGraph();
             test.graph.Edit("backends/search", b =>
@@ -71,7 +71,9 @@ public sealed partial class OAuthTests
                 b["settings"]!["timeout"] = TimeSpan.FromSeconds(timeout).ToString();
             });
             await Target.StartAsync();
+            configure?.Invoke(1);
             Left = await OAuthTests.StartAsync(test.graph, test.provider, endpoint: endpoint, time: Clock);
+            configure?.Invoke(2);
             Right = await OAuthTests.StartAsync(test.graph, test.provider, endpoint: endpoint, time: Clock);
             foreach (var app in new[] { Left, Right })
             {
