@@ -88,6 +88,8 @@ before switching the graph, including **all** redirects that change when
 crossing between one and several authorities. Validate, drain old replicas,
 restart together and retire obsolete redirects. Pending browser actions
 must restart after this upgrade or changes to the portal's login settings.
+Before [disabling the last interactive portal](grant-storage.md#disable-the-last-interactive-portal),
+retire pending returns on the drained primary, even on an empty graph.
 
 For a separate host, first-party browser navigation verifies independent
 secure host-only cookies on both origins before the Entra challenge.

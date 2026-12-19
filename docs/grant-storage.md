@@ -56,16 +56,34 @@ ownership may instead require a full reconnect.
 
 Roll back configuration only on a mapping-aware host with the current
 database. Fence older binaries from the database, since they cannot enforce
-these permissions. If the deployment will stop using PostgreSQL entirely,
-first start a drained revision with empty assignments on all portals and
-the database still mounted. Verify that only portal rows remain before
-detaching the database. The following query must return zero.
+these permissions.
 
-```sql
-SELECT count(*) FROM backend_auth.mappings WHERE "Id" NOT LIKE 'portal:%';
-```
+### Disable the last interactive portal
 
-Keep old writers stopped.
+Direct-only startup never opens the OAuth database. Before removing the last
+`oauth` block or detaching the primary, retire the portal revisions offline.
+An empty assignment list alone still allows pending Entra returns to resume
+if the old graph is restored quickly.
+
+1. Close ingress, drain all replicas and prevent automatic restarts. Start
+   one isolated replica with the complete graph, **empty assignments on
+   every portal**, interactive login still enabled and the same primary.
+   Check readiness. Stop it and keep every writer stopped.
+2. Run [detach-interactive.sql](../scripts/detach-interactive.sql) on that
+   writable primary. For example, with the correct database and credentials
+   selected through a protected PostgreSQL service profile, run
+   `psql -X -v ON_ERROR_STOP=1 -f scripts/detach-interactive.sql`.
+   Require successful exit and `detached = t`. On error keep traffic closed
+   and check that all assignments were removed on the intended primary.
+3. Deploy the direct-only graph. If reattaching, start one replica first
+   with the authoritative primary and confirm readiness before reopening.
+
+The script refuses remaining assignments and removes only portal revisions.
+Running it again while drained is safe. Old returns, handoffs, forms and
+cursors lose their binding even if unexpired. Fresh revisions are allocated
+on reattachment. Sessions, protected keys and grants are preserved. Revoke
+sessions separately if needed.
+
 For direct-only deployments with shared cursor keys, allow two minutes
 after draining to expire outstanding cursors before restoring earlier rules.
 Never roll back data to restore a mapping. Follow the recovery procedure

@@ -34,6 +34,8 @@ redirect is `https://auth.mcpkoskino.test/signin-entra`. Follow the
 before reusing a single-name certificate. For multiple interactive portals,
 configure a [shared Entra return](docs/interactive.md#shared-entra-return)
 in `defaults.json`. Each portal keeps its own issuer, clients and sessions.
+Follow the [offline cutover](docs/grant-storage.md#disable-the-last-interactive-portal)
+before disabling the last interactive portal.
 The [private environment](docs/local-https.md#private-local-environment) guide
 covers migration and hidden credential prompts. The [OpenShift mount example](docs/configuration.md#openshift-file-mounts)
 uses the same image and independent application paths.

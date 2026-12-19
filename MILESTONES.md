@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11c — Common Entra return and browser handoff
-- **Next action:** Use spec-exec to fix [R48 and R49](REVIEW.md#m11c--common-entra-return-and-browser-handoff), rerun M11c checks and return for independent review.
+- **Next action:** Verify offline retirement of pending Entra returns and enforce matching local TLS bundles for R48 and R49.
 - **Blocker:** M11c findings remain. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
-- **Verification:** Through db7b646, 458 Release tests and schema, Python and Compose checks passed. Independent Chromium, race, policy and telemetry checks passed. Additional checks reproduced stale Entra returns and a missed TLS bundle mismatch.
+- **Verification:** R48 targeted PostgreSQL detach and immediate reattach passed. Full checks and R49 validation in progress.
 
 ## Tracking
 
@@ -30,7 +30,7 @@
 | M11 | Sequential connections and logout | ✅ | ✅ | ✅ |
 | M11a | JSON Schemas and configuration examples | ✅ | ✅ | ✅ |
 | M11b | Portal mappings and tool policy | ✅ | ✅ | ✅ |
-| M11c | Common Entra return and browser handoff | ✅ | ✅ | ⬜ |
+| M11c | Common Entra return and browser handoff | ⬜ | ⬜ | ⬜ |
 | M11d | Shared backend returns and registration binding | ⬜ | ⬜ | ⬜ |
 | M11e | Named connections and portal permissions | ⬜ | ⬜ | ⬜ |
 | M11f | Browser transaction isolation | ⬜ | ⬜ | ⬜ |

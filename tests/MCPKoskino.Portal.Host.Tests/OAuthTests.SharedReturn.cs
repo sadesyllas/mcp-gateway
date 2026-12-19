@@ -246,6 +246,78 @@ public sealed partial class OAuthTests
     }
 
     [Fact]
+    public async Task SharedReturnDetachRetiresLiveStateBeforeDirectOnlyStartup()
+    {
+        var detach = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "detach-interactive.sql"));
+        var token = await Redeem(first, await Code());
+        await one.StopAsync(Ct);
+        await two.StopAsync(Ct);
+        var refused = await Assert.ThrowsAsync<Npgsql.PostgresException>(() => Sql(detach));
+        Assert.Contains("empty backend assignments", refused.MessageText);
+        Assert.True((long)(await Sql("SELECT count(*) FROM backend_auth.mappings"))! > 0);
+
+        SharedLogin();
+        foreach (var portal in graph.Load().Portals.Values.DistinctBy(p => p.Id))
+            graph.Edit("portals/" + portal.Id, p => p["backends"] = new JsonArray());
+        (string Callback, string Auth, string Portal) old;
+        string receipt;
+        string cookie;
+        await using (var original = await StartAsync(graph, provider))
+        {
+            using var client = Http(original);
+            var exchanged = await SharedStart(client, client);
+            using var result = await Hop(client, exchanged.Callback, exchanged.Auth);
+            receipt = result.Headers.Location!.AbsoluteUri;
+            cookie = exchanged.Portal;
+            old = await SharedStart(client, client);
+        }
+
+        // Even a drained, empty graph still has live portal revisions.
+        await using (var drained = await StartAsync(graph, provider))
+        {
+            using var client = Http(drained);
+            Assert.Equal("MCPKoskino ready", await client.GetStringAsync("/health/ready", Ct));
+        }
+        Assert.Equal(0L, await Sql("""SELECT count(*) FROM backend_auth.mappings WHERE "Id" NOT LIKE 'portal:%' """));
+        Assert.Equal(true, await Sql(detach));
+        Assert.Equal(true, await Sql(detach));
+        var registrations = new Dictionary<string, JsonNode>();
+        foreach (var id in new[] { "atlassian-mcp", "west" })
+            graph.Edit("portals/" + id, portal =>
+            {
+                registrations[id] = portal["oauth"]!.DeepClone();
+                portal.AsObject().Remove("oauth");
+            });
+        var mount = Path.Combine(graph.Secrets, "oauth_database");
+        File.Move(mount, mount + ".offline");
+        await using (var direct = await StartAsync(graph, provider))
+        {
+            using var client = Http(direct);
+            Assert.Equal("MCPKoskino ready", await client.GetStringAsync("/health/ready", Ct));
+            using var disabled = await client.GetAsync("/connections", Ct);
+            Assert.Equal(HttpStatusCode.NotFound, disabled.StatusCode);
+        }
+        File.Move(mount + ".offline", mount);
+        foreach (var (id, registration) in registrations)
+            graph.Edit("portals/" + id, portal => portal["oauth"] = registration);
+        await using var left = await StartAsync(graph, provider);
+        await using var right = await StartAsync(graph, provider);
+        using var a = Http(left);
+        using var b = Http(right);
+        Assert.Equal(2L, await Sql("""SELECT count(*) FROM "Interactions" WHERE "ExpiresAt" > clock_timestamp()"""));
+        var count = provider.Exchanges;
+        using var stale = await Hop(a, old.Callback, old.Auth, 400);
+        using var late = await Hop(b, receipt, cookie, 400);
+        Assert.Equal(count, provider.Exchanges);
+        await List(a, token, HttpStatusCode.OK);
+        var fresh = await SharedStart(b, a);
+        using var valid = await Hop(b, fresh.Callback, fresh.Auth);
+        using var page = await Hop(a, valid.Headers.Location!.AbsoluteUri, fresh.Portal, 200);
+        Assert.Contains("No backends are connected", await page.Content.ReadAsStringAsync(Ct));
+        Assert.Equal(count + 1, provider.Exchanges);
+    }
+
+    [Fact]
     public async Task SharedReturnFailsClosedOnExpiryLogoutAndStaleConfiguration()
     {
         SharedLogin();
