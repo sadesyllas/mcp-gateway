@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M3b — Private local environment and configurable mounts
-- **Next action:** Implementer to migrate the private profile and verify mount handling with spec-exec. Keep M4 paused until the user’s ping.
+- **Next action:** Implementer to verify the normal image and document local and OpenShift mounts. Keep M4 paused until the user’s ping.
 - **Blocker:** None for M3b. M4 [live client checks](docs/client-verification.md) still depend on [B001](DECISIONS.md).
-- **Verification:** M3a passed independent review. M3b checks have not run.
+- **Verification:** Private migration verified. Disposable migration, hidden prompts, Mac tests and controlled HTTPS passed.
 
 ## Tracking
 

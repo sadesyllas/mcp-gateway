@@ -1,16 +1,24 @@
-# Merge with compose.yaml. All local files are in a private directory outside the build context.
+# Merge with compose.yaml. Host sources are independent of the application's paths.
 services:
   portal:
     user: "${LOCAL_UID:?}:0"
     environment:
+      ConfigDirectory: /app/config
+      SecretDirectory: /run/secrets
       ASPNETCORE_HTTPS_PORTS: 8443
       Kestrel__Certificates__Default__Path: /run/secrets/portal.pfx
     # Lima can expose even guest-loopback publishes on wildcard Mac listeners.
     ports: !override []
-    volumes:
-      - ${LOCAL_DIR:?}/config:/app/config:ro
+    volumes: !override
+      - type: bind
+        source: ${MCPKOSKINO_CONFIG_DIR:-${MCPKOSKINO_LOCAL_DIR:?}/config}
+        target: /app/config
+        read_only: true
+        bind:
+          create_host_path: false
     secrets: !override
-      - proxy_secret
+      - source: entra_proxy_secret
+        target: ${PROXY_FILENAME:-entra_proxy_secret}
       - oauth_database
       - oauth_signing.pfx
       - oauth_encryption.pfx
@@ -18,14 +26,14 @@ services:
 
 secrets: !override
   postgres_password:
-    file: ${SECRET_DIR:?}/postgres_password
-  proxy_secret:
-    file: ${SECRET_DIR:?}/proxy_secret
+    file: ${MCPKOSKINO_SECRET_DIR:-${MCPKOSKINO_LOCAL_DIR:?}/secrets}/postgres_password
+  entra_proxy_secret:
+    file: ${MCPKOSKINO_SECRET_DIR:-${MCPKOSKINO_LOCAL_DIR:?}/secrets}/${PROXY_FILENAME:-entra_proxy_secret}
   oauth_database:
-    file: ${SECRET_DIR:?}/oauth_database
+    file: ${MCPKOSKINO_SECRET_DIR:-${MCPKOSKINO_LOCAL_DIR:?}/secrets}/oauth_database
   oauth_signing.pfx:
-    file: ${SECRET_DIR:?}/oauth_signing.pfx
+    file: ${MCPKOSKINO_SECRET_DIR:-${MCPKOSKINO_LOCAL_DIR:?}/secrets}/oauth_signing.pfx
   oauth_encryption.pfx:
-    file: ${SECRET_DIR:?}/oauth_encryption.pfx
+    file: ${MCPKOSKINO_SECRET_DIR:-${MCPKOSKINO_LOCAL_DIR:?}/secrets}/oauth_encryption.pfx
   portal.pfx:
-    file: ${TLS_DIR:?}/portal.pfx
+    file: ${MCPKOSKINO_TLS_DIR:?}/portal.pfx

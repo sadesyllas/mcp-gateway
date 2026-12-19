@@ -11,12 +11,14 @@ import shutil
 import socket
 import stat
 import subprocess
+import sys
 import tempfile
 
-ROOT = Path(__file__).resolve().parents[1]
+sys.dont_write_bytecode = True
+from local_profile import (CLIENT, CONFIG, DEPLOYMENT, LEGACY, LOCAL, PROXY, ROOT, SECRETS,
+                           TLS, WORKLOAD, check_paths, install, migrate, private_directory, save)
+
 HOST = "atlassian-mcp.mcpkoskino.test"
-LOCAL = Path.home() / ".mcpkoskino" / "atlassian-mcp"
-DEPLOYMENT = LOCAL.with_name("atlassian-mcp-live")
 OPENSSL = os.environ.get("OPENSSL", "openssl")
 
 
@@ -44,27 +46,61 @@ def create_project(folder):
         stream.write("mcpkoskino-local-" + secrets.token_hex(8))
 
 
+def prepare_credentials(folder):
+    # Publish files atomically. The database string can be completed after
+    # interruption using the password, but never invent a replacement password.
+    private_directory(folder)
+    password = folder / "postgres_password"
+    database = folder / "oauth_database"
+    if database.exists() and not password.is_file():
+        raise SystemExit("Restore the matching PostgreSQL password first.")
+    with tempfile.TemporaryDirectory(dir=folder) as temp:
+        staging = Path(temp)
+        if not password.exists():
+            (staging / password.name).write_text(secrets.token_hex(32))
+            install(staging / password.name, password)
+        if not database.exists():
+            value = password.read_text().rstrip("\r\n").replace('"', '""')
+            (staging / database.name).write_text(
+                'Host=postgres;Database=postgres;Username=postgres;Password="' + value + '"')
+            install(staging / database.name, database)
+        for name in ("oauth_signing", "oauth_encryption"):
+            pfx = folder / (name + ".pfx")
+            if not pfx.exists():
+                certificate(staging, name)
+                install(staging / pfx.name, pfx)
+
+
 def prepare(folder):
     folder.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     if folder.exists():
         return
     with tempfile.TemporaryDirectory(dir=folder.parent) as temp:
         staging = Path(temp)
-        for name in ("portal", "provider", "oauth_signing", "oauth_encryption"):
+        for name in ("portal", "provider"):
             certificate(staging, name)
-        password = secrets.token_hex(32)
-        (staging / "postgres_password").write_text(password)
-        (staging / "oauth_database").write_text("Host=postgres;Database=postgres;Username=postgres;Password=" + password)
+        prepare_credentials(staging)
         (staging / "proxy_secret").write_text(secrets.token_hex(32))
         create_project(staging)
         shutil.copytree(ROOT / "config/examples/local", staging / "config")
         staging.rename(folder)
 
 
+def deployment_project():
+    if not CONFIG.is_dir():
+        raise SystemExit("Migrate or prepare the private configuration first.")
+    private_directory(DEPLOYMENT)
+    if not (DEPLOYMENT / "project").exists():
+        create_project(DEPLOYMENT)
+
+
 def project_id(folder):
     project = (folder / "project").read_text()
     if not re.fullmatch("mcpkoskino-local-[a-f0-9]{16}", project):
         raise SystemExit("Unrecognized local project.")
+    other = {DEPLOYMENT: LOCAL, LOCAL: DEPLOYMENT}.get(folder)
+    if other and (other / "project").is_file() and (other / "project").read_text() == project:
+        raise SystemExit("Private and controlled project IDs must differ.")
     return project
 
 
@@ -72,9 +108,11 @@ def compose(folder, *args, **kwargs):
     project = project_id(folder)
     normal = folder == DEPLOYMENT
     override = [] if normal else ["-f", "tests/https/controlled.yaml"]
-    env = dict(os.environ, LOCAL_DIR=str(folder), LOCAL_UID=str(os.getuid()),
-               SECRET_DIR=str(folder / "secrets" if normal else folder),
-               TLS_DIR=str(LOCAL if normal else folder))
+    env = dict(os.environ, LOCAL_UID=str(os.getuid()), MCPKOSKINO_LOCAL_DIR=str(folder),
+               MCPKOSKINO_CONFIG_DIR=str(CONFIG if normal else folder / "config"),
+               MCPKOSKINO_SECRET_DIR=str(SECRETS if normal else folder),
+               MCPKOSKINO_TLS_DIR=str(TLS if normal else folder),
+               PROXY_FILENAME=PROXY if normal else "proxy_secret")
     return run("docker", "--context", "colima", "compose", "-p", project, "-f", "compose.yaml",
                "-f", "compose.https.yaml", *override, *args, env=env, cwd=ROOT, **kwargs)
 
@@ -121,12 +159,7 @@ def forward(folder):
 
 
 def up(folder):
-    if folder == DEPLOYMENT:
-        if not (LOCAL / "portal.pfx").is_file() or not (folder / "config").is_dir():
-            raise SystemExit("Prepare the local TLS certificate and private deployment first.")
-        if not (folder / "project").exists():
-            create_project(folder)
-    else:
+    if folder != DEPLOYMENT:
         prepare(folder)
     compose(folder, "up", "-d", "--build", "--wait", "--wait-timeout", "90")
     compose(folder, "exec", "-T", "portal", "dotnet", "MCPKoskino.Portal.Host.dll", "--validate")
@@ -143,16 +176,36 @@ def down(folder):
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["up", "down"])
+    parser.add_argument("action", choices=["migrate", "prepare", "save-proxy", "save-workload",
+                                           "validate", "up", "down"])
     parser.add_argument("--deployment", action="store_true", help="Use the normal image and separately prepared private mounts.")
     args = parser.parse_args()
-    folder = DEPLOYMENT if args.deployment else LOCAL
-    if any(path.is_symlink() or path.resolve().is_relative_to(ROOT) for path in (LOCAL, folder)):
+    if LOCAL.is_symlink() or LOCAL.resolve().is_relative_to(ROOT):
         raise SystemExit("Local files must be outside the checkout.")
-    if args.action == "up":
-        up(folder)
+    if args.action in ("up", "down") and not args.deployment:
+        if DEPLOYMENT.resolve() == LOCAL.resolve():
+            raise SystemExit("Controlled and private profiles must differ.")
+        return (up if args.action == "up" else down)(LOCAL)
+    check_paths()
+    if args.action == "migrate":
+        if CONFIG != DEPLOYMENT / "config" or SECRETS != DEPLOYMENT / "secrets":
+            raise SystemExit("Migrate the whole profile before overriding individual directories.")
+        migrate(LEGACY, DEPLOYMENT)
+    elif args.action == "down":
+        down(DEPLOYMENT)
     else:
-        down(folder)
+        deployment_project()
+        if args.action == "prepare":
+            private_directory(CLIENT)
+            prepare_credentials(SECRETS)
+        elif args.action == "save-proxy":
+            save(SECRETS / PROXY)
+        elif args.action == "save-workload":
+            save(CLIENT / WORKLOAD)
+        elif args.action == "validate":
+            compose(DEPLOYMENT, "run", "--build", "--no-deps", "--rm", "-T", "portal", "--validate")
+        else:
+            up(DEPLOYMENT)
 
 
 if __name__ == "__main__":

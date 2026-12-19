@@ -1,0 +1,154 @@
+"""Run the private-environment CLI with an isolated home and a terminal."""
+
+import json
+import os
+from pathlib import Path
+import pty
+import secrets
+import select
+import shutil
+import stat
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / "scripts/local_https.py"
+
+
+def snapshot(folder):
+    return {path.relative_to(folder): path.read_bytes() if path.is_file() else None
+            for path in folder.rglob("*")}
+
+
+def enter_secret(action, env, value):
+    master, slave = pty.openpty()
+    try:
+        # Without a controlling terminal getpass must disable echo on stdin.
+        with subprocess.Popen([SCRIPT, action], stdin=slave, stdout=slave, stderr=slave,
+                              env=env, start_new_session=True) as process:
+            try:
+                output = b""
+                while b"(hidden): " not in output:
+                    if not select.select([master], [], [], 5)[0]:
+                        raise AssertionError("Hidden prompt unavailable")
+                    output += os.read(master, 4096)
+                os.write(master, value + b"\n")
+                assert process.wait(timeout=10) == 0
+                while select.select([master], [], [], 0)[0]:
+                    output += os.read(master, 4096)
+                assert value not in output
+            finally:
+                if process.poll() is None:
+                    process.kill()
+    finally:
+        os.close(master)
+        os.close(slave)
+
+
+class ProfileTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        base = Path(temp.name) / ".mcpkoskino"
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("MCPKOSKINO_")}
+        self.env["HOME"] = temp.name
+        self.old = base / "atlassian-mcp-live"
+        self.new = base / "environments/local"
+        self.backup = self.new.with_name("local.config-before-migration")
+        shutil.copytree(ROOT / "config/examples/local", self.old / "config")
+
+    def cli(self, action, success=True):
+        result = subprocess.run([SCRIPT, action], env=self.env, capture_output=True)
+        self.assertEqual(result.returncode == 0, success, result.stderr)
+        return result.stdout + result.stderr
+
+    def test_move_restore_and_retry(self):
+        config = self.old / "config"
+        portal = config / "portals/atlassian-mcp.json"
+        second = json.loads(portal.read_text())
+        second.update(id="other", hosts=["other.example.org"], origin="https://other.example.org",
+                      backends=["issues"])
+        (config / "portals/other.json").write_text(json.dumps(second))
+        shutil.copy(ROOT / "config/examples/backends/issues.json", config / "backends")
+        (self.old / "secrets").mkdir()
+        (self.old / "client-secrets").mkdir()
+        (self.old / "secrets/proxy_secret").write_bytes(secrets.token_bytes(25))
+        (self.old / "client-secrets/entra_test_workload_secret").write_bytes(secrets.token_bytes(25))
+        (self.old / "unrelated").write_text("unchanged")
+        original = snapshot(self.old)
+        expected = original.copy()
+        expected[Path("secrets/entra_proxy_secret")] = expected.pop(Path("secrets/proxy_secret"))
+        for _ in range(2):
+            self.cli("migrate")
+            self.assertFalse(self.old.exists())
+            self.cli("migrate")
+            actual = snapshot(self.new)
+            for name in ("other", "atlassian-mcp"):
+                path = Path("config/portals") / (name + ".json")
+                graph = json.loads(original[path])
+                graph["oauth"]["clientSecret"] = "entra_proxy_secret"
+                self.assertEqual(json.loads(actual[path]), graph)
+                actual[path] = original[path]
+            self.assertEqual(actual, expected)
+            self.new.rename(self.old)
+            config.rename(self.old / "config-after")
+            self.backup.rename(config)
+            (self.old / "secrets/entra_proxy_secret").rename(self.old / "secrets/proxy_secret")
+            shutil.rmtree(self.old / "config-after")
+            self.assertEqual(snapshot(self.old), original)
+
+    def test_conflicts_and_links_preserve_both_sides(self):
+        self.new.mkdir(parents=True)
+        (self.new / "existing").write_text("unchanged")
+        before = snapshot(self.new)
+        self.cli("migrate", False)
+        self.assertEqual(snapshot(self.new), before)
+        self.new.rename(self.backup)
+        self.cli("migrate", False)
+        self.backup.rename(self.old / "unrelated")
+        (self.old / "secrets").mkdir()
+        old = self.old / "secrets/proxy_secret"
+        new = self.old / "secrets/entra_proxy_secret"
+        old.write_text("first")
+        new.write_text("second")
+        before = snapshot(self.old)
+        self.cli("migrate", False)
+        self.assertEqual(snapshot(self.old), before)
+        new.unlink()
+        new.symlink_to(old)
+        self.cli("migrate", False)
+        self.assertTrue(new.is_symlink())
+        self.assertFalse(self.new.exists())
+
+    def test_empty_backends_and_partial_setup(self):
+        self.cli("migrate")
+        self.assertTrue((self.new / "config/backends").is_dir())
+        self.assertEqual(json.loads((self.new / "config/portals/atlassian-mcp.json").read_text())["backends"], [])
+        self.cli("prepare")
+        files = self.new / "secrets"
+        self.assertEqual(set(snapshot(files)), set(map(Path, (
+            "postgres_password", "oauth_database", "oauth_encryption.pfx", "oauth_signing.pfx"))))
+        prepared = snapshot(self.new)
+        (files / "oauth_database").unlink()
+        self.cli("prepare")
+        self.assertEqual(snapshot(self.new), prepared)
+        for action, path in [("save-proxy", files / "entra_proxy_secret"),
+                             ("save-workload", self.new / "client-secrets/entra_test_workload_secret")]:
+            value = (secrets.token_hex(16) + "$! ' \\").encode()
+            enter_secret(action, self.env, value)
+            self.assertNotIn(value, self.cli(action, False))
+            self.assertEqual(path.read_bytes(), value)
+        saved = snapshot(self.new)
+        self.cli("prepare")
+        self.assertEqual(snapshot(self.new), saved)
+        for path in (self.new, *self.new.rglob("*")):
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o700 if path.is_dir() else 0o600)
+        self.env["MCPKOSKINO_CONFIG_DIR"] = str(self.new)
+        self.cli("prepare", False)
+        self.env["MCPKOSKINO_CONFIG_DIR"] = str(self.new / "client-secrets")
+        self.cli("prepare", False)
+
+
+if __name__ == "__main__":
+    unittest.main()

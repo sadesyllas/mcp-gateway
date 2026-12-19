@@ -7,4 +7,4 @@ services:
       - provider.crt
 secrets:
   provider.crt:
-    file: ${LOCAL_DIR}/provider.crt
+    file: ${MCPKOSKINO_LOCAL_DIR}/provider.crt
