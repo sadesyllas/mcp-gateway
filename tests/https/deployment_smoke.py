@@ -117,6 +117,28 @@ def path_checks(root, image, network, graph, keys):
         exercise(graph, keys, config_env + secret_env, missing=root / name)
 
 
+def rejected_overrides(root, env, graph, client):
+    # A graph that would otherwise validate must be rejected before the
+    # first Docker call. Use a tripwire so even a regression never binds it.
+    other = root / "other-environments" / "first"
+    shutil.copytree(graph, other)
+    foreign = other / "client-secrets"
+    foreign.mkdir()
+    marker = secrets.token_hex(32).encode()
+    markers.append(marker)
+    (foreign / WORKLOAD).write_bytes(marker)
+    probe = root / "docker"
+    called = root / "invoked"
+    probe.write_text('#!/bin/sh\ntouch "$(dirname "$0")/invoked"\nexit 2\n')
+    probe.chmod(0o700)
+    for path in (other.parent, other, foreign, client.parent.with_name("CLIENT-SECRETS")):
+        invalid = dict(env, MCPKOSKINO_CONFIG_DIR=str(path), PATH=str(root) + os.pathsep + env["PATH"])
+        for args in (["validate"], ["up", "--deployment"]):
+            run(SCRIPT, *args, env=invalid, expected=1)
+            assert not called.exists()
+    assert (foreign / WORKLOAD).read_bytes() == marker
+
+
 def smoke(root):
     fixture, deployment = root / "controlled", root / "normal"
     prepare(fixture)
@@ -143,6 +165,7 @@ def smoke(root):
         local("up", "--deployment")
         assert not client.exists()
         client.write_bytes(workload)
+        rejected_overrides(root, env, graph, client)
         local("validate")
         assert run("curl", "-q", "--noproxy", "*", "--cacert", fixture / "portal.crt", "--connect-to",
                    f"{HOST}:443:127.0.0.1:18443", "-fsS", f"https://{HOST}/health/ready") == b"MCPKoskino ready"

@@ -205,6 +205,10 @@ The launcher supplies these **host sources** to [Compose](../compose.https.yaml)
 Per-directory settings win over defaults derived from the environment root.
 Use absolute paths accessible to Colima. Keep the configuration and credential
 directories separate, without symlink aliases or enclosing one another.
+Select just the graph folder, never an environment root. The launcher
+checks filesystem identity and rejects client-only directories and workload
+files anywhere within a graph, including those from another environment.
+Use the launcher for these checks before Compose creates any mounts.
 
 | Variable | Default | Use |
 |---|---|---|

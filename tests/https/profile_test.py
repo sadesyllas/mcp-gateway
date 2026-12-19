@@ -97,6 +97,28 @@ class ProfileTests(unittest.TestCase):
         self.cli("down", False)
         self.assertEqual(snapshot(controlled), {})
 
+    def test_another_environment_cannot_supply_a_client_mount(self):
+        self.cli("migrate")
+        client = self.new / "client-secrets"
+        marker = secrets.token_hex(32).encode()
+        (client / "entra_test_workload_secret").write_bytes(marker)
+        second = self.old.parent / "separate"
+        self.env["MCPKOSKINO_LOCAL_DIR"] = str(second)
+        (client / "subdirectory").mkdir()
+        misplaced = self.old.parent / "another-graph"
+        misplaced.mkdir()
+        (misplaced / "ENTRA_TEST_WORKLOAD_SECRET").write_bytes(marker)
+        for override in (self.new.parent, self.new, client, client / "subdirectory", misplaced):
+            with self.subTest(override=override):
+                self.env["MCPKOSKINO_CONFIG_DIR"] = str(override)
+                result = self.cli("prepare", False)
+                self.assertIn(b"client-only", result)
+                self.assertNotIn(marker, result)
+                self.assertFalse(second.exists())
+        self.env["MCPKOSKINO_CONFIG_DIR"] = str(self.new / "config")
+        self.cli("prepare")
+        self.assertTrue((second / "secrets/oauth_database").exists())
+
     def test_move_restore_and_retry(self):
         config = self.old / "config"
         portal = config / "portals/atlassian-mcp.json"

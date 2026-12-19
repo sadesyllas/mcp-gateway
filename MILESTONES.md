@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M3b — Private local environment and configurable mounts
-- **Next action:** Implementer to fix [R15 and R16](REVIEW.md) and rerun M3b checks before re-review.
-- **Blocker:** [M3b mount isolation](REVIEW.md). M4 [live client checks](docs/client-verification.md) still depend on [B001](DECISIONS.md).
-- **Verification:** Solution checks (181 tests), 9 profile and Mac tests, Compose and both HTTPS suites passed. Additional Colima isolation checks failed.
+- **Next action:** Reviewer: review M3b with spec-review and verify [R15 and R16](REVIEW.md).
+- **Blocker:** None for M3b.
+- **Verification:** Solution checks (181 tests), 11 profile and Mac tests, Compose and both HTTPS suites passed, including alias and cross-environment checks.
 
 ## Tracking
 
@@ -18,7 +18,7 @@
 | M2 | Direct Entra authentication and policy | ✅ | ✅ | ✅ |
 | M3 | OAuth proxy and reference tokens | ✅ | ✅ | ✅ |
 | M3a | Entra Application ID URI and local HTTPS | ✅ | ✅ | ✅ |
-| M3b | Private local environment and configurable mounts | ⬜ | ⬜ | ⬜ |
+| M3b | Private local environment and configurable mounts | ✅ | ✅ | ⬜ |
 | M4 | Revocation and client compatibility | ✅ | ⬜ | ⬜ |
 | M5 | Telemetry and credential protection | ⬜ | ⬜ | ⬜ |
 | M6 | Single backend and explicit headers | ⬜ | ⬜ | ⬜ |

@@ -66,17 +66,36 @@ def check_paths():
         raise SystemExit("Keep private paths separate from the legacy profile.")
     if any(overlaps(a, b) for a, b in combinations((CONFIG, SECRETS, CLIENT, TLS), 2)):
         raise SystemExit("Use separate directories for configuration, secrets, client files and TLS.")
-    # Restrict host-side binds to ordinary private files. A hard link can
-    # otherwise expose a client credential through a different directory.
-    def check_file(path):
-        if path.is_symlink() or (path.exists() and not (path.is_file() and path.stat().st_nlink == 1)):
-            raise SystemExit("Use separate regular files for local Compose inputs.")
-
     for path in (DEPLOYMENT / "project", DEPLOYMENT / "ssh.config", TLS / "portal.pfx"):
         check_file(path)
-    for folder in (CONFIG, SECRETS):
-        for path in folder.rglob("*"):
-            if path.is_symlink() or not path.is_dir():
+    check_mount(CONFIG)
+    check_mount(SECRETS)
+
+
+def check_file(path):
+    # A hard link can expose a client credential through a different directory.
+    if path.is_symlink() or (path.exists() and not (path.is_file() and path.stat().st_nlink == 1)):
+        raise SystemExit("Use separate regular files for local Compose inputs.")
+
+
+def check_mount(folder):
+    """Reject client assets from any profile before handing paths to Compose."""
+    reserved = {CLIENT.name, WORKLOAD}
+    if folder.is_symlink() or any(name.casefold() in reserved for name in folder.resolve().parts):
+        raise SystemExit("Keep client-only files outside Compose mounts.")
+    if not folder.exists():
+        return
+
+    # iterdir propagates scan failures. A partial traversal cannot prove that
+    # a directory bind excludes every nested environment's private files.
+    pending = [folder]
+    while pending:
+        for path in pending.pop().iterdir():
+            if path.name.casefold() in reserved:
+                raise SystemExit("Keep client-only files outside Compose mounts.")
+            if not path.is_symlink() and path.is_dir():
+                pending.append(path)
+            else:
                 check_file(path)
 
 

@@ -16,8 +16,8 @@ import tempfile
 
 sys.dont_write_bytecode = True
 from local_profile import (CLIENT, CONFIG, DEPLOYMENT, LEGACY, LOCAL, PROXY, ROOT, SECRETS,
-                           TLS, WORKLOAD, check_paths, check_profile_roots, install, migrate,
-                           private_directory, save)
+                           TLS, WORKLOAD, check_mount, check_paths, check_profile_roots, install,
+                           migrate, private_directory, save)
 
 HOST = "atlassian-mcp.mcpkoskino.test"
 OPENSSL = os.environ.get("OPENSSL", "openssl")
@@ -161,6 +161,7 @@ def forward(folder):
 def up(folder):
     if folder != DEPLOYMENT:
         prepare(folder)
+        check_mount(folder / "config")
     compose(folder, "up", "-d", "--build", "--wait", "--wait-timeout", "90")
     compose(folder, "exec", "-T", "portal", "dotnet", "MCPKoskino.Portal.Host.dll", "--validate")
     forward(folder)
