@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M5 — Telemetry and credential protection
-- **Next action:** Have spec-exec fix [R19 and R20](REVIEW.md), then request M5 re-review.
-- **Blocker:** [M5 review findings](REVIEW.md).
-- **Verification:** Linux Release, format, package checks and all three telemetry tests passed. Additional SDK and exporter configuration checks failed.
+- **Next action:** Fix exporter startup handling for [R20](REVIEW.md) and rerun Linux verification.
+- **Blocker:** None.
+- **Verification:** R19 passed both isolated disabled SDK cases. R20 reproduced the malformed headers startup error.
 
 ## Tracking
 

@@ -7,7 +7,9 @@ also emits bounded diagnostics on stderr. On startup, check the
 `MCPKoskino OTLP export` event's `status` field. An absent endpoint reports
 `disabled`. A malformed endpoint reports `invalid`. Both leave local logging
 and instrumentation active without network export. The portal never prints
-the supplied endpoint.
+the supplied endpoint. Setting `OTEL_SDK_DISABLED=true` also reports
+`disabled` and turns off all three export paths, even with an endpoint set.
+Local audit events retain their correlation IDs.
 
 For production, set `OTEL_EXPORTER_OTLP_ENDPOINT` on each portal replica
 to a trusted Collector's OTLP/HTTP base URL and restart the replica. For

@@ -18,8 +18,8 @@ public sealed class PortalTelemetry : IDisposable
     private readonly Meter meter = new(Product.Name);
     private readonly ActivitySource source = new(Product.Name);
     private readonly Logger log;
-    private readonly TracerProvider traces;
-    private readonly MeterProvider metrics;
+    private readonly TracerProvider? traces;
+    private readonly MeterProvider? metrics;
     private readonly Histogram<double> duration;
     private readonly Counter<long> operations;
     private readonly UpDownCounter<long> active;
@@ -27,18 +27,23 @@ public sealed class PortalTelemetry : IDisposable
     /// <summary>A missing or malformed OTLP base address leaves only local console logging enabled.</summary>
     public PortalTelemetry(string? endpoint)
     {
-        var collector = new Collector(meter.CreateCounter<long>("portal.telemetry.dropped"), endpoint);
+        // The SDK's disable switch also applies to the separate Serilog OTLP path.
+        var disabled = bool.TryParse(Environment.GetEnvironmentVariable("OTEL_SDK_DISABLED"), out var value) && value;
+        var collector = new Collector(meter.CreateCounter<long>("portal.telemetry.dropped"), disabled ? null : endpoint);
         duration = meter.CreateHistogram<double>("portal.operation.duration", "s");
         operations = meter.CreateCounter<long>("portal.operations");
         active = meter.CreateUpDownCounter<long>("portal.active");
-        var resource = ResourceBuilder.CreateEmpty().AddService(Product.Name, autoGenerateServiceInstanceId: false);
-        var tracing = Sdk.CreateTracerProviderBuilder().SetResourceBuilder(resource)
-            .AddSource(source.Name).SetSampler(new AlwaysOnSampler());
-        var metering = Sdk.CreateMeterProviderBuilder().SetResourceBuilder(resource)
-            .AddMeter(meter.Name).AddView(i => i.Meter == meter ? null : MetricStreamConfiguration.Drop);
-        collector.Configure(source, tracing, metering);
-        traces = tracing.Build()!;
-        metrics = metering.Build()!;
+        if (!disabled)
+        {
+            var resource = ResourceBuilder.CreateEmpty().AddService(Product.Name, autoGenerateServiceInstanceId: false);
+            var tracing = Sdk.CreateTracerProviderBuilder().SetResourceBuilder(resource)
+                .AddSource(source.Name).SetSampler(new AlwaysOnSampler());
+            var metering = Sdk.CreateMeterProviderBuilder().SetResourceBuilder(resource)
+                .AddMeter(meter.Name).AddView(i => i.Meter == meter ? null : MetricStreamConfiguration.Drop);
+            collector.Configure(source, tracing, metering);
+            traces = tracing.Build();
+            metrics = metering.Build();
+        }
         log = collector.CreateLogger();
         log.Information("MCPKoskino OTLP export {status}", collector.Status);
     }
@@ -111,8 +116,9 @@ public sealed class PortalTelemetry : IDisposable
             Activity.Current = null;
             try
             {
-                Span = owner.source.StartActivity(operation.ToString(), kind, parent,
-                    startTime: elapsed.HasValue ? DateTimeOffset.UtcNow - elapsed.Value : default)!;
+                var start = elapsed.HasValue ? DateTimeOffset.UtcNow - elapsed.Value : default;
+                Span = owner.source.StartActivity(operation.ToString(), kind, parent, startTime: start)
+                    ?? LocalSpan(operation, parent, start);
             }
             finally
             {
@@ -120,6 +126,18 @@ public sealed class PortalTelemetry : IDisposable
             }
             Current.Value = this;
             owner.active.Add(1, new KeyValuePair<string, object?>("operation", operation.ToString()));
+        }
+
+        // ActivitySource returns null when there is no listener. Keep local audit IDs and
+        // durations available independently of OpenTelemetry providers and sampling.
+        private static Activity LocalSpan(Operation operation, ActivityContext parent, DateTimeOffset start)
+        {
+            var span = new Activity(operation.ToString()).SetIdFormat(ActivityIdFormat.W3C);
+            if (parent != default)
+                span.SetParentId(parent.TraceId, parent.SpanId, parent.TraceFlags);
+            if (start != default)
+                span.SetStartTime(start.UtcDateTime);
+            return span.Start();
         }
 
         /// <summary>Use only the portal resolved from the validated configuration graph.</summary>
@@ -178,8 +196,8 @@ public sealed class PortalTelemetry : IDisposable
     public void Dispose()
     {
         log.Dispose();
-        traces.Dispose();
-        metrics.Dispose();
+        traces?.Dispose();
+        metrics?.Dispose();
         source.Dispose();
         meter.Dispose();
     }
