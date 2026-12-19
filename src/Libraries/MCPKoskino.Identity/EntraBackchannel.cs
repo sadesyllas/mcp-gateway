@@ -1,9 +1,10 @@
+using MCPKoskino.Configuration;
 using MCPKoskino.Observability;
 namespace MCPKoskino.Identity;
 
 // An OIDC metadata document can name a different JWKS URI. Constrain both requests
 // and dial only the checked addresses, even if name resolution subsequently changes.
-internal sealed class EntraBackchannel(string? tenant = null) : DelegatingHandler(PublicTransport.Create())
+internal sealed class EntraBackchannel(string? tenant = null) : DelegatingHandler(GuardedTransport.Create())
 {
     private readonly string authority = $"https://{EntraClaims.Environment}/{tenant ?? "organizations"}";
 

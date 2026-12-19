@@ -1,0 +1,169 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Http;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Xunit;
+
+namespace MCPKoskino.Portal.Host.Tests;
+
+// Independent Kestrel wire peer. Only the last socket hop is diverted to
+// loopback, after endpoint validation and header construction.
+internal sealed class WireBackend : IAsyncDisposable
+{
+    internal sealed record Message(string Host, string Path, Dictionary<string, string> Headers, JsonNode Body)
+    {
+        internal string Method => (string)Body["method"]!;
+    }
+
+    private readonly WebApplication server;
+    internal ConcurrentQueue<Message> Messages { get; } = new();
+    internal IEnumerable<Message> Calls => Messages.Where(m => m.Method == "tools/call");
+    internal int Status { get; set; }
+    internal string FailOn { get; set; } = "tools/call";
+    internal bool EventStream { get; set; }
+    internal bool Stall { get; set; }
+    internal TaskCompletionSource Dispatched { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal TaskCompletionSource Cancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal string Tools { get; set; } = """
+        [{"name":"search","description":"Search records","inputSchema":{"type":"object","properties":{
+            "site":{"type":"string","x-mcp-header":"Site"}}},"annotations":{"readOnlyHint":true},
+            "outputSchema":{"type":"object","properties":{"count":{"type":"integer"}}}},
+         {"name":"read","inputSchema":{"type":"object","properties":{"bad":{"type":"wrong"}}}},
+         {"name":"new","inputSchema":{"type":"object"}}]
+        """;
+
+    internal WireBackend()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        server = builder.Build();
+        server.Urls.Add("http://127.0.0.1:0");
+        server.Run(Respond);
+    }
+
+    internal Task StartAsync() => server.StartAsync(TestContext.Current.CancellationToken);
+
+    internal void Attach(WebApplication portal, string id = "search")
+    {
+        var address = new Uri(Assert.Single(server.Urls));
+        var options = portal.Services.GetRequiredService<IOptionsMonitor<HttpClientFactoryOptions>>().Get("Backend:" + id);
+        options.HttpMessageHandlerBuilderActions.Add(builder =>
+        {
+            var sockets = Assert.IsType<SocketsHttpHandler>(builder.PrimaryHandler);
+            sockets.ConnectCallback = null;
+            builder.AdditionalHandlers.Add(new Loopback(address));
+        });
+    }
+
+    private sealed class Loopback(Uri address) : DelegatingHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            request.Headers.Host = request.RequestUri!.Authority;
+            request.RequestUri = new Uri(address, request.RequestUri.PathAndQuery);
+            return base.SendAsync(request, cancellationToken);
+        }
+    }
+
+    private async Task Respond(HttpContext http)
+    {
+        var ct = http.RequestAborted;
+        var request = http.Request;
+        var body = await JsonNode.ParseAsync(request.Body, cancellationToken: ct);
+        var message = new Message(request.Host.Value!, request.Path + request.QueryString,
+            request.Headers.ToDictionary(h => h.Key, h => h.Value.ToString(), StringComparer.OrdinalIgnoreCase), body!);
+        Messages.Enqueue(message);
+        http.Response.Headers.SetCookie = "session=seeded-backend-cookie";
+        if (message.Method == "tools/call")
+        {
+            Dispatched.TrySetResult();
+            if (Stall)
+            {
+                using var registered = ct.Register(() => Cancelled.TrySetResult());
+                await Task.Delay(TimeSpan.FromSeconds(10), ct);
+            }
+        }
+        if (message.Method == FailOn && Status != 0)
+        {
+            http.Response.StatusCode = Status;
+            http.Response.Headers.WWWAuthenticate = "Bearer realm=seeded-provider";
+            http.Response.Headers.Location = "/seeded-redirect";
+            await http.Response.WriteAsync("seeded-error", ct);
+            return;
+        }
+        var result = message.Method switch
+        {
+            "server/discover" => """
+                {"serverInfo":{"name":"independent","version":"1"},"supportedVersions":["2026-07-28"],
+                "capabilities":{"tools":{}},"ttlMs":0,"cacheScope":"private"}
+                """,
+            "tools/list" => "{\"tools\":" + Tools + "}",
+            "tools/call" => """{"content":[{"type":"text","text":"found one"}],"structuredContent":{"count":1}}""",
+            _ => throw new InvalidOperationException()
+        };
+        var json = new JsonObject { ["jsonrpc"] = "2.0", ["id"] = body!["id"]!.DeepClone(), ["result"] = JsonNode.Parse(result) };
+        http.Response.ContentType = EventStream ? "text/event-stream" : "application/json";
+        await http.Response.WriteAsync(EventStream ? $"event: message\ndata: {json.ToJsonString()}\n\n" : json.ToJsonString(), ct);
+    }
+
+    internal static void Relay(ExampleGraph graph)
+    {
+        graph.Edit("backends/search", f => f["auth"] = JsonNode.Parse("""
+            {"mode":"opaqueHeaderRelay","headers":[{"name":"X-Mode","value":"read,only"}],
+             "mappings":[{"from":"X-Backend-Token","to":"Authorization","prefix":"Bearer ","required":true},
+                         {"from":"X-Workspace","to":"X-Site","required":false}]}
+            """));
+    }
+
+    internal static async Task<JsonNode> SendAsync(HttpClient client, string token, string? name = null,
+        string? credential = null, string? workspace = null, Action<HttpRequestMessage>? change = null, CancellationToken? ct = null)
+    {
+        var method = name == null ? "tools/list" : "tools/call";
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/mcp");
+        request.Headers.Add("Accept", "application/json, text/event-stream");
+        request.Headers.Add("Authorization", "Bearer " + token);
+        request.Headers.Add("MCP-Method", method);
+        request.Headers.Add("MCP-Protocol-Version", "2026-07-28");
+        request.Headers.Add("Cookie", "session=seeded-client-cookie");
+        request.Headers.Add("X-Unmapped", "seeded-unmapped");
+        if (credential != null)
+            request.Headers.TryAddWithoutValidation("X-Backend-Token", credential);
+        if (workspace != null)
+            request.Headers.TryAddWithoutValidation("X-Workspace", workspace);
+        var args = new JsonObject
+        {
+            ["_meta"] = new JsonObject
+            {
+                ["io.modelcontextprotocol/protocolVersion"] = "2026-07-28",
+                ["io.modelcontextprotocol/clientCapabilities"] = new JsonObject(),
+                ["other"] = "seeded-client-meta"
+            }
+        };
+        if (name != null)
+        {
+            request.Headers.Add("MCP-Name", name);
+            request.Headers.Add("Mcp-Param-Site", "north");
+            args["name"] = name;
+            args["arguments"] = new JsonObject { ["site"] = "north", ["q"] = "seeded-query" };
+        }
+        request.Content = new StringContent(JsonSerializer.Serialize(new { jsonrpc = "2.0", id = 13, method, @params = args }),
+            Encoding.UTF8, "application/json");
+        change?.Invoke(request);
+        var cancellation = ct ?? TestContext.Current.CancellationToken;
+        using var response = await client.SendAsync(request, cancellation);
+        var raw = await response.Content.ReadAsStringAsync(cancellation);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.DoesNotContain("seeded-", response.Headers + raw);
+        Assert.DoesNotContain(token, response.Headers + raw);
+        return JsonNode.Parse(raw.StartsWith('{') ? raw : raw.Split('\n').Single(line => line.StartsWith("data:"))[5..])!;
+    }
+
+    public ValueTask DisposeAsync() => server.DisposeAsync();
+}

@@ -1,24 +1,25 @@
 using System.Net;
 using System.Net.Sockets;
-using MCPKoskino.Configuration;
 
-namespace MCPKoskino.Identity;
+namespace MCPKoskino.Configuration;
 
-internal static class PublicTransport
+/// <summary>Shared direct TLS transport policy for trusted endpoints with guarded DNS resolution.</summary>
+public static class GuardedTransport
 {
-    internal static SocketsHttpHandler Create() => new()
+    /// <summary>Permit private addresses only when the bound service explicitly allows them.</summary>
+    public static SocketsHttpHandler Create(bool allowPrivate = false) => new()
     {
         ActivityHeadersPropagator = null,
         AllowAutoRedirect = false,
         UseCookies = false,
         UseProxy = false,
-        ConnectCallback = ConnectAsync
+        ConnectCallback = (context, ct) => ConnectAsync(context, allowPrivate, ct)
     };
 
-    private static async ValueTask<Stream> ConnectAsync(SocketsHttpConnectionContext context, CancellationToken cancellation)
+    private static async ValueTask<Stream> ConnectAsync(SocketsHttpConnectionContext context, bool allowPrivate, CancellationToken cancellation)
     {
         var addresses = await Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, cancellation);
-        if (addresses.Length == 0 || addresses.Any(address => Destination.IsForbiddenAddress(address, allowPrivate: false)))
+        if (addresses.Length == 0 || addresses.Any(address => Destination.IsForbiddenAddress(address, allowPrivate)))
             throw new HttpRequestException("Untrusted destination address.");
 
         var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };

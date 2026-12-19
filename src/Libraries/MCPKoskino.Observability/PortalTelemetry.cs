@@ -74,13 +74,13 @@ public sealed class PortalTelemetry : IDisposable
 
     /// <summary>Measure a nested operation, if in a portal request. Optional elapsed time is for
     /// adapters reporting a completed dependency operation.</summary>
-    public static Scope? Begin(Operation operation, TimeSpan? elapsed = null)
+    public static Scope? Begin(Operation operation, TimeSpan? elapsed = null, BackendDefinition? backend = null)
     {
         if (Current.Value is not { } parent)
             return null;
-        var kind = operation is Operation.Entra or Operation.ClientMetadata or Operation.Store
+        var kind = operation is Operation.Entra or Operation.ClientMetadata or Operation.Store or Operation.BackendDiscovery or Operation.BackendCall
             ? ActivityKind.Client : ActivityKind.Internal;
-        return new Scope(parent.Owner, operation, kind, parent.Span.Context, elapsed);
+        return new Scope(parent.Owner, operation, kind, parent.Span.Context, elapsed) { Backend = backend?.Id };
     }
 
     /// <summary>Use the JSON-RPC envelope to distinguish errors delivered with an HTTP 200.</summary>
@@ -117,6 +117,7 @@ public sealed class PortalTelemetry : IDisposable
     {
         private readonly Scope? previous = Current.Value;
         internal Operation Operation { get; }
+        internal string? Backend { get; init; }
         private string portal;
         private Outcome outcome = Outcome.Error;
         internal PortalTelemetry Owner { get; }
@@ -188,6 +189,8 @@ public sealed class PortalTelemetry : IDisposable
             var name = Operation.ToString();
             var result = outcome.ToString();
             var tags = new TagList { { "portal", portal }, { "operation", name }, { "outcome", result } };
+            if (Backend != null)
+                tags.Add("backend", Backend);
             foreach (var tag in tags)
                 Span.SetTag(tag.Key, tag.Value);
             if (outcome != Outcome.Success)
@@ -196,7 +199,10 @@ public sealed class PortalTelemetry : IDisposable
             try
             {
                 Activity.Current = Span;
-                Owner.log.Information("{operation} {outcome} on {portal}", name, result, portal);
+                if (Backend != null)
+                    Owner.log.Information("{operation} {outcome} on {portal} for {backend}", name, result, portal, Backend);
+                else
+                    Owner.log.Information("{operation} {outcome} on {portal}", name, result, portal);
                 Span.Stop();
             }
             finally

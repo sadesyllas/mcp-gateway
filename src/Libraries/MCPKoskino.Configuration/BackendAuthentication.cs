@@ -7,6 +7,10 @@ public abstract record BackendAuthentication
 {
     private BackendAuthentication() { }
 
+    /// <summary>Validate the final outbound field, including any prefix, under the same limit as mounted values.</summary>
+    public static bool IsHeaderValue(string value) =>
+        !string.IsNullOrWhiteSpace(value) && value.Length <= 8192 && value.All(c => c is >= ' ' and <= '~');
+
     /// <summary>Client metadata uses a URL as the client ID. Dynamic registration starts without credentials.</summary>
     public sealed record OAuth(Uri Issuer, string Registration, ImmutableArray<string> Scopes,
         string? ClientId, ProtectedValue? ClientSecret) : BackendAuthentication;

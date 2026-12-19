@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <ItemGroup>
     <PackageReference Include="ModelContextProtocol.AspNetCore" />
+    <ProjectReference Include="../../Libraries/MCPKoskino.Gateway/MCPKoskino.Gateway.csproj" />
     <ProjectReference Include="../../Libraries/MCPKoskino.Identity/MCPKoskino.Identity.csproj" />
     <ProjectReference Include="../../Libraries/MCPKoskino.Core/MCPKoskino.Core.csproj" />
     <ProjectReference Include="../../Libraries/MCPKoskino.Configuration/MCPKoskino.Configuration.csproj" />

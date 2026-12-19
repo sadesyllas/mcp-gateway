@@ -1,0 +1,80 @@
+using System.Net;
+using MCPKoskino.Configuration;
+
+namespace MCPKoskino.Backends;
+
+// This outer handler belongs to one operation. The pooled inner handler never
+// holds credential defaults, cookies, redirect state or a retry policy.
+internal sealed class EndpointHandler(BackendDefinition backend, Dictionary<string, string> fields, HttpMessageHandler inner, CancellationToken deadline)
+    : DelegatingHandler(inner)
+{
+    private bool failed;
+    private long remaining = backend.Options.MaxBytes;
+    internal bool Refused { get; private set; }
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        if (failed || request.RequestUri?.AbsoluteUri != backend.Endpoint.AbsoluteUri)
+            throw new HttpRequestException("Untrusted backend request.");
+
+        foreach (var field in fields)
+            if (request.Headers.Contains(field.Key) || !request.Headers.TryAddWithoutValidation(field.Key, field.Value))
+                throw new HttpRequestException("Invalid backend header.");
+
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline);
+        linked.Token.ThrowIfCancellationRequested();
+        var response = await base.SendAsync(request, linked.Token);
+        try
+        {
+            if (!response.IsSuccessStatusCode)
+            {
+                Refused = response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden;
+                // The SDK may try the legacy handshake after a failed discovery
+                // probe. A redirect or a refusal must terminate this operation.
+                failed = Refused || (int)response.StatusCode is >= 300 and < 400;
+                throw new HttpRequestException("Backend request failed.", null, response.StatusCode);
+            }
+            if (response.Content.Headers.ContentLength > remaining)
+                throw new InvalidDataException();
+
+            var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            var limited = new StreamContent(new LimitedStream(stream, this));
+            limited.Headers.ContentType = response.Content.Headers.ContentType;
+            response.Content = limited;
+            return response;
+        }
+        catch
+        {
+            response.Dispose();
+            throw;
+        }
+    }
+
+    // Count actual bytes across pages, including chunked JSON and SSE streams.
+    private sealed class LimitedStream(Stream source, EndpointHandler owner) : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        private int Account(int count) =>
+            Interlocked.Add(ref owner.remaining, -count) >= 0 ? count : throw new InvalidDataException();
+
+        public override int Read(byte[] buffer, int offset, int count) => Account(source.Read(buffer, offset, count));
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+            => Account(await source.ReadAsync(buffer, cancellationToken));
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                source.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+}

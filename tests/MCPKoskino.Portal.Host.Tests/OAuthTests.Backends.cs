@@ -1,0 +1,68 @@
+using System.Text.Json.Nodes;
+using Xunit;
+
+namespace MCPKoskino.Portal.Host.Tests;
+
+public sealed partial class OAuthTests
+{
+    [Fact]
+    public async Task BackendOpaqueRelayIsBoundToOneTargetWithBothPortalBearerTypes()
+    {
+        var reference = await Redeem(first, await Code());
+        var direct = provider.AccessToken!;
+        var exchanges = provider.Exchanges;
+        WireBackend.Relay(graph);
+        graph.Edit("portals/atlassian-mcp", p => p["backends"] = new JsonArray("search", "issues"));
+        graph.Edit("backends/issues", f => f["auth"] = JsonNode.Parse("""
+            {"mode":"fixedHeaders","headers":[{"name":"Authorization","secret":"search_token"}]}
+            """));
+        await using var target = new WireBackend();
+        await using var other = new WireBackend();
+        await target.StartAsync();
+        await other.StartAsync();
+        await using var portal = await StartAsync(graph, provider);
+        target.Attach(portal);
+        other.Attach(portal, "issues");
+        using var client = Http(portal);
+
+        foreach (var bearer in new[] { direct, reference })
+        {
+            var list = await WireBackend.SendAsync(client, bearer, credential: "seeded-oauth-list");
+            Assert.Single(list["result"]!["tools"]!.AsArray());
+            Assert.All(target.Messages, m =>
+            {
+                Assert.Equal("Bearer seeded-oauth-list", m.Headers["Authorization"]);
+                Assert.False(m.Headers.ContainsKey("X-Site"));
+            });
+            Assert.NotEmpty(other.Messages);
+            Assert.All(other.Messages, m =>
+            {
+                Assert.Equal("issues.example.org", m.Host);
+                Assert.Equal("Bearer seeded-credential", m.Headers["Authorization"]);
+                Assert.DoesNotContain("seeded-oauth", string.Join(" ", m.Headers.Values));
+            });
+            target.Messages.Clear();
+            other.Messages.Clear();
+            Assert.NotNull((await WireBackend.SendAsync(client, bearer, "find__search"))["error"]);
+            Assert.Empty(target.Messages);
+            var call = await WireBackend.SendAsync(client, bearer, "find__search", "seeded-oauth-call", "seeded-space");
+            Assert.NotNull(call["result"]);
+            Assert.Single(target.Calls);
+            Assert.Empty(other.Messages);
+            Assert.All(target.Messages, m =>
+            {
+                Assert.Equal("Bearer seeded-oauth-call", m.Headers["Authorization"]);
+                Assert.Equal("seeded-space", m.Headers["X-Site"]);
+                var traffic = string.Join(" ", m.Headers.Values) + m.Body;
+                Assert.DoesNotContain(reference, traffic);
+                Assert.DoesNotContain(direct, traffic);
+            });
+            target.Messages.Clear();
+        }
+        Assert.Equal(exchanges, provider.Exchanges);
+        Assert.Equal(false, await Sql("""
+            SELECT EXISTS (SELECT FROM "OpenIddictTokens" t WHERE row_to_json(t)::text LIKE '%seeded-oauth%')
+              OR EXISTS (SELECT FROM "OpenIddictAuthorizations" a WHERE row_to_json(a)::text LIKE '%seeded-oauth%')
+            """));
+    }
+}

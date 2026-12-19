@@ -89,7 +89,7 @@ internal sealed class AuthenticationReader(string secretDirectory)
 
     private static string ValidateValue(Field field, string value)
     {
-        if (string.IsNullOrWhiteSpace(value) || value.Length > 8192 || value.Any(c => c is < ' ' or > '~'))
+        if (!BackendAuthentication.IsHeaderValue(value))
             throw field.Error("invalid header value");
         return value;
     }

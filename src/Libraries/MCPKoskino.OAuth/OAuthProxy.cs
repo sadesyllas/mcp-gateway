@@ -50,7 +50,7 @@ public static class OAuthProxy
         {
             client.MaxResponseContentBufferSize = 32768;
             client.Timeout = TimeSpan.FromSeconds(5);
-        }).ConfigurePrimaryHttpMessageHandler(PublicTransport.Create);
+        }).ConfigurePrimaryHttpMessageHandler(() => GuardedTransport.Create());
         var browser = services.AddAuthentication().AddCookie("Browser");
         foreach (var portal in portals)
             EntraSignIn.Configure(browser, portal);

@@ -1,3 +1,5 @@
+using MCPKoskino.Gateway;
+using MCPKoskino.Backends;
 using MCPKoskino.Observability;
 using MCPKoskino.Configuration;
 using MCPKoskino.Core;
@@ -72,7 +74,9 @@ public static class Program
         {
             builder.Services.AddSingleton(graph);
             builder.Services.AddPortalAuthentication(graph, credentials);
+            BackendClient.Register(builder.Services, graph);
             builder.Services.AddHttpContextAccessor();
+            builder.Services.AddSingleton<ToolGateway>();
             builder.Services.AddMcpServer(options => options.ServerInfo = new Implementation
             {
                 Name = Product.Name,
@@ -105,7 +109,8 @@ public static class Program
                 if (message.JsonRpcMessage is JsonRpcResponse or JsonRpcError)
                     PortalTelemetry.ProtocolResponse(message.JsonRpcMessage is JsonRpcResponse);
             }))
-              .WithListToolsHandler((_, _) => ValueTask.FromResult(new ListToolsResult { Tools = [] }));
+              .WithListToolsHandler((request, ct) => request.Services!.GetRequiredService<ToolGateway>().ListAsync(request.Params, ct))
+              .WithCallToolHandler((request, ct) => request.Services!.GetRequiredService<ToolGateway>().CallAsync(request.Params, ct));
         }
 
         var app = builder.Build();
