@@ -92,15 +92,11 @@ public static class OAuthEndpoints
                 }
                 if (BackendWizard.Enabled(portal) && !request.Headers.ContainsKey("Authorization"))
                 {
-                    if (path == "/connections/backend" && await FormAsync(http) is { } choice)
+                    var choice = path == "/connections/backend" ? await FormAsync(http) : null;
+                    if (choice != null || HttpMethods.IsGet(request.Method) &&
+                        (request.Path.StartsWithSegments("/signin-backend") || request.Path.StartsWithSegments("/connections/complete")))
                     {
-                        await http.RequestServices.GetRequiredService<BackendWizard>().ChooseAsync(http, portal, choice);
-                        return;
-                    }
-                    if (HttpMethods.IsGet(request.Method) && (request.Path.StartsWithSegments("/signin-backend") ||
-                        request.Path.StartsWithSegments("/connections/complete")))
-                    {
-                        await http.RequestServices.GetRequiredService<BackendWizard>().ReturnAsync(http, portal);
+                        await http.RequestServices.GetRequiredService<BackendWizard>().HandleAsync(http, portal, choice);
                         return;
                     }
                 }

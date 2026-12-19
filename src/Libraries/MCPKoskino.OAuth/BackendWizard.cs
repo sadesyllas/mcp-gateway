@@ -202,17 +202,27 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
         !ct.IsCancellationRequested && ex is HttpRequestException or OperationCanceledException or IOException
             or InvalidOperationException or JsonException or InvalidDataException or FormatException;
 
-    internal async Task ChooseAsync(HttpContext http, PortalDefinition portal, IFormCollection form)
+    internal async Task HandleAsync(HttpContext http, PortalDefinition portal, IFormCollection? choice)
     {
-        http.Response.StatusCode = 400;
+        http.Response.StatusCode = StatusCodes.Status400BadRequest;
+        if (choice == null)
+            await ReturnAsync(http, portal);
+        else
+            await ChooseAsync(http, portal, choice);
+
+        // A failed precondition can be detected inside a transaction. Render recovery
+        // after rollback, leaving deliberate provider error pages and redirects intact.
+        if (!http.Response.HasStarted && http.Response.StatusCode == StatusCodes.Status400BadRequest)
+            await ConnectionsPage.RestartAsync(http);
+    }
+
+    private async Task ChooseAsync(HttpContext http, PortalDefinition portal, IFormCollection form)
+    {
         var ct = http.RequestAborted;
         if (form.Count != 2 || await interactions.TakeFormAsync(http, portal, "backend", form)
             is not { Selection: { } selection } pending || Selected(portal, pending) is not { } backend ||
             !Matches(http, portal, pending.Caller!) || Open(portal, backend, pending) is not { } displayed)
-        {
-            await ConnectionsPage.RestartAsync(http);
             return;
-        }
         ClearForm(http, "backend", form);
         var action = form["action"].ToString();
         if (pending.Management && action != "disconnect")
@@ -225,10 +235,7 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
         if (action == "skip" && !selection.Approved)
         {
             if ((await displayed.ReadAsync(ct))?.Approved == true)
-            {
-                await ConnectionsPage.RestartAsync(http);
                 return;
-            }
             using var skip = PortalTelemetry.Begin(Operation.Skip, backend: backend);
             skip?.Complete(Outcome.Success);
             await AdvanceAsync(http, portal, pending, "Skipped. No permissions changed.");
@@ -306,9 +313,8 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
         await AdvanceAsync(http, portal, pending, summary);
     }
 
-    internal async Task ReturnAsync(HttpContext http, PortalDefinition portal)
+    private async Task ReturnAsync(HttpContext http, PortalDefinition portal)
     {
-        http.Response.StatusCode = 400;
         var request = http.Request;
         var path = request.Path.Value!;
         var ct = http.RequestAborted;
@@ -328,34 +334,43 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
         }
 
         var query = request.Query;
-        if (query.Any(pair => pair.Value.Count != 1) ||
-            query["state"] is not [string state] || state.Length != 43 ||
+        if (query["state"] is not [string state] || state.Length != 43 ||
             request.Cookies["__Host-backend." + state] is not { Length: 43 } browser ||
             await interactions.TakeAsync(portal, "backend-callback", state + browser, ct)
                 is not { Selection: { Provider: { } discovered } selection } pending ||
-            Selected(portal, pending) is not { } backend || path != BackendOAuth.Callback(portal, backend).AbsolutePath ||
-            !Matches(http, portal, pending.Caller!) ||
-            Open(portal, backend, pending) is not { } grant ||
+            Selected(portal, pending) is not { } backend || Open(portal, backend, pending) is not { } grant ||
             await grant.TakeAsync(browser, state, ct) is not { } transaction)
             return;
 
         http.Response.Cookies.Delete("__Host-backend." + state, Cookie(pending.Deadline));
         var auth = (BackendAuthentication.OAuth)backend.Auth;
-        if ((discovered.RequiresIssuer || query.ContainsKey("iss")) && query["iss"] != auth.Issuer.OriginalString ||
-            query.ContainsKey("code") == query.ContainsKey("error"))
-            return;
-
         using var link = PortalTelemetry.Begin(Operation.Link, backend: backend);
-        var summary = "Connection declined. No permissions changed.";
-        if (query["code"] is [string code])
+        // The bound state and browser nonce have been consumed. Any terminal rejection
+        // must retire this receipt, including a tab whose active identity has changed.
+        var code = query["code"].FirstOrDefault();
+        if (path != BackendOAuth.Callback(portal, backend).AbsolutePath || !Matches(http, portal, pending.Caller!) ||
+            query.Any(pair => pair.Value.Count != 1) ||
+            (discovered.RequiresIssuer || query.ContainsKey("iss")) && query["iss"] != auth.Issuer.OriginalString ||
+            query.ContainsKey("code") == query.ContainsKey("error") ||
+            query.ContainsKey("code") && (string.IsNullOrWhiteSpace(code) || code.Any(char.IsControl)))
         {
-            if (string.IsNullOrWhiteSpace(code) || code.Any(char.IsControl))
-                return;
+            await transaction.AbandonAsync(ct);
+            link?.Complete(Outcome.Rejected);
+            return;
+        }
+
+        var summary = "Connection declined. No permissions changed.";
+        if (code != null)
+        {
             try
             {
                 var (tokens, scopes) = await provider.ExchangeAsync(portal, backend, discovered, code, transaction, ct);
                 if (!await transaction.CommitAsync(tokens, scopes, null, ct))
+                {
+                    await transaction.AbandonAsync(ct);
+                    link?.Complete(Outcome.Stale);
                     return;
+                }
                 summary = "Connected.";
                 link?.Complete(Outcome.Success);
             }

@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11 — Sequential connections and logout
-- **Next action:** Fix stale browser recovery and terminal callback cleanup for R38 and R39.
+- **Next action:** Complete Linux verification for the R37–R39 fixes and hand M11 back for independent review.
 - **Blocker:** None.
-- **Verification:** Two Linux tests reproduced R37 and now pass for direct and proxied clients. Full verification pending.
+- **Verification:** Eight focused Linux regressions passed before extending malformed callback coverage. Local restore, Release build, format and 14 Python tests passed. Full suite in progress.
 
 ## Tracking
 
@@ -27,7 +27,7 @@
 | M8a | MCP tool call continuations | ✅ | ✅ | ✅ |
 | M9 | One interactive backend | ✅ | ✅ | ✅ |
 | M10 | Refresh and recovery | ✅ | ✅ | ✅ |
-| M11 | Sequential connections and logout | ⬜ | ⬜ | ⬜ |
+| M11 | Sequential connections and logout | ✅ | ⬜ | ⬜ |
 | M12 | Replica resilience and capacity | ⬜ | ⬜ | ⬜ |
 | M13 | Docker and OpenShift delivery | ⬜ | ⬜ | ⬜ |
 | M14 | Client and operator acceptance | ⬜ | ⬜ | ⬜ |

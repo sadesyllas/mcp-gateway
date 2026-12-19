@@ -204,8 +204,10 @@ of the connections. Review the summary and choose **Finish** to return a
 code to the portal client, then list tools again. Direct clients can relist
 as soon as they complete their choices. Cancelling login issues no portal
 code. If the client stops waiting, cancel and restart from the client.
-Restart after expiry or a browser account switch too. Completed grants
-survive. Check the client and account again before granting access.
+Restart after expiry, a browser account switch or a change to the same
+connection in another tab. The restart page links to **Connections** so
+you can check which grants remain. A rejected provider return ends only
+that attempt. Check the client and account again before granting access.
 
 Configure the exact HTTPS issuer and explicit OAuth scope names in the
 backend file. No extra scopes are added. Providers must support path-specific

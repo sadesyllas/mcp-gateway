@@ -181,12 +181,12 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
 
     internal static Task RestartAsync(HttpContext http) =>
         PageAsync(http, "<p>This request is no longer available. Restart login in your client or visit " +
-            "<a href='/connections'>Connections</a>. Completed connections are retained.</p>", 400);
+            "<a href='/connections'>Connections</a>. Completed connections are retained.</p>", 400, hasForm: false);
 
-    internal static Task PageAsync(HttpContext http, string body, int status = 200)
+    internal static Task PageAsync(HttpContext http, string body, int status = 200, bool hasForm = true)
     {
         http.Response.StatusCode = status;
-        http.Response.Headers["Referrer-Policy"] = "strict-origin";
+        http.Response.Headers["Referrer-Policy"] = hasForm ? "strict-origin" : "no-referrer";
         http.Response.ContentType = "text/html; charset=utf-8";
         return http.Response.WriteAsync($"""
             <!doctype html>
