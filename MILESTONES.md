@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11c — Common Entra return and browser handoff
-- **Next action:** Recheck final Entra expiry and origin guards, synthetic browser flows and Colima profiles.
+- **Next action:** Reviewer: review M11c with spec-review.
 - **Blocker:** None for M11c. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
-- **Verification:** M11c first run passed 458 Linux tests, seven schema checks and dual-host HTTPS. Rerun after pre-exchange and probe checks.
+- **Verification:** Through 6091e98, Linux Release passed 458 tests including two-replica Chromium, format and package checks. Seven schema and 16 Python checks passed, plus direct, deployment and two-cycle dual-host Colima smoke tests. Live sign-in remains in M14.
 
 ## Tracking
 
@@ -30,7 +30,7 @@
 | M11 | Sequential connections and logout | ✅ | ✅ | ✅ |
 | M11a | JSON Schemas and configuration examples | ✅ | ✅ | ✅ |
 | M11b | Portal mappings and tool policy | ✅ | ✅ | ✅ |
-| M11c | Common Entra return and browser handoff | ⬜ | ⬜ | ⬜ |
+| M11c | Common Entra return and browser handoff | ✅ | ✅ | ⬜ |
 | M11d | Shared backend returns and registration binding | ⬜ | ⬜ | ⬜ |
 | M11e | Named connections and portal permissions | ⬜ | ⬜ | ⬜ |
 | M11f | Browser transaction isolation | ⬜ | ⬜ | ⬜ |
