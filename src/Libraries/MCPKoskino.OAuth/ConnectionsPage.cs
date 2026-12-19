@@ -16,7 +16,7 @@ namespace MCPKoskino.OAuth;
 
 internal sealed class ConnectionsPage(InteractionStore interactions, DirectRequests requests, OAuthStore database,
     IDataProtectionProvider protection, TimeProvider time, IOpenIddictAuthorizationManager authorizations,
-    IOpenIddictTokenManager tokens)
+    IOpenIddictTokenManager tokens, CatalogHealth health)
 {
     private const string SessionCookie = "__Host-koskino.";
     private sealed record Session(string Subject, string ClientId, CallerContext.Principal User, DateTimeOffset ExpiresAt,
@@ -99,6 +99,8 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
     {
         var user = pending.Caller!.Identity;
         var body = new StringBuilder("<p>No backends are connected.</p>");
+        if (health.IsDegraded(portal))
+            body.Append("<p>This replica recently had trouble listing tools for this portal. Some tools may be missing. Try listing again.</p>");
         await AppendSessionsAsync(http, portal, pending, body);
         var clients = await requests.FindAsync(portal, user, http.RequestAborted);
         if (clients.Count > 0)

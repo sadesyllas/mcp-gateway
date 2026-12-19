@@ -65,4 +65,31 @@ public sealed partial class OAuthTests
               OR EXISTS (SELECT FROM "OpenIddictAuthorizations" a WHERE row_to_json(a)::text LIKE '%seeded-oauth%')
             """));
     }
+
+    [Fact]
+    public async Task CatalogDegradationNoticeOnlyFollowsOperationalFailures()
+    {
+        var reference = await Redeem(first, await Code());
+        graph.Edit("portals/atlassian-mcp", p => p["backends"] = new JsonArray("search"));
+        await using var target = new WireBackend { FailOn = "tools/list", Status = 403 };
+        await target.StartAsync();
+        await using var portal = await StartAsync(graph, provider);
+        target.Attach(portal);
+        using var client = Http(portal);
+
+        foreach (var failure in new[] { false, true })
+        {
+            target.Status = failure ? 503 : 403;
+            var list = await WireBackend.SendAsync(client, reference);
+            Assert.NotNull(list[failure ? "error" : "result"]);
+            var callback = await Begin(first, provider, null);
+            using var page = await Send(client, callback.Path, callback.Cookies);
+            page.EnsureSuccessStatusCode();
+            var html = await page.Content.ReadAsStringAsync(Ct);
+            Assert.Equal(failure, html.Contains("Some tools may be missing", StringComparison.Ordinal));
+            Assert.DoesNotContain("seeded-", html);
+            Assert.DoesNotContain("search.example.org", html);
+            Assert.DoesNotContain(reference, html);
+        }
+    }
 }

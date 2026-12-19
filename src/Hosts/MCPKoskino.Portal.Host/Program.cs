@@ -76,6 +76,7 @@ public static class Program
             builder.Services.AddPortalAuthentication(graph, credentials);
             BackendClient.Register(builder.Services, graph);
             builder.Services.AddHttpContextAccessor();
+            builder.Services.AddSingleton<CatalogHealth>();
             builder.Services.AddSingleton<ToolGateway>();
             builder.Services.AddMcpServer(options => options.ServerInfo = new Implementation
             {

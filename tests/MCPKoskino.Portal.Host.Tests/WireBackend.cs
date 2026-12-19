@@ -27,6 +27,8 @@ internal sealed class WireBackend : IAsyncDisposable
     internal IEnumerable<Message> Calls => Messages.Where(m => m.Method == "tools/call");
     internal int Status { get; set; }
     internal string FailOn { get; set; } = "tools/call";
+    internal bool Legacy { get; init; }
+    internal Func<Message, CancellationToken, Task<string>>? Page { get; set; }
     internal bool EventStream { get; set; }
     internal bool RequireInput { get; init; }
     internal bool Stall { get; set; }
@@ -99,12 +101,25 @@ internal sealed class WireBackend : IAsyncDisposable
             await http.Response.WriteAsync("seeded-error", ct);
             return;
         }
+        if (message.Method == "notifications/initialized")
+        {
+            http.Response.StatusCode = 202;
+            return;
+        }
         var result = message.Method switch
         {
+            "server/discover" when Legacy => """
+                {"serverInfo":{"name":"older","version":"1"},"supportedVersions":["2025-11-25"],
+                "capabilities":{"tools":{}},"ttlMs":0,"cacheScope":"private"}
+                """,
+            "initialize" => """
+                {"protocolVersion":"2025-11-25","serverInfo":{"name":"older","version":"1"},"capabilities":{"tools":{}}}
+                """,
             "server/discover" => """
                 {"serverInfo":{"name":"independent","version":"1"},"supportedVersions":["2026-07-28"],
                 "capabilities":{"tools":{}},"ttlMs":0,"cacheScope":"private"}
                 """,
+            "tools/list" when Page != null => await Page(message, ct),
             "tools/list" => "{\"tools\":" + Tools + "}",
             "tools/call" when RequireInput && body!["params"]!["requestState"] == null =>
                 """{"resultType":"input_required","requestState":"seeded-private-state"}""",
