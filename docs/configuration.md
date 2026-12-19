@@ -17,7 +17,7 @@ A missing required field, unknown name or out-of-range limit produces a diagnost
 
 | File in the workspace | Local schema |
 | --- | --- |
-| `defaults.json` | [Defaults](../config/defaults.schema.json) |
+| Graph root `defaults.json` | [Defaults](../config/defaults.schema.json) |
 | `backends/*.json`, `cloudflare/cloudflare.json`, `atlassian/atlassian.json` | [Backend](../config/backend.schema.json) |
 | `policies/*.json` | [Policy](../config/policy.schema.json) |
 | `portals/*.json` | [Portal](../config/portal.schema.json) |

@@ -4,7 +4,7 @@ import { cpSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { checkSchema, examples, guideExamples, json, root } from './fixtures.mjs';
+import { checkSchema, defaultsDefinitions, examples, guideExamples, json, root } from './fixtures.mjs';
 
 const host = join(root, 'src/Hosts/MCPKoskino.Portal.Host/bin/Release/net11.0/MCPKoskino.Portal.Host.dll');
 
@@ -60,6 +60,11 @@ test('validate both graphs, each standalone backend and guide fragments in conte
         rmSync(backend);
     }
     for (const [file, value] of guideExamples()) compare(file, value, true);
+    for (const [file, value] of defaultsDefinitions(graph)) {
+        checkSchema(file, value);
+        writeFileSync(join(graph, file), JSON.stringify(value));
+    }
+    validate('definitions named defaults', true);
 });
 
 test('graph-only failures reject safely', t => {

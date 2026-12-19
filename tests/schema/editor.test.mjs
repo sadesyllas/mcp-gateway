@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import languageService from 'vscode-json-languageservice';
-import { checkSchema, examples, guideExamples, json, kindOf, kinds, read, root, schema, uri } from './fixtures.mjs';
+import { checkSchema, defaultsDefinitions, examples, guideExamples, json, kindOf, kinds, read, root, schema, uri } from './fixtures.mjs';
 
 const { getLanguageService, TextDocument } = languageService;
 
@@ -81,9 +81,10 @@ test('completion, field help and diagnostics follow copied graphs and new files'
     for (const [folder, graph] of [[root, examples], [copy, join(copy, 'graph')]]) {
         const open = editor(folder);
         for (const [file, snippet, choices, invalid] of probes) {
-            const value = json(join(graph, file));
+            const original = json(join(graph, file));
             const fresh = file.includes('/') ? file.replace(/[^/]+$/, 'new.json') : 'new/defaults.json';
-            for (const name of [file, fresh]) {
+            const collisions = defaultsDefinitions(graph).filter(([name]) => kindOf(name) === kindOf(file));
+            for (const [name, value] of [[file, original], [fresh, original], ...collisions]) {
                 const path = join(graph, name);
                 const doc = open(path, JSON.stringify(value));
                 assert.deepEqual(doc.schemas, [uri(schema(folder, kindOf(file)))]);
@@ -92,6 +93,8 @@ test('completion, field help and diagnostics follow copied graphs and new files'
                 for (const choice of choices) assert(result.items.some(item => item.label === choice), choice);
                 const fields = await open(path, '{|}').complete();
                 assert(fields.items.some(field => field.label === 'version'));
+                assert.equal(fields.items.some(field => field.label === 'trustedProxies'), kindOf(file) === 'defaults');
+                assert.equal(fields.items.some(field => field.label === 'id'), kindOf(file) !== 'defaults');
                 for (const field of fields.items) assert(field.documentation, field.label);
                 for (const patch of [invalid, { unexpected: true }, { version: 2 }]) {
                     const errors = await open(path, JSON.stringify({ ...value, ...patch })).diagnostics();

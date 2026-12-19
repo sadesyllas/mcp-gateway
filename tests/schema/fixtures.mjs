@@ -40,6 +40,21 @@ export function checkSchema(file, value, valid = true) {
     assert.equal(validate(value), valid, file + ' ' + ajv.errorsText(validate.errors));
 }
 
+// "defaults" is also a legal definition ID. Use distinct authorities and tool codes
+// so the graph can contain all three alongside the original examples.
+export function defaultsDefinitions(graph) {
+    const id = 'defaults';
+    const host = 'defaults.example.org';
+    return [
+        ['backends/defaults.json', { ...json(join(graph, 'backends/search.json')), id, code: id }],
+        ['policies/defaults.json', { ...json(join(graph, 'policies/internal.json')), id }],
+        ['portals/defaults.json', {
+            ...json(join(graph, 'portals/east.json')), id, hosts: [host], origin: 'https://' + host,
+            policy: id, backends: [id]
+        }]
+    ];
+}
+
 // Fail closed when a guide adds a block without an explicit insertion point.
 export function guideExamples() {
     const docs = readdirSync(join(root, 'docs'), { recursive: true })

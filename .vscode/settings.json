@@ -1,6 +1,9 @@
 {
   "json.schemas": [
-    { "fileMatch": ["defaults.json"], "url": "./config/defaults.schema.json" },
+    {
+      "fileMatch": ["defaults.json", "!backends/defaults.json", "!policies/defaults.json", "!portals/defaults.json"],
+      "url": "./config/defaults.schema.json"
+    },
     {
       "fileMatch": ["backends/*.json", "cloudflare/cloudflare.json", "atlassian/atlassian.json"],
       "url": "./config/backend.schema.json"
