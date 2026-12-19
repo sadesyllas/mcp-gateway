@@ -4,10 +4,10 @@
 
 ## Current work
 
-- **Milestone:** M12 — Replica resilience and capacity
-- **Next action:** Await user direction before another `spec-exec` fix and independent M12 review.
-- **Blocker:** [B005](DECISIONS.md) · [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) remains open for Finish requests.
-- **Verification:** At `718c0e9`, 21 focused Linux Release tests, five independent checks and three Python checks passed. Finish forms for users with blocked Keep actions exhausted reference capacity.
+- **Milestone:** M11b — Portal mappings and tool policy
+- **Next action:** Implement M11b with `spec-exec` on the existing branch.
+- **Blocker:** None for M11b. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
+- **Verification:** Planning only. M11b checks not run.
 
 ## Tracking
 
@@ -29,6 +29,11 @@
 | M10 | Refresh and recovery | ✅ | ✅ | ✅ |
 | M11 | Sequential connections and logout | ✅ | ✅ | ✅ |
 | M11a | JSON Schemas and configuration examples | ✅ | ✅ | ✅ |
+| M11b | Portal mappings and tool policy | ⬜ | ⬜ | ⬜ |
+| M11c | Common Entra return and browser handoff | ⬜ | ⬜ | ⬜ |
+| M11d | Shared backend returns and registration binding | ⬜ | ⬜ | ⬜ |
+| M11e | Named connections and portal permissions | ⬜ | ⬜ | ⬜ |
+| M11f | Browser transaction isolation | ⬜ | ⬜ | ⬜ |
 | M12 | Replica resilience and capacity | ✅ | ✅ | ⬜ |
 | M13 | Docker and OpenShift delivery | ⬜ | ⬜ | ⬜ |
 | M14 | Client and operator acceptance | ⬜ | ⬜ | ⬜ |
@@ -220,32 +225,99 @@ Repeat M8's shared endpoint scenario with a controlled OAuth provider and indepe
 - Compare schema and loader results on valid and invalid fixtures. Exercise wrong file kinds, versions, unknown and null properties, missing fields, incompatible auth and policy options, empty lists and numeric boundaries. Check advertised defaults against effective settings with and without overrides.
 - Run `--validate` on the default and local graphs with isolated synthetic mounts. Repeat with each standalone backend added to the local graph. Confirm that duplicate properties, mismatched filenames, unresolved references and missing secrets still fail safely. Check examples and output for credential leaks.
 
+## M11b — Portal mappings and tool policy
+
+**Scope.** Extend [version 1 portal assignments](SPEC.md#configuration-and-routing) with ordered mapping objects. Implement independent prefixes and restrictive tool filters throughout configuration, discovery, dispatch and consent. Update the offline schemas, examples, README and configuration and client guidance. Keep one assignment per backend per portal and the existing grant ownership until M11e adds named connections.
+
+**Acceptance criteria.**
+
+- A string and an object containing only `backend` behave identically. Optional `prefix` inherits the backend code when omitted. Effective prefixes obey existing code rules and are unique within each portal. Optional `allow` intersects with allowed original names and `deny` adds exclusions. A mapping cannot override trust, credentials, limits, explicit denies or other backend settings.
+- List, direct call, stale call, paging, continuation and browser choices use the same effective mapping. Bind approvals, pending work, cursors and continuations to relevant policy changes. Old approvals cannot authorize a broader mapping. Keep backend capacity accounting by trusted ID across portals. Preserve existing provider, header and workload isolation.
+
+**Required tests.**
+
+- Repeat M11a offline schema, editor, examples and loader checks, including embedded examples and `--validate`. Compare mixed shorthand and object graphs, empty assignments, unknown IDs, duplicates, prefix collisions and delimiters, null or unknown fields, attempted trust overrides, omitted and empty filters, allow-all and conflicting denies.
+- Run two portals against the same controlled backend with different prefixes and subsets. Exercise fixed, relay and OAuth modes, direct and proxied callers and M7's distinct IDs at one URL. Check exact discovery and call traffic, denied direct guesses, stale paging and continuation after remapping, changed consent, no policy leakage and no replay.
+
+## M11c — Common Entra return and browser handoff
+
+**Scope.** Introduce [shared provider callback](SPEC.md#shared-provider-callbacks) routing, protected state and host-only handoffs for Entra sign-in and connections management. Update configuration, schemas, README, local HTTPS scripts, Compose, samples and registration guidance. Use isolated synthetic profiles until live verification in M14.
+
+**Acceptance criteria.**
+
+- Two portals using one trusted authority can use the same exact Web redirect with independent portal configuration. Support an independent callback host and an existing configured origin. Keep safe single-portal defaults where compatible and require explicit selection when ambiguous. The local profile uses `https://auth.mcpkoskino.test/signin-entra` on the proxy app. Keep `https://atlassian-mcp.mcpkoskino.test/mcp` unchanged. Document the user-confirmed registration without editing live registrations.
+- Route via one-use opaque state and short-lived browser-bound first-party handoffs. Preserve Entra PKCE, nonce, issuer, tenant, audience and policy validation. Only the initiating browser can resume at the exact original portal. Serve no portal endpoints on a dedicated callback host. Keep client redirects, client state, discovery, reference redemption and portal sessions separate. Bound routing before state consumption and protect early failures.
+
+**Required tests.**
+
+- Repeat schema and graph checks. Exercise trusted HTTPS on Colima with loopback resolution, certificate verification for both names, safe upgrade, repeat setup and scoped teardown. Verify the empty local graph and existing Compose smoke tests. Reject forged hosts, aliases, forwarded headers, origins, return URLs and ambiguous routes.
+- Use real browser navigation, controlled OIDC, two portals, concurrent tabs and two replicas. Complete both flows and verify the exact redirects and client state. Test denial, missing correlation, foreign browser, swapped or replayed state and receipts, stale configuration, cancellation, logout, expiry and unavailable PostgreSQL. Verify no exchange on invalid callbacks, no wrong-portal completion, no ambient shared cookies, and no provider credentials in handoffs, referrers or diagnostics.
+
+## M11d — Shared backend returns and registration binding
+
+**Scope.** Extend M11c to backend OAuth. Replace portal-derived callbacks and registration lookup with [issuer-safe returns](SPEC.md#shared-provider-callbacks) and protected registration reuse. Keep grants portal-scoped until M11e. Update schema and profile checks, README, local scripts, provider examples, deployment and recovery guidance.
+
+**Acceptance criteria.**
+
+- Use a common backend return on the configured HTTPS host (`auth.mcpkoskino.test` locally) for issuers advertising response issuer identification. Otherwise assign one distinct exact path per issuer across portals. Validate returned issuer and path before exchange or processing denial. No downgrade after a missing or incorrect response. Keep Entra routes separate.
+- Protect and reuse compatible registration credentials by backend ID, trusted provider configuration and exact redirect across portals and replicas. Bind the actual registration to pending state and resulting credentials through refresh and revocation. Never substitute another registration after change or loss. Retire incompatible records safely and require reconnect. Preserve controlled provider failures and cancellation without damaging existing valid grants.
+
+**Required tests.**
+
+- Capture registration, authorization, exchange, refresh and revocation using two portals, two replicas, dynamic and preconfigured clients, issuers with and without advertised support and distinct backend IDs at one URL. Confirm reuse of compatible registrations and isolation of incompatible ones. Repeat schema, controlled HTTPS, Cloudflare and optional Atlassian fixture checks.
+- Repeat M11c browser and failure cases for backend returns including callback during logout or disconnect. Test success and denial with present, missing, duplicated, mismatched and unadvertised issuer, wrong callback path, cross-flow substitution, changed binding, concurrent registration and lost responses. Count exchanges and inspect sanitized outcomes.
+
+## M11e — Named connections and portal permissions
+
+**Scope.** Add optional OAuth `connection` to M11b mappings. Switch [PostgreSQL grants](SPEC.md#postgresql-grants-and-lifetime), wizard, management, gateway and refresh to shared named connections with [scoped access](SPEC.md#user-journey-and-client-consent). Update schemas, examples, README, consent, storage and migration guides.
+
+**Acceptance criteria.**
+
+- Omitted names and shorthand select `default`. Allow one portal to map the same backend under distinct names and prefixes. Use the exact Entra environment, principal kind, tenant, object, backend ID and name as ownership key. Retain one protected grant, account binding, issuer registration, refresh lineage, lease, version and deadlines per connection. Never imply different names prove different accounts.
+- Require explicit approval per portal, verified client and current connection binding before any use. Retained connections need no second provider login when usable. Distinguish Keep, Skip, consent, withdrawal for one client, removal for a portal, logout, replacement and global disconnect. Show affected access before destructive actions. Enforce scoped cancellation and cross-portal fencing, including pending first logins. Preserve unrelated access and sessions.
+- Perform an offline, fail-closed cutover. Retire old portal-bound grants and approvals without merging. Invalidate incompatible state and require reconnect. Preserve unrelated OpenIddict sessions and keys. Document drain, migration, checks before reopening, backup recovery and rollback without mixed readers.
+
+**Required tests.**
+
+- Repeat M11a schema checks with names, duplicate pairs, invalid header mappings and overlapping prefixes. Test empty and populated PostgreSQL upgrades, conflicting old accounts, interrupted migration, restart, restore and rollback. Prove no legacy access or stale work survives. Repeat deadline, protection, cleanup and outage checks across replicas.
+- Repeat M8 and M11 isolation cases using explicit different names where earlier fixtures relied on portal isolation. Add shared-default and matching named cases across two portals with distinct filters. Include two accounts on one portal, another backend ID at the same endpoint, different principal and tenant, workload exclusion, direct and proxied clients including colliding IDs. Verify exact credentials and tool visibility before and after consent, mapping changes, scoped removals, logout, replacement and global disconnect.
+- Race cross-portal refresh, expiry, withdrawal, cancellation, callbacks and continuations. Verify rotation once using the original registration from another portal, stale-result rejection, unchanged hard deadline and shorter TTL, provider refusal, failed revocation and no retry after ambiguous outcomes.
+
+## M11f — Browser transaction isolation
+
+**Scope.** Revise [browser locking](SPEC.md#concurrent-browser-operations) across the two PostgreSQL storage areas. Preserve cancellation and logout ordering with independent wizard transactions. Update README, storage and concurrency guidance. M12 retains the capacity fix and independent verification of R45.
+
+**Acceptance criteria.** Keep is idempotent and cannot restore withdrawn access. Independent wizard steps and Finish avoid exclusive serialization behind unrelated grant work for the same principal. Use bounded short transactions with connection generation and version checks, consistent guard ordering and revalidation at mutation. Serialize logout against issuance without blocking unrelated work. Hold no locks over external I/O.
+
+**Required tests.** Use two replicas and controlled PostgreSQL barriers. Stall one connection, verify independent Keep and Finish for the same and different owners and portals, and inspect actual waits. Race two tabs, repeated forms, cancellation, scoped withdrawal, logout, global disconnect, replacement, cleanup, callback and refresh against issuance and redemption in both orders. Assert one-use outcomes, no stale writes, no leaked leases or unbounded waits, and progress during provider stalls. Repeat browser and storage regressions.
+
 ## M12 — Replica resilience and capacity
 
-**Scope.** Apply concurrency and rate controls, time and size budgets, backpressure, health and drain rules. Measure the agreed workload against the shared PostgreSQL primary with controlled backends. Keep load and fault injection off live accounts.
+**Scope.** After M11f resume the user-authorized [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) fix and independent whole-milestone review. Reassess Done and Tested against the revised system. Preserve previous review evidence and [B005](DECISIONS.md). Apply concurrency and rate controls, time and size budgets, backpressure, health and drain rules. Measure the agreed workload against the shared PostgreSQL primary with controlled backends. Keep load and fault injection off live accounts.
 
-**Acceptance criteria.** Replicas operate without affinity. A slow dependency cannot monopolize unrelated work. Overload is bounded, failures are visible and recovery preserves isolation. Publish reproducible [two-replica measurements](SPEC.md#performance) with no numeric performance threshold.
+**Acceptance criteria.** Replicas operate without affinity. A slow dependency cannot monopolize unrelated work. Overload is bounded, failures are visible and recovery preserves isolation. Reserve capacity for unrelated reference traffic through simultaneous browser and MCP stalls. Include Finish and every route that can wait directly or indirectly on a backend, including new callback handoffs, before consuming one-use state. Bound pool and lock waits and document actual per-portal and replica capacity. Publish fresh reproducible [two-replica measurements](SPEC.md#performance) with no numeric performance threshold.
 
 **Required tests.**
 
 - Load cold and warm lists, calls, continuations, mixed identities and simultaneous refresh through a balancer. Compare direct backend timings and separate reference validation from direct JWT costs. Measure isolated and combined PostgreSQL activity for OpenIddict, grant checks, lease contention, rotation and cleanup. Record query latency and volume, pool waits, locking, cleanup lag, saturation, throughput, latency distributions, resource use, failure rates and recovery time.
 - Exercise restart, config cutover, traffic spikes, downstream hangs, collector loss, isolated access failures in each storage area, shared database unavailability, pool exhaustion and stale restore or failover. Verify readiness, bounded failure of dependent operations, isolation of unaffected paths and recovery without reviving consumed state, expired grants, revoked sessions or disconnected access.
+- Repeat the full original M12 matrix and R42–R45 regressions after M11f. Reproduce the original mixed grant stall with four Keep actions, 16 managed calls and 12 Finish forms for the same four owners, then different owners. Combine Connect, management, callbacks, receipts, sign-out, shared names on different portals, both bearers and independent reference discovery, fixed and other managed calls. Verify reserved capacity during the stall, prompt 429 with retry guidance on admission refusal, privacy headers, eligibility, partial lists, readiness, wait bounds and recovery. Confirm refused forms and handles remain usable once within their deadline. Count dispatches to exclude retries. Verify published bounds against measurements.
 
 ## M13 — Docker and OpenShift delivery
 
-**Scope.** Complete Docker Compose profiles and OpenShift deployment examples for the same image, including ConfigMaps, ExternalSecret references, TLS, probes, protected key sharing across replicas, PostgreSQL migrations for both storage areas and rollout instructions.
+**Scope.** Complete Docker Compose profiles and OpenShift deployment examples for the same image, including ConfigMaps, ExternalSecret references, TLS, probes, protected key sharing across replicas, PostgreSQL migrations for both storage areas and rollout instructions. Include dedicated callback routing, DNS and TLS, trusted forwarding, common and issuer-specific returns, named mapping examples and an offline reconnect cutover.
 
 **Acceptance criteria.** A local operator can configure and run the complete system with Docker alone. The target deployment consumes synchronized Secret files without embedding credentials or requiring the app to call a secret store. One PostgreSQL deployment serves both lifecycles with the existing mounts and protected key ring. Document and test migrations, configuration and secret rotation, cleanup operation and safe restore before reopening traffic.
 
-**Required tests.** Start clean with Docker Compose on Colima, verify mounted file permissions and callback URLs (including separate Entra and Cloudflare redirects on the existing local origin), and exercise key and secret rotation across two replicas. Render and validate OpenShift resources and check arbitrary UID operation, target ports, route trust and missing-secret failure. Exercise upgrade and backup recovery with synthetic records in both storage areas. Verify no former writer can restore access. Record any live cluster checks separately from manifest validation.
+**Required tests.** Start clean with Docker Compose on Colima, verify mounted file permissions and callback URLs (including separate Entra and Cloudflare returns on `auth.mcpkoskino.test` and unchanged portal and client URLs), and exercise key and secret rotation across two replicas. Render and validate OpenShift resources and check arbitrary UID operation, target ports, route trust and missing-secret failure. Exercise upgrade and backup recovery with synthetic records in both storage areas. Verify migration refuses mixed generations, preserves unrelated sessions and keys and prevents any former writer from restoring access. Record any live cluster checks separately from manifest validation.
 
 ## M14 — Client and operator acceptance
 
 **Scope.** Verify the integrated system and deliver minimal setup, troubleshooting and recovery documentation.
 
-**Acceptance criteria.** Operators can onboard a portal and backend from examples, rotate secrets, recover safely and explain logout boundaries. Users can connect and invoke permitted tools with the agreed clients. Explain grant deadlines, cleanup, shared database outages, revocation after restore, continuation limits and the ban on transport replay. Publish a tested compatibility matrix and outstanding limitations, including supported input capabilities by protocol and client.
+**Acceptance criteria.** Operators can onboard a portal and backend from examples, rotate secrets, recover safely and explain shared names, portal-specific consent, access removal, global disconnect and logout boundaries. Document the exact registered proxy Web redirect and backend registration requirements. Users can connect and invoke permitted tools with the agreed clients. Explain grant deadlines, cleanup, shared database outages, revocation after restore, continuation limits and the ban on transport replay. Publish a tested compatibility matrix and outstanding limitations, including supported input capabilities by protocol and client.
 
-**Required tests.** Repeat the clean setup and full suite. Run end-to-end sign-in, skip, filtered list, permitted read-only call, expiry, reconnect and disconnect with target clients, an independent protocol harness, the user-provided Entra test tenant and the [personal Cloudflare OAuth connection](SPEC.md#live-backend-acceptance). Verify the minimum permissions and exact M9 tool policy. Exclude personal data and tool output from evidence and telemetry. Report optional Atlassian results separately. Verify workload access to authorized noninteractive backends separately. Use controlled wire fixtures for continuation and failure cases independent of live backend support. Validate PostgreSQL-only deployment and recovery instructions, logs, metrics and traces against those runs.
+**Required tests.** Repeat the clean setup and full suite. Run end-to-end sign-in, skip, filtered list, permitted read-only call, expiry, reconnect and disconnect with target clients, an independent protocol harness, the user-provided Entra test tenant and the [personal Cloudflare OAuth connection](SPEC.md#live-backend-acceptance). Verify real sign-in through `https://auth.mcpkoskino.test/signin-entra`, the exact registered Cloudflare return on that host and completion on the initiating portal with the original client redirect. Require fresh supervised evidence, minimum permissions and the exact M9 tool policy. Use controlled multi-portal fixtures to verify approval of a retained connection, named isolation and cross-portal refresh. Exclude personal data and tool output from evidence and telemetry. Report optional Atlassian results separately. Verify workload access to authorized noninteractive backends separately. Use controlled wire fixtures for continuation and failure cases independent of live backend support. Validate PostgreSQL-only deployment and recovery instructions, logs, metrics and traces against those runs.
 
 ## M15 — Animated portal screens with custom Rive artwork
 
@@ -253,7 +325,7 @@ Repeat M8's shared endpoint scenario with a controlled OAuth provider and indepe
 
 **Acceptance criteria.**
 
-- Map every rendered screen and state to its route and user action. Cover connections, direct client selection and confirmation, session management, each backend consent step, authorization and direct summaries, cancellation, recovery, disconnect and sign-out. Include empty, pending, degraded, expired, refused, failed and mixed outcomes. Each step has a distinct illustrated theme within one responsive design.
+- Map every rendered screen and state to its route and user action. Cover connections, direct client selection and confirmation, session management, named sharing, permission scope, replacement and global impact, each backend consent step, rendered callback and handoff outcomes, authorization and direct summaries, cancellation, recovery, disconnect and sign-out. Include empty, pending, degraded, expired, refused, failed and mixed outcomes. Each step has a distinct illustrated theme within one responsive design.
 - Original custom `.riv` artwork plays in the portal with the packaged runtime. Record source, provenance, licenses, supported export procedure and distribution rights. If a shippable asset cannot be obtained within authorization, record the blocker. Previews and fallback art alone cannot pass.
 - Users can read the relevant identities, scopes, connection status and consequences and complete each action by keyboard or touch. Reduced motion, missing assets and disabled scripts retain the full server-rendered flow. Page resources stay on the portal origin. No changes to permissions, redirects, protocol replies, session or grant behavior.
 
@@ -261,7 +333,7 @@ Repeat M8's shared endpoint scenario with a controlled OAuth provider and indepe
 
 - Use the Rive CLI for local builds and preview checks. Inspect the exported asset in the actual web runtime and verify visible motion across frames. Smoke-test the packaged Docker image over HTTPS, including script, WASM and artwork loading and a completed browser flow. Capture resource traffic and check for third-party requests, sensitive referrers or data in asset URLs and diagnostics.
 - With controlled providers, inspect sanitized desktop and mobile captures of every state. Check theme, hierarchy, contrast, keyboard order, visible focus, accessible names and status text, long identities, zoom, wrapping and touch targets. Exercise reduced motion, disabled JavaScript, failed asset requests and runtime initialization failure. Confirm decisions remain visible and usable without motion.
-- Repeat direct and interactive browser journeys across replicas, including zero and multiple backends, keep, approve, skip, withdraw, replace, failure, cancellation, expiry, disconnect and logout. Verify issued codes, effective access, relisting and isolation. Retest hostile display values, CSRF, replay, origin, cookie, caching and referrer protections.
+- Repeat direct and interactive browser journeys across replicas, including zero and multiple backends, keep, approve, skip, withdraw, remove portal access, replace across portals, shared callback failure, cancellation, expiry, disconnect and logout. Verify issued codes, effective access, relisting and isolation. Retest hostile display values, CSRF, replay, origin, cookie, caching and referrer protections.
 
 ## M16 — Illustrated README and operator runbook
 
@@ -269,12 +341,12 @@ Repeat M8's shared endpoint scenario with a controlled OAuth provider and indepe
 
 **Acceptance criteria.**
 
-- The README gives a working quick start, explains the finished browser journey and links to setup, compatibility evidence and limitations. Accessible infographics render in the repository with legible labels, directional arrows, trust boundaries and text equivalents. Readers can trace direct and interactive identities, consent, credentials, tool discovery, dispatch and continuations, session and grant storage, expiry, refresh, revocation and telemetry boundaries.
-- `RUNBOOK.md` takes an operator through Docker Compose, private local HTTPS and OpenShift with Vault, ExternalSecret and mounted files. Include prerequisites, Entra and backend callbacks, onboarding, migration, probes, functional checks, rollout, rollback, rotation, monitoring, troubleshooting, safe restore and teardown. Identify expected outcomes and actions for common failures.
+- The README gives a working quick start, explains the finished browser journey and links to setup, compatibility evidence and limitations. Accessible infographics render in the repository with legible labels, directional arrows, trust boundaries and text equivalents. Readers can trace direct and interactive identities, shared return routing, named connections, scoped consent and removal, credentials, tool discovery, dispatch and continuations, session and grant storage, expiry, refresh, revocation and telemetry boundaries.
+- `RUNBOOK.md` takes an operator through Docker Compose, private local HTTPS and OpenShift with Vault, ExternalSecret and mounted files. Include prerequisites, the local auth host and production callback configuration, issuer-specific exceptions, named mappings, registration changes, onboarding, offline reconnect migration, probes, functional checks, rollout, rollback, rotation, monitoring, troubleshooting, safe restore and teardown. Identify expected outcomes and actions for common failures.
 - Cover every supported setting and override, including CLI, environment, Compose, scripts, telemetry, deployment paths and all JSON fields. State consumers, types, defaults, required conditions, units, limits, precedence, inheritance, restart behavior and handling of secrets. Provide usable sanitized examples and distinguish live prerequisites from controlled checks.
 
 **Required tests.**
 
 - Compare the reference with the final schemas, loader, host, scripts, image, Compose files and OpenShift manifests. Verify the runbook leads readers through [M11a](#m11a--json-schemas-and-configuration-examples) editor setup and example graph validation with `--validate`. Exercise defaults, inheritance, explicit overrides and precedence, including independent config and secret directories. Verify invalid settings fail as described.
-- Follow the documented clean Docker and local HTTPS procedures in isolation with synthetic credentials. Verify readiness, discovery, authorization, a permitted call, teardown and troubleshooting. Render and validate OpenShift resources and trace the Vault-to-file mappings against the tested mounts. Check recovery and rollout steps against M13 evidence. Report live checks separately.
+- Follow the documented clean Docker and local HTTPS procedures in isolation with synthetic credentials. Verify both local HTTPS names, readiness, discovery, authorization, cross-portal approval and removal, a permitted call, teardown and troubleshooting. Render and validate OpenShift resources and trace the Vault-to-file mappings against the tested mounts. Check recovery and rollout steps against M13 evidence. Report live checks separately.
 - Render the README and runbook, regenerate the diagrams from source and compare them with the committed visuals and actual request and storage flows. Check readability, text equivalents, links, anchors, commands and asset paths. Scan examples, graphics, source files and captured output for secrets and private data.
