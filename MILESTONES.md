@@ -4,10 +4,10 @@
 
 ## Current work
 
-- **Milestone:** M4 — Revocation and client compatibility
-- **Next action:** Reviewer: verify [R18](REVIEW.md) and review M4 with spec-review.
+- **Milestone:** M5 — Telemetry and credential protection
+- **Next action:** Have spec-exec implement and verify M5.
 - **Blocker:** None.
-- **Verification:** Linux Release build, 192 tests, format and package checks passed. Seven callback tests passed twice more. [Live client checks](docs/client-verification.md#live-tenant-checks-on-2026-12-19) predate the fixes.
+- **Verification:** M4 review passed on Linux with 192 tests, Release build, format and package checks. Twelve focused checks confirmed session selection and callback outage recovery. [Live client checks](docs/client-verification.md#live-tenant-checks-on-2026-12-19) predate the fixes.
 
 ## Tracking
 
@@ -19,7 +19,7 @@
 | M3 | OAuth proxy and reference tokens | ✅ | ✅ | ✅ |
 | M3a | Entra Application ID URI and local HTTPS | ✅ | ✅ | ✅ |
 | M3b | Private local environment and configurable mounts | ✅ | ✅ | ✅ |
-| M4 | Revocation and client compatibility | ✅ | ✅ | ⬜ |
+| M4 | Revocation and client compatibility | ✅ | ✅ | ✅ |
 | M5 | Telemetry and credential protection | ⬜ | ⬜ | ⬜ |
 | M6 | Single backend and explicit headers | ⬜ | ⬜ | ⬜ |
 | M7 | Aggregation and tool policy | ⬜ | ⬜ | ⬜ |
