@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M8a — MCP tool call continuations
-- **Next action:** Implementer: use spec-exec to fix [R26–R30](REVIEW.md), verify M8a and request independent re-review.
+- **Next action:** Fix [R26–R30](REVIEW.md) and run wire regressions and full solution checks.
 - **Blocker:** None.
-- **Verification:** Verified the 299-test Linux run and reran all 22 continuation checks successfully. Additional wire probes reproduced [R26–R30](REVIEW.md). Docker image inventory unchanged.
+- **Verification:** Review reproduced five continuation issues. Rerun verification after fixes.
 
 ## Tracking
 
@@ -24,7 +24,7 @@
 | M6 | Single backend and explicit headers | ✅ | ✅ | ✅ |
 | M7 | Aggregation and tool policy | ✅ | ✅ | ✅ |
 | M8 | PostgreSQL grants and deadlines | ✅ | ✅ | ✅ |
-| M8a | MCP tool call continuations | ✅ | ✅ | ⬜ |
+| M8a | MCP tool call continuations | ⬜ | ⬜ | ⬜ |
 | M9 | One interactive backend | ⬜ | ⬜ | ⬜ |
 | M10 | Refresh and recovery | ⬜ | ⬜ | ⬜ |
 | M11 | Sequential connections and logout | ⬜ | ⬜ | ⬜ |

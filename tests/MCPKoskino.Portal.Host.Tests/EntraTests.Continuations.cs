@@ -114,4 +114,73 @@ public sealed partial class EntraTests
         Assert.Equal(5, target.Calls.Count());
         Assert.NotNull(response[required == 4 ? "result" : "error"]);
     }
+
+    [Theory]
+    [InlineData("server/discover", 0)]
+    [InlineData("tools/list", 0)]
+    [InlineData("tools/call", 1)]
+    public async Task ContinuationRejectsUnknownDiscriminatorsAtEveryStage(string method, int initialPosts)
+    {
+        await using var target = new WireBackend();
+        await using var portal = await StartBackend(target);
+        using var client = BackendHttp(portal);
+        var token = Token();
+        foreach (var round in new[] { 0, 1 })
+            foreach (var type in new[] { "null", "false", "\"seeded-unknown\"", "\"complete\"" })
+            {
+                target.Messages.Clear();
+                target.Reply = (m, count) =>
+                {
+                    if (m.Method == "tools/call" && count <= round)
+                        return More;
+                    if (m.Method != method || count != round + initialPosts)
+                        return null;
+                    var result = method switch
+                    {
+                        "server/discover" => JsonNode.Parse("""
+                        {"serverInfo":{"name":"peer","version":"1"},"supportedVersions":["2026-07-28"],
+                         "capabilities":{"tools":{}},"ttlMs":0,"cacheScope":"private"}
+                        """)!,
+                        "tools/list" => new JsonObject { ["tools"] = JsonNode.Parse(target.Tools) },
+                        _ => new JsonObject { ["content"] = new JsonArray() }
+                    };
+                    result["resultType"] = JsonNode.Parse(type);
+                    return result.ToJsonString();
+                };
+                var accepted = type == "\"complete\"";
+                var response = await WireBackend.SendAsync(client, token, "find__search");
+                Assert.NotNull(response[accepted ? "result" : "error"]);
+                Assert.Equal(round + (accepted ? 1 : initialPosts), target.Calls.Count());
+            }
+    }
+
+    [Fact]
+    public async Task ContinuationIgnoresUnrelatedExtensionsButRejectsConflictingResults()
+    {
+        await using var target = new WireBackend();
+        await using var portal = await StartBackend(target);
+        using var client = BackendHttp(portal);
+        var token = Token();
+        foreach (var key in new[] { "structuredContent", "error", "inputResponses", "x-queue-length" })
+        {
+            target.Messages.Clear();
+            var step = JsonNode.Parse(More)!;
+            step[key] = key == "x-queue-length" ? 100 : new JsonObject();
+            target.Reply = (m, n) => m.Method == "tools/call" && n == 1 ? step.ToJsonString() : null;
+            var response = await WireBackend.SendAsync(client, token, "find__search");
+            if (key == "x-queue-length")
+            {
+                Assert.NotNull(response["result"]);
+                Assert.Equal(2, target.Calls.Count());
+                Assert.Equal("seeded-private", (string?)target.Calls.Last().Body["params"]!["requestState"]);
+                Assert.DoesNotContain(key, target.Calls.Last().Body.ToJsonString());
+                Assert.DoesNotContain(key, response.ToJsonString());
+            }
+            else
+            {
+                Assert.NotNull(response["error"]);
+                Assert.Single(target.Calls);
+            }
+        }
+    }
 }

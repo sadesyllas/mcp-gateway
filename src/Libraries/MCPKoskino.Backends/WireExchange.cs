@@ -78,9 +78,14 @@ internal sealed class WireExchange(JsonObject request, bool dispatching)
         if (envelope.ContainsKey("result"))
         {
             var result = envelope["result"]!.AsObject();
-            if ((string?)result["resultType"] == "input_required")
+            // Only an absent discriminator is an implicit legacy completion.
+            var type = result.TryGetPropertyValue("resultType", out var discriminator)
+                ? (string?)discriminator : "complete";
+            if (type == "input_required")
             {
-                if (!dispatching || result.Any(p => p.Key is not ("resultType" or "requestState" or "inputRequests" or "_meta")) ||
+                // Ignore extension fields. A conflicting terminal result or
+                // client-side answer cannot authorize another tool request.
+                if (!dispatching || result.Any(p => p.Key is "content" or "structuredContent" or "isError" or "error" or "inputResponses") ||
                     result.ContainsKey("_meta") && result["_meta"] is not JsonObject ||
                     result.ContainsKey("requestState") && result["requestState"]?.GetValue<string>() == null ||
                     result.ContainsKey("inputRequests") && result["inputRequests"] is not JsonObject { Count: > 0 } ||
@@ -91,7 +96,7 @@ internal sealed class WireExchange(JsonObject request, bool dispatching)
                 // result instead of returning this placeholder to the caller.
                 envelope["result"] = new JsonObject { ["content"] = new JsonArray() };
             }
-            else if (result.ContainsKey("requestState") || result.ContainsKey("inputRequests") ||
+            else if (type != "complete" || result.ContainsKey("requestState") || result.ContainsKey("inputRequests") ||
                 result.ContainsKey("inputResponses") || dispatching && result["content"] is not JsonArray)
                 throw new InvalidDataException();
         }
