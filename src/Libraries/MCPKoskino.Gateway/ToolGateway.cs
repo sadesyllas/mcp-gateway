@@ -55,6 +55,11 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
                     Name = name,
                     Arguments = call.Arguments
                 }, ct);
+                if (result.HeaderMismatch)
+                {
+                    Http.Response.StatusCode = StatusCodes.Status400BadRequest;
+                    throw new McpProtocolException("Parameter headers do not match the request.", McpErrorCode.HeaderMismatch);
+                }
                 if (result.Call != null)
                     return result.Call;
                 if (result.Failed)
@@ -67,7 +72,7 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
         throw new McpProtocolException("Tool unavailable.", McpErrorCode.InvalidParams);
     }
 
-    private sealed record Result(IEnumerable<Tool>? Tools = null, CallToolResult? Call = null, bool Failed = false);
+    private sealed record Result(IEnumerable<Tool>? Tools = null, CallToolResult? Call = null, bool Failed = false, bool HeaderMismatch = false);
 
     private async Task<Result> ExecuteAsync(BackendDefinition backend, CallToolRequestParams? call, CancellationToken ct)
     {
@@ -92,8 +97,15 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
             operation?.Complete(Outcome.Success);
             if (call == null)
                 return new(Tools: tools.Values);
-            if (!tools.ContainsKey(call.Name))
+            if (!tools.TryGetValue(call.Name, out var tool))
                 return new();
+            if (Http.Request.Headers["MCP-Protocol-Version"] == "2026-07-28" &&
+                !ParameterHeaders.Match(tool.InputSchema, call.Arguments, Http.Request.Headers))
+            {
+                using var invalid = PortalTelemetry.Begin(Operation.ToolPolicy, backend: backend);
+                invalid?.Complete(Outcome.Rejected);
+                return new(HeaderMismatch: true);
+            }
 
             token.ThrowIfCancellationRequested();
             operation?.Dispose();

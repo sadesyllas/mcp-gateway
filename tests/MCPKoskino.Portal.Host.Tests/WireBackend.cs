@@ -123,14 +123,16 @@ internal sealed class WireBackend : IAsyncDisposable
     }
 
     internal static async Task<JsonNode> SendAsync(HttpClient client, string token, string? name = null,
-        string? credential = null, string? workspace = null, Action<HttpRequestMessage>? change = null, CancellationToken? ct = null)
+        string? credential = null, string? workspace = null, Action<HttpRequestMessage>? change = null, CancellationToken? ct = null,
+        JsonObject? arguments = null, HttpStatusCode expected = HttpStatusCode.OK, bool legacy = false)
     {
         var method = name == null ? "tools/list" : "tools/call";
         using var request = new HttpRequestMessage(HttpMethod.Post, "/mcp");
         request.Headers.Add("Accept", "application/json, text/event-stream");
         request.Headers.Add("Authorization", "Bearer " + token);
-        request.Headers.Add("MCP-Method", method);
-        request.Headers.Add("MCP-Protocol-Version", "2026-07-28");
+        if (!legacy)
+            request.Headers.Add("MCP-Method", method);
+        request.Headers.Add("MCP-Protocol-Version", legacy ? "2025-11-25" : "2026-07-28");
         request.Headers.Add("Cookie", "session=seeded-client-cookie");
         request.Headers.Add("X-Unmapped", "seeded-unmapped");
         if (credential != null)
@@ -146,12 +148,18 @@ internal sealed class WireBackend : IAsyncDisposable
                 ["other"] = "seeded-client-meta"
             }
         };
+        if (legacy)
+            args.Remove("_meta");
         if (name != null)
         {
-            request.Headers.Add("MCP-Name", name);
-            request.Headers.Add("Mcp-Param-Site", "north");
+            if (!legacy)
+            {
+                request.Headers.Add("MCP-Name", name);
+                if (arguments == null)
+                    request.Headers.Add("Mcp-Param-Site", "north");
+            }
             args["name"] = name;
-            args["arguments"] = new JsonObject { ["site"] = "north", ["q"] = "seeded-query" };
+            args["arguments"] = arguments ?? new JsonObject { ["site"] = "north", ["q"] = "seeded-query" };
         }
         request.Content = new StringContent(JsonSerializer.Serialize(new { jsonrpc = "2.0", id = 13, method, @params = args }),
             Encoding.UTF8, "application/json");
@@ -159,7 +167,7 @@ internal sealed class WireBackend : IAsyncDisposable
         var cancellation = ct ?? TestContext.Current.CancellationToken;
         using var response = await client.SendAsync(request, cancellation);
         var raw = await response.Content.ReadAsStringAsync(cancellation);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(expected, response.StatusCode);
         Assert.DoesNotContain("seeded-", response.Headers + raw);
         Assert.DoesNotContain(token, response.Headers + raw);
         return JsonNode.Parse(raw.StartsWith('{') ? raw : raw.Split('\n').Single(line => line.StartsWith("data:"))[5..])!;
