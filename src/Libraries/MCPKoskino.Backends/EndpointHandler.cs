@@ -1,12 +1,14 @@
 using System.Net;
 using System.Text.Json.Nodes;
 using MCPKoskino.Configuration;
+using MCPKoskino.Connections;
 
 namespace MCPKoskino.Backends;
 
 // This outer handler belongs to one operation. The pooled inner handler never
 // holds credential defaults, cookies, redirect state or a retry policy.
-internal sealed class EndpointHandler(BackendDefinition backend, Dictionary<string, string> fields, HttpMessageHandler inner, CancellationToken deadline)
+internal sealed class EndpointHandler(BackendDefinition backend, Dictionary<string, string> fields, HttpMessageHandler inner,
+    CancellationToken deadline, BackendAccess? access)
     : DelegatingHandler(inner)
 {
     private bool failed;
@@ -37,6 +39,12 @@ internal sealed class EndpointHandler(BackendDefinition backend, Dictionary<stri
         linked.Token.ThrowIfCancellationRequested();
         var exchange = request.Method == HttpMethod.Post
             ? await WireExchange.PrepareAsync(request, Dispatching, Forms, linked.Token) : null;
+        if (access != null)
+        {
+            if (request.Headers.Contains("Authorization"))
+                throw new HttpRequestException("Unexpected backend authorization.");
+            request.Headers.Authorization = new("Bearer", await access.BearerAsync(linked.Token));
+        }
         var response = await base.SendAsync(request, linked.Token);
         try
         {

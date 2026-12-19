@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M9 — One interactive backend
-- **Next action:** Implementer: use spec-exec to connect one interactive backend and verify grant and consent checks on every round.
-- **Blocker:** None.
-- **Verification:** M8a passed independent review. Verified 306 Linux solution tests and reran 29 continuation tests plus 16 independent wire probes. R26–R30 closed.
+- **Next action:** Implementer: add provider discovery, registration and browser consent, then run M9 checks.
+- **Blocker:** Live registration, site selection and sign-in need coordination after controlled tests.
+- **Verification:** Release build passed with managed credential selection. Public Atlassian v2 metadata advertises S256 and dynamic registration.
 
 ## Tracking
 

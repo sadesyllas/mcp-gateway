@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../MCPKoskino.Core/MCPKoskino.Core.csproj" />
+    <ProjectReference Include="../MCPKoskino.Configuration/MCPKoskino.Configuration.csproj" />
+  </ItemGroup>
+</Project>

@@ -46,13 +46,14 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
     public async ValueTask<ListToolsResult> ListAsync(ListToolsRequestParams? parameters, CancellationToken ct)
     {
         var portal = Portal;
-        var page = new CatalogPage(protection, portal, Http.Features.GetRequiredFeature<CallerContext>(),
+        var caller = Http.Features.GetRequiredFeature<CallerContext>();
+        var page = new CatalogPage(protection, portal, caller,
             parameters?.Cursor, time.GetUtcNow());
         // HttpContext isn't thread safe. Workers only read this snapshot and
         // select their own explicitly mapped fields from it.
         var headers = new HeaderDictionary(Http.Request.Headers.ToDictionary(StringComparer.OrdinalIgnoreCase)) { IsReadOnly = true };
         using var limit = new CancellationTokenSource(ListTimeout);
-        var request = new Request(portal, headers, Http.RequestAborted, limit.Token, page.Key);
+        var request = new Request(portal, caller, headers, Http.RequestAborted, limit.Token, page.Key);
         var results = new Result[portal.Backends.Length];
         var options = new ParallelOptions { MaxDegreeOfParallelism = DiscoveryConcurrency, CancellationToken = ct };
         await Parallel.ForEachAsync(Enumerable.Range(0, results.Length), options, async (i, cancellation) =>
@@ -84,7 +85,7 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
                 var name = call.Name[prefix.Length..];
                 if (!ToolCatalog.Allowed(backend, name))
                     break;
-                var request = new Request(Portal, Http.Request.Headers, Http.RequestAborted);
+                var request = new Request(Portal, Http.Features.GetRequiredFeature<CallerContext>(), Http.Request.Headers, Http.RequestAborted);
                 var invocation = new ToolOperation(Http, Portal, backend, name, call, message, time);
                 Result result;
                 do
@@ -110,7 +111,7 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
         throw new McpProtocolException("Tool unavailable.", McpErrorCode.InvalidParams);
     }
 
-    private sealed record Request(PortalDefinition Portal, IHeaderDictionary Headers, CancellationToken Aborted,
+    private sealed record Request(PortalDefinition Portal, CallerContext Caller, IHeaderDictionary Headers, CancellationToken Aborted,
         CancellationToken ListLimit = default, byte[]? PageKey = null);
 
     private sealed record Result(ICollection<Tool>? Tools = null, byte[]? Binding = null,
@@ -129,7 +130,7 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
         BackendClient.Session? session = null;
         try
         {
-            await using var selection = session = clients.Select(backend, request.Headers, token);
+            await using var selection = session = await clients.SelectAsync(request.Portal, request.Caller, backend, request.Headers, token);
             if (session == null)
             {
                 operation?.Complete(Outcome.Rejected);

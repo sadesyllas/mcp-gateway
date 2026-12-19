@@ -8,6 +8,7 @@ namespace MCPKoskino.Portal.Host.Tests;
 public sealed class SolutionTests
 {
     [Theory]
+    [InlineData(typeof(Connections.BackendAccess), "MCPKoskino.Connections")]
     [InlineData(typeof(Backends.BackendClient), "MCPKoskino.Backends")]
     [InlineData(typeof(Gateway.ToolGateway), "MCPKoskino.Gateway")]
     [InlineData(typeof(Product), "MCPKoskino.Core")]

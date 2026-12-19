@@ -3,6 +3,7 @@
     <Project Path="src/Hosts/MCPKoskino.Portal.Host/MCPKoskino.Portal.Host.csproj" />
   </Folder>
   <Folder Name="/src/Libraries/">
+    <Project Path="src/Libraries/MCPKoskino.Connections/MCPKoskino.Connections.csproj" />
     <Project Path="src/Libraries/MCPKoskino.Core/MCPKoskino.Core.csproj" />
     <Project Path="src/Libraries/MCPKoskino.Backends/MCPKoskino.Backends.csproj" />
     <Project Path="src/Libraries/MCPKoskino.Gateway/MCPKoskino.Gateway.csproj" />

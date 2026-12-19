@@ -2,6 +2,8 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using MCPKoskino.Configuration;
+using MCPKoskino.Connections;
+using MCPKoskino.Core;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http.Resilience;
@@ -12,7 +14,7 @@ using Polly;
 namespace MCPKoskino.Backends;
 
 /// <summary>Open a fresh Streamable HTTP session for one authorized portal operation.</summary>
-public sealed class BackendClient(IHttpMessageHandlerFactory handlers)
+public sealed class BackendClient(IHttpMessageHandlerFactory handlers, TimeProvider time, IGrantStore? grants = null)
 {
     private static string Name(BackendDefinition backend) => $"Backend:{backend.Id}";
 
@@ -29,8 +31,14 @@ public sealed class BackendClient(IHttpMessageHandlerFactory handlers)
     }
 
     /// <summary>Returns null for unavailable credentials. Never uses portal authentication as a fallback.</summary>
-    public Session? Select(BackendDefinition backend, IHeaderDictionary incoming, CancellationToken deadline)
+    public async Task<Session?> SelectAsync(PortalDefinition portal, CallerContext caller, BackendDefinition backend,
+        IHeaderDictionary incoming, CancellationToken deadline)
     {
+        if (backend.Auth is BackendAuthentication.OAuth)
+        {
+            var access = await BackendAccess.SelectAsync(grants, portal, backend, caller, time, deadline);
+            return access == null ? null : new Session(backend, [], handlers.CreateHandler(Name(backend)), deadline, access);
+        }
         if (backend.Auth is not BackendAuthentication.Headers auth)
             return null;
 
@@ -61,14 +69,17 @@ public sealed class BackendClient(IHttpMessageHandlerFactory handlers)
     public sealed class Session : IAsyncDisposable
     {
         private readonly Dictionary<string, string> headers;
+        private readonly Guid? generation;
         private readonly EndpointHandler handler;
         private readonly HttpClient http;
         private readonly HttpClientTransport transport;
 
-        internal Session(BackendDefinition backend, Dictionary<string, string> fields, HttpMessageHandler inner, CancellationToken deadline)
+        internal Session(BackendDefinition backend, Dictionary<string, string> fields, HttpMessageHandler inner,
+            CancellationToken deadline, BackendAccess? access = null)
         {
             headers = fields;
-            handler = new EndpointHandler(backend, fields, inner, deadline);
+            generation = access?.Generation;
+            handler = new EndpointHandler(backend, fields, inner, deadline, access);
             http = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
             transport = new HttpClientTransport(new()
             {
@@ -83,7 +94,7 @@ public sealed class BackendClient(IHttpMessageHandlerFactory handlers)
         /// Never log this value or persist it outside protected state.</summary>
         public byte[] CredentialBinding(byte[] key)
         {
-            var bytes = JsonSerializer.SerializeToUtf8Bytes(headers);
+            var bytes = generation.HasValue ? generation.Value.ToByteArray() : JsonSerializer.SerializeToUtf8Bytes(headers);
             try
             {
                 return HMACSHA256.HashData(key, bytes);
