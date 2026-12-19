@@ -1,9 +1,9 @@
-# REVIEW — open and resolved findings
+# REVIEW — resolved findings
 
-> **Open findings.** M11a has [R40 and R41](#m11a--json-schemas-and-configuration-examples).
-> The resolved M10 and M11 findings are preserved under [D040](DECISIONS.md).
+> **No open findings.** The reviewer verified closure of all nine findings
+> for M10, M11 and M11a. The review record is preserved under [D040](DECISIONS.md).
 
-**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `414ce96`
+**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`
 **Reviewer:** Codex
 **Date:** 2026-12-19
 
@@ -72,15 +72,15 @@
 ### R40 — A definition named defaults.json selects two schemas
 
 - **Severity:** minor
-- **Where:** `.vscode/settings.json:3–9`, `tests/schema/editor.test.mjs:77–102`
-- **Problem:** The defaults association also matches `backends/defaults.json`, `policies/defaults.json` and `portals/defaults.json`. All three passed `--validate` with ID `defaults` in a synthetic graph. In both the checkout and a copied workspace, the JSON language service rejected their required `id` and suggested `trustedProxies`.
-- **Resolution:** Select only the intended schema for each of these legal paths. Test all three and the graph's own `defaults.json` in both workspaces, including completion and diagnostics for valid and invalid files.
-- **Status:** open
+- **Where:** `.vscode/settings.json:3–12`, `tests/schema/editor.test.mjs:73–106`, `tests/schema/loader.test.mjs:63–67`
+- **Problem:** The defaults association also matched backend, policy and portal definitions with ID `defaults`. The editor rejected their required `id` and suggested `trustedProxies`.
+- **Resolution:** Verified in the checkout and a copied workspace that the graph root and all three definition paths each select just their own schema. Completion and diagnostics follow each kind. The startup loader accepted all three definitions together.
+- **Status:** resolved
 
 ### R41 — Completion offers fields forbidden by the selected option
 
 - **Severity:** minor
-- **Where:** `config/schema.json:107–136,195–229,281–314`, `tests/schema/editor.test.mjs:69–102`
-- **Problem:** After selecting `Authorization`, the editor offers a literal `value` alongside the required `secret`. It also suggests `clientId` and `clientSecret` for dynamic OAuth, `clientSecret` for metadata registration and `requiredScopes` for application policies. These choices lead to invalid configurations even though the editor offers them after the relevant selections.
-- **Resolution:** Guide completion by the selected header, registration and caller kind. Test that the language service offers valid choices and omits the forbidden fields in these contexts, retains valid alternatives such as a public header literal and delegated scopes, and still diagnoses invalid combinations.
-- **Status:** open
+- **Where:** `config/schema.json:107–159,216–255,303–343`, `tests/schema/editor.test.mjs:108–162`
+- **Problem:** Completion suggested literal values for sensitive headers, credentials incompatible with the selected OAuth registration and delegated scopes for application policies.
+- **Resolution:** Verified that completion follows the selected header, registration and caller kind in both workspaces. Public literals, mounted secret references and delegated scopes remain available where permitted. The editor and draft 2020-12 validator agreed on 68 additional valid and invalid combinations.
+- **Status:** resolved

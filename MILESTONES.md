@@ -4,10 +4,10 @@
 
 ## Current work
 
-- **Milestone:** M11a — JSON Schemas and configuration examples
-- **Next action:** Reviewer: re-review M11a and verify [R40 and R41](REVIEW.md#m11a--json-schemas-and-configuration-examples) with `spec-review`.
+- **Milestone:** M12 — Replica resilience and capacity
+- **Next action:** Have `spec-exec` implement M12 and measure two replicas against controlled backends and shared PostgreSQL.
 - **Blocker:** None.
-- **Verification:** At `ab6c253`, Linux Release, 419 tests, format, dependency and seeded log checks, six [configuration checks](docs/configuration.md#check-the-examples) including R40 and R41, and 14 Python tests passed. Docker images unchanged.
+- **Verification:** M11a passed review at `a25c1a6`. Verified the 419-test suite evidence and reran Linux Release, 83 configuration tests and six [configuration checks](docs/configuration.md#check-the-examples). Independent editor checks confirmed the [R40 and R41 fixes](REVIEW.md#m11a--json-schemas-and-configuration-examples).
 
 ## Tracking
 
@@ -28,7 +28,7 @@
 | M9 | One interactive backend | ✅ | ✅ | ✅ |
 | M10 | Refresh and recovery | ✅ | ✅ | ✅ |
 | M11 | Sequential connections and logout | ✅ | ✅ | ✅ |
-| M11a | JSON Schemas and configuration examples | ✅ | ✅ | ⬜ |
+| M11a | JSON Schemas and configuration examples | ✅ | ✅ | ✅ |
 | M12 | Replica resilience and capacity | ⬜ | ⬜ | ⬜ |
 | M13 | Docker and OpenShift delivery | ⬜ | ⬜ | ⬜ |
 | M14 | Client and operator acceptance | ⬜ | ⬜ | ⬜ |
