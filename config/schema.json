@@ -109,31 +109,52 @@
       "minItems": 1,
       "items": {
         "type": "object",
-        "additionalProperties": false,
         "required": ["name"],
         "oneOf": [{"required": ["value"]}, {"required": ["secret"]}],
         "properties": {
           "name": {
             "$ref": "#/$defs/headerName",
             "description": "Unique outbound header. Authorization, X-Api-Key and Api-Key require a secret file."
-          },
-          "value": {
-            "$ref": "#/$defs/headerValue",
-            "description": "Public literal only, up to 8192 printable ASCII characters. Omit when using secret."
-          },
-          "secret": {
-            "$ref": "#/$defs/id",
-            "description": "Mounted filename under SecretDirectory containing the complete value, including any scheme. Omit value."
           }
         },
-        "if": {
-          "properties": {
-            "name": {
-              "pattern": "^([Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]|([Xx]-)?[Aa][Pp][Ii]-[Kk][Ee][Yy])$"
+        "unevaluatedProperties": false,
+        "allOf": [
+          {
+            "if": {"required": ["value"]},
+            "else": {
+              "properties": {
+                "secret": {
+                  "$ref": "#/$defs/id",
+                  "description": "Mounted filename under SecretDirectory containing the complete value, including any scheme. Omit value."
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "anyOf": [
+                {
+                  "properties": {
+                    "name": {
+                      "pattern": "^([Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]|([Xx]-)?[Aa][Pp][Ii]-[Kk][Ee][Yy])$"
+                    }
+                  },
+                  "required": ["name"]
+                },
+                {"required": ["secret"]}
+              ]
+            },
+            "then": {"required": ["secret"]},
+            "else": {
+              "properties": {
+                "value": {
+                  "$ref": "#/$defs/headerValue",
+                  "description": "Public literal only, up to 8192 printable ASCII characters. Omit when using secret."
+                }
+              }
             }
           }
-        },
-        "then": {"required": ["secret"]}
+        ]
       }
     },
     "fixed": {
@@ -194,7 +215,6 @@
     },
     "oauth": {
       "type": "object",
-      "additionalProperties": false,
       "required": ["mode", "issuer", "registration"],
       "properties": {
         "mode": {
@@ -206,28 +226,33 @@
           "enum": ["dynamic", "preRegistered", "clientMetadata"],
           "description": "Dynamic takes no credentials. Pre-registered requires a client ID and optionally a secret file. Metadata requires an HTTPS client ID only."
         },
-        "scopes": {"$ref": "#/$defs/nonempty", "description": "Minimal backend OAuth scopes. Omit for no explicit list."},
-        "clientId": {
-          "$ref": "#/$defs/token",
-          "description": "Pre-registered client identifier or HTTPS metadata document URL. Omit for dynamic registration."
-        },
-        "clientSecret": {
-          "$ref": "#/$defs/id",
-          "description": "Optional mounted secret filename under SecretDirectory for a pre-registered client. Never enter a credential here."
-        }
+        "scopes": {"$ref": "#/$defs/nonempty", "description": "Minimal backend OAuth scopes. Omit for no explicit list."}
       },
       "oneOf": [
-        {"properties": {"registration": {"const": "dynamic"}, "clientId": false, "clientSecret": false}},
-        {"properties": {"registration": {"const": "preRegistered"}}, "required": ["clientId"]},
+        {"properties": {"registration": {"const": "dynamic"}}},
+        {
+          "properties": {
+            "registration": {"const": "preRegistered"},
+            "clientId": {
+              "$ref": "#/$defs/token",
+              "description": "Public identifier assigned by the backend authorization server."
+            },
+            "clientSecret": {
+              "$ref": "#/$defs/id",
+              "description": "Optional mounted secret filename under SecretDirectory for a pre-registered client. Never enter a credential here."
+            }
+          },
+          "required": ["clientId"]
+        },
         {
           "properties": {
             "registration": {"const": "clientMetadata"},
-            "clientId": {"$ref": "#/$defs/url"},
-            "clientSecret": false
+            "clientId": {"$ref": "#/$defs/url", "description": "HTTPS URL of the client metadata document."}
           },
           "required": ["clientId"]
         }
-      ]
+      ],
+      "unevaluatedProperties": false
     },
     "backend": {
       "type": "object",
@@ -280,7 +305,6 @@
           "minItems": 1,
           "items": {
             "type": "object",
-            "additionalProperties": false,
             "required": ["kind", "tenants"],
             "properties": {
               "kind": {
@@ -296,10 +320,6 @@
                 "$ref": "#/$defs/ids",
                 "description": "Optional nonempty set of calling Entra application GUIDs, including the proxy for interactive sign-in."
               },
-              "requiredScopes": {
-                "$ref": "#/$defs/nonempty",
-                "description": "All listed delegated scopes must match exactly. Required for delegated callers only."
-              },
               "anyRole": {
                 "$ref": "#/$defs/nonempty",
                 "description": "At least one listed app role must match exactly. Required for applications, optional for delegated users."
@@ -310,8 +330,17 @@
               }
             },
             "if": {"properties": {"kind": {"const": "application"}}},
-            "then": {"required": ["anyRole"], "properties": {"requiredScopes": false}},
-            "else": {"required": ["requiredScopes"]}
+            "then": {"required": ["anyRole"]},
+            "else": {
+              "required": ["requiredScopes"],
+              "properties": {
+                "requiredScopes": {
+                  "$ref": "#/$defs/nonempty",
+                  "description": "All listed delegated scopes must match exactly. Required for delegated callers only."
+                }
+              }
+            },
+            "unevaluatedProperties": false
           },
           "description": "At least one complete alternative must match. Every condition in that alternative must pass."
         }

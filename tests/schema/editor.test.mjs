@@ -104,3 +104,59 @@ test('completion, field help and diagnostics follow copied graphs and new files'
         }
     }
 });
+
+test('completion and validation respect header, registration and caller choices', async () => {
+    const open = editor(root);
+
+    async function check(file, snippet, allowed, forbidden, valid, invalid) {
+        const path = join(examples, file);
+        const { items } = await open(path, snippet).complete();
+        for (const name of allowed)
+            assert(items.some(item => item.label === name && item.documentation), snippet + ' needs ' + name);
+        for (const name of forbidden)
+            assert(!items.some(item => item.label === name), snippet + ' suggested ' + name);
+        const value = { ...json(path), ...valid };
+        checkSchema(file, value);
+        assert.deepEqual(await open(path, JSON.stringify(value)).diagnostics(), []);
+        for (const patch of invalid) {
+            const bad = { ...value, ...patch };
+            checkSchema(file, bad, false);
+            assert((await open(path, JSON.stringify(bad)).diagnostics()).length > 0, snippet);
+        }
+    }
+
+    const headers = header => ({ auth: { mode: 'fixedHeaders', headers: [header] } });
+    const header = fields => '{"auth":{"mode":"fixedHeaders","headers":[{' + fields + ',|}]}}';
+    for (const name of ['Authorization', 'X-API-KEY', 'api-key']) {
+        await check('backends/search.json', header('"name":"' + name + '"'), ['secret'], ['value'],
+            headers({ name, secret: 'search_token' }), [headers({ name, value: 'public' })]);
+    }
+    const literal = headers({ name: 'X-Workspace', value: 'public' });
+    const secret = headers({ name: 'X-Workspace', secret: 'search_token' });
+    await check('backends/search.json', header('"name":"X-Workspace"'), ['value', 'secret'], [], literal,
+        [headers({ name: 'X-Workspace', value: 'public', secret: 'search_token' })]);
+    await check('backends/search.json', header('"name":"X-Workspace","value":"public"'), [], ['secret'], literal, []);
+    await check('backends/search.json', header('"name":"X-Workspace","secret":"search_token"'), [], ['value'], secret, []);
+
+    const oauth = json(join(examples, 'backends/issues.json')).auth;
+    const options = await open(join(examples, 'backends/issues.json'),
+        '{"auth":{"mode":"interactiveOAuth","registration":|}}').complete();
+    for (const [registration, credentials, forbidden] of [
+        ['dynamic', {}, ['clientId', 'clientSecret']],
+        ['clientMetadata', { clientId: 'https://example.org/client' }, ['clientSecret']],
+        ['preRegistered', { clientId: 'client', clientSecret: 'search_token' }, []]
+    ]) {
+        assert(options.items.some(item => item.label === JSON.stringify(registration)), registration);
+        const snippet = '{"auth":{"mode":"interactiveOAuth","registration":"' + registration + '",|}}';
+        const auth = { ...oauth, registration, ...credentials };
+        await check('backends/issues.json', snippet, ['issuer', 'scopes', ...Object.keys(credentials)], forbidden,
+            { auth }, forbidden.map(field => ({ auth: { ...auth, [field]: 'search_token' } })));
+    }
+
+    const delegated = json(join(examples, 'policies/internal.json')).anyOf[0];
+    const application = { kind: 'application', tenants: delegated.tenants, anyRole: ['Read'] };
+    await check('policies/internal.json', '{"anyOf":[{"kind":"application",|}]}', ['tenants', 'anyRole'], ['requiredScopes'],
+        { anyOf: [application] }, [{ anyOf: [{ ...application, requiredScopes: ['Read'] }] }]);
+    await check('policies/internal.json', '{"anyOf":[{"kind":"delegated",|}]}', ['requiredScopes', 'anyRole'], [],
+        { anyOf: [delegated] }, [{ anyOf: [{ ...delegated, requiredScopes: [] }] }]);
+});

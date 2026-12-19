@@ -12,7 +12,9 @@ Open the **repository folder** in VS Code with its built-in JSON support.
 The [workspace settings](../.vscode/settings.json) select a local schema
 by path, including for new files. Save a file in the [layout below](#file-layout)
 and request completion inside `{}`. Hover over a field for its meaning.
-For example, try `auth.mode` in a backend or `anyOf[].kind` in a policy.
+For example, choose `auth.mode` and `auth.registration` for an OAuth backend
+or `anyOf[].kind` in a policy. Completion follows those selections. For a fixed
+`Authorization` header, choose `secret` and supply the mounted filename.
 A missing required field, unknown name or out-of-range limit produces a diagnostic.
 
 | File in the workspace | Local schema |

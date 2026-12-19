@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11a — JSON Schemas and configuration examples
-- **Next action:** Have `spec-exec` fix [R40 and R41](REVIEW.md#m11a--json-schemas-and-configuration-examples) and return M11a for re-review.
-- **Blocker:** Open M11a findings.
-- **Verification:** At `414ce96`, Linux Release, 83 configuration tests and five [configuration checks](docs/configuration.md#check-the-examples) passed. Extra editor checks reproduced both findings in the checkout and a copied workspace.
+- **Next action:** Implementer to confirm Linux verification for [R40 and R41](REVIEW.md#m11a--json-schemas-and-configuration-examples) before re-review.
+- **Blocker:** None.
+- **Verification:** Three editor checks, npm audit and 14 Python tests passed. Linux solution and synthetic graph checks running.
 
 ## Tracking
 
@@ -28,7 +28,7 @@
 | M9 | One interactive backend | ✅ | ✅ | ✅ |
 | M10 | Refresh and recovery | ✅ | ✅ | ✅ |
 | M11 | Sequential connections and logout | ✅ | ✅ | ✅ |
-| M11a | JSON Schemas and configuration examples | ✅ | ✅ | ⬜ |
+| M11a | JSON Schemas and configuration examples | ✅ | ⬜ | ⬜ |
 | M12 | Replica resilience and capacity | ⬜ | ⬜ | ⬜ |
 | M13 | Docker and OpenShift delivery | ⬜ | ⬜ | ⬜ |
 | M14 | Client and operator acceptance | ⬜ | ⬜ | ⬜ |
