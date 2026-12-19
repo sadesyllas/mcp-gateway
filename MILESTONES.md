@@ -4,10 +4,10 @@
 
 ## Current work
 
-- **Milestone:** M10 — Refresh and recovery
-- **Next action:** Reviewer: review M10 with spec-review and verify [R34 and R36](REVIEW.md) under [D038–D039](DECISIONS.md).
-- **Blocker:** None. The user authorized this independent review under [B004](DECISIONS.md).
-- **Verification:** `d631be3` passed all three previously failing timing cases, 64 focused refresh tests, all 398 Linux tests, eight Python tests, Release, format, dependency and seeded log checks. The [supervised Cloudflare refresh](docs/cloudflare.md#refresh-on-2026-12-19) predates these timing fixes.
+- **Milestone:** M11 — Sequential connections and logout
+- **Next action:** Use `spec-exec` to implement and test the sequential connection flow, disconnect and logout across replicas.
+- **Blocker:** None.
+- **Verification:** M10 passed independent review at `e488e4d`. Release, format, 117 focused Linux tests, 15 timing checks, eight Python tests and seeded log scans passed. Verified the 398-test run, dependency checks and prior [supervised Cloudflare refresh](docs/cloudflare.md#refresh-on-2026-12-19).
 
 ## Tracking
 
@@ -26,7 +26,7 @@
 | M8 | PostgreSQL grants and deadlines | ✅ | ✅ | ✅ |
 | M8a | MCP tool call continuations | ✅ | ✅ | ✅ |
 | M9 | One interactive backend | ✅ | ✅ | ✅ |
-| M10 | Refresh and recovery | ✅ | ✅ | ⬜ |
+| M10 | Refresh and recovery | ✅ | ✅ | ✅ |
 | M11 | Sequential connections and logout | ⬜ | ⬜ | ⬜ |
 | M12 | Replica resilience and capacity | ⬜ | ⬜ | ⬜ |
 | M13 | Docker and OpenShift delivery | ⬜ | ⬜ | ⬜ |
