@@ -22,6 +22,7 @@ for a fleet-wide quota. Size PostgreSQL and the backend services separately.
 | Concurrent requests | 64 per configured portal, 128 total |
 | Interactive routes and reference validation | 32 per portal and 64 total before authentication, reserving room for direct traffic |
 | Interactive OAuth routes | Within the preceding limit, 16 per portal and 32 total across authorization, connection, callback, token and revocation routes |
+| Browser routes on portals with managed backends | Within interactive routes, four per portal and eight total for backend decisions, backend callbacks and receipts combined. A separate four per portal and eight total cover connection management and Entra callbacks. |
 | Direct MCP authentication | 32 per portal and 64 total until authorization completes. Tool processing releases this reservation. |
 | Authorized MCP principal | 200 starts per one-second fixed window and 8 concurrent per portal, shared across clients of the same identity |
 | Optional direct browser handoff | 16 concurrent writes. Skip immediately when full. |
@@ -33,6 +34,21 @@ The authentication scheme selector also determines which reservation a
 bearer needs. A stalled Entra configuration fetch or interactive client
 metadata lookup cannot occupy every reference validation slot. Even
 early refusals on OAuth routes suppress caching and referrers.
+
+The browser limits apply before the portal reads one-use state and last
+through the response. A page may inspect multiple grants or move to the
+next backend after a decision. For that reason each browser group shares
+its limit across backend IDs. A user can receive 429 even if their own
+backend is healthy. Refusal leaves the form or callback available until
+its original expiry, subject to normal checks.
+
+One stalled backend can hold up to 16 MCP operations, four extra
+eligibility checks and at most eight browser requests per portal or 16
+per replica. Even if every MCP request uses a reference token, this
+accounts for at most 28 of 32 shared store slots per portal and 36 of 64
+per replica. Other reference clients retain room for discovery, fixed
+tools and other managed backends. Simultaneous stalls on several backend
+IDs or exhaustion of the PostgreSQL pool can still affect all references.
 
 Admission never waits in a queue. HTTP 429 carries `Retry-After: 1`.
 Partial lists omit a saturated backend while retaining healthy members.
@@ -89,6 +105,7 @@ database, two callers, and two reopened hosts.
 ```sh
 dotnet test --solution MCPKoskino.slnx --configuration Release --no-build --filter-method '*ReplicaCapacity*'
 dotnet test --solution MCPKoskino.slnx --configuration Release --no-build --filter-method '*GrantRecoveryPurges*'
+dotnet test --solution MCPKoskino.slnx --configuration Release --no-build --filter-method '*Admission*'
 cat tests/MCPKoskino.Portal.Host.Tests/bin/Release/net11.0/TestResults/{capacity,recovery}.tsv
 ```
 
@@ -232,6 +249,17 @@ at the provider, only four checks wait. Excess calls receive 429. Another
 reference client can still discover the server, call the fixed backend
 and list its tools. The tests cancel one blocked request, unlock the
 rows and confirm that a refused form can resume exactly once.
+
+The [mixed admission tests](../tests/MCPKoskino.Portal.Host.Tests/OAuthTests.AdmissionMixed.cs)
+submit 16 browser actions and 16 managed calls to one replica. They hold
+grant locks during Keep actions and calls from two principals, then test
+a stalled issuer metadata endpoint during Connect actions and 16 distinct
+refreshes. Each case runs with either group arriving first. Four browser
+actions and all 16 calls reach the stall. The 12 other browser submissions
+receive 429 with retry guidance. Readiness, reference discovery, direct
+and reference fixed calls and an independent managed call all succeed.
+After release each managed call runs once, each expired grant refreshes
+once and a refused browser form succeeds once.
 
 All four storage failures made the affected replicas unready while liveness
 continued. The isolation checks deliberately addressed those hosts in the

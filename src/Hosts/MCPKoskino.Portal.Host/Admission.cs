@@ -34,6 +34,8 @@ internal sealed class Admission(IHostApplicationLifetime lifetime) : IDisposable
 
     private readonly PartitionedRateLimiter<string> store = Limits(32, 64);
     private readonly PartitionedRateLimiter<string> interactive = Limits(16, 32);
+    private readonly PartitionedRateLimiter<string> decisions = Limits(4, 8);
+    private readonly PartitionedRateLimiter<string> management = Limits(4, 8);
     private readonly PartitionedRateLimiter<string> direct = Limits(32, 64);
 
     private sealed record Authenticating(RateLimitLease Lease);
@@ -82,7 +84,18 @@ internal sealed class Admission(IHostApplicationLifetime lifetime) : IDisposable
         var reference = ReferenceBearer.Select(http) != null;
         using var database = browser || reference ? store.AttemptAcquire(portal.Id) : null;
         using var login = browser ? interactive.AttemptAcquire(portal.Id) : null;
-        if (database is { IsAcquired: false } || login is { IsAcquired: false })
+        // A wizard step can touch more than one backend. Reserve before consuming
+        // state and through the next page, including any grant reads it performs.
+        // Even with 16 MCP operations and four eligibility probes stalled on one
+        // backend, at most eight more store slots per portal can stall with them.
+        using var wizard = browser && BackendWizard.Enabled(portal) ? route switch
+        {
+            Operation.Link => decisions.AttemptAcquire(portal.Id),
+            Operation.Callback when OAuthEndpoints.IsBackendReturn(http.Request) => decisions.AttemptAcquire(portal.Id),
+            Operation.Callback or Operation.Connections => management.AttemptAcquire(portal.Id),
+            _ => null
+        } : null;
+        if (database is { IsAcquired: false } || login is { IsAcquired: false } || wizard is { IsAcquired: false })
         {
             Reject(http);
             return;
@@ -135,6 +148,8 @@ internal sealed class Admission(IHostApplicationLifetime lifetime) : IDisposable
     {
         callers.Dispose();
         direct.Dispose();
+        management.Dispose();
+        decisions.Dispose();
         interactive.Dispose();
         store.Dispose();
         requests.Dispose();

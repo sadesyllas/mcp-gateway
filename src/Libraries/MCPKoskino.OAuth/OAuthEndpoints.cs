@@ -46,6 +46,9 @@ public static class OAuthEndpoints
         return route;
     }
 
+    internal static bool IsBackendReturn(HttpRequest request) =>
+        request.Path.StartsWithSegments("/signin-backend") || request.Path.StartsWithSegments("/connections/complete");
+
     private static Operation? Classify(HttpRequest request) =>
         request.Path.Value!.TrimEnd('/').ToLowerInvariant() switch
         {
@@ -55,8 +58,7 @@ public static class OAuthEndpoints
             "/revoke" => Operation.Revoke,
             "/connections" => Operation.Connections,
             "/connections/backend" => Operation.Link,
-            _ when request.Path.StartsWithSegments("/signin-backend") ||
-                request.Path.StartsWithSegments("/connections/complete") => Operation.Callback,
+            _ when IsBackendReturn(request) => Operation.Callback,
             _ when request.Path.StartsWithSegments("/signin-entra") => Operation.Callback,
             _ when request.Path.StartsWithSegments("/.well-known") => Operation.Discovery,
             _ => (Operation?)null
@@ -106,8 +108,7 @@ public static class OAuthEndpoints
                 if (BackendWizard.Enabled(portal) && !request.Headers.ContainsKey("Authorization"))
                 {
                     var choice = path == "/connections/backend" ? await FormAsync(http) : null;
-                    if (choice != null || HttpMethods.IsGet(request.Method) &&
-                        (request.Path.StartsWithSegments("/signin-backend") || request.Path.StartsWithSegments("/connections/complete")))
+                    if (choice != null || HttpMethods.IsGet(request.Method) && IsBackendReturn(request))
                     {
                         await http.RequestServices.GetRequiredService<BackendWizard>().HandleAsync(http, portal, choice);
                         return;

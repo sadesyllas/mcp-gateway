@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M12 — Replica resilience and capacity
-- **Next action:** Await user direction before another `spec-exec` fix and independent M12 review.
-- **Blocker:** [B005](DECISIONS.md) · [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) remains open after takeover.
-- **Verification:** At `f85fa09`, 15 focused Linux Release tests, two timeout checks and three Python checks passed. Two mixed browser and MCP checks failed under grant locks and issuer metadata stalls.
+- **Next action:** Refresh the two-replica samples and run full verification for [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot).
+- **Blocker:** None. User authorized the [B005](DECISIONS.md) follow-up.
+- **Verification:** Both mixed loads reproduced at `c8f4fc2`. With [D052](DECISIONS.md), 27 focused Linux Release checks and three Python checks passed.
 
 ## Tracking
 
@@ -29,7 +29,7 @@
 | M10 | Refresh and recovery | ✅ | ✅ | ✅ |
 | M11 | Sequential connections and logout | ✅ | ✅ | ✅ |
 | M11a | JSON Schemas and configuration examples | ✅ | ✅ | ✅ |
-| M12 | Replica resilience and capacity | ✅ | ✅ | ⬜ |
+| M12 | Replica resilience and capacity | ⬜ | ⬜ | ⬜ |
 | M13 | Docker and OpenShift delivery | ⬜ | ⬜ | ⬜ |
 | M14 | Client and operator acceptance | ⬜ | ⬜ | ⬜ |
 | M15 | Animated portal screens with custom Rive artwork | ⬜ | ⬜ | ⬜ |

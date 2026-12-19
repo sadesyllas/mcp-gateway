@@ -99,8 +99,10 @@ public sealed partial class OAuthTests
         await List(first, reference, HttpStatusCode.OK);
     }
 
-    [Fact]
-    public async Task AdmissionRefusalsProtectCallbacksBeforeReadingOrConsumingState()
+    [Theory]
+    [InlineData("/authorize", 16)]
+    [InlineData(BackendForm, 4)]
+    public async Task AdmissionRefusalsProtectCallbacksBeforeReadingOrConsumingState(string blockedPath, int count)
     {
         BackendGraph();
         await using var portal = await StartAsync(graph, provider);
@@ -119,7 +121,7 @@ public sealed partial class OAuthTests
         }
 
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var blockers = Enumerable.Range(0, 16).Select(_ => gate.AdmitAsync(Context("/authorize"), _ => release.Task)).ToArray();
+        var blockers = Enumerable.Range(0, count).Select(_ => gate.AdmitAsync(Context(blockedPath), _ => release.Task)).ToArray();
         try
         {
             using var refused = await Send(client, callback.Path, callback.Cookies);
