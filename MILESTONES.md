@@ -4,10 +4,10 @@
 
 ## Current work
 
-- **Milestone:** M11b — Portal mappings and tool policy
-- **Next action:** Reviewer: review M11b with spec-review and verify [R46 and R47](REVIEW.md#m11b--portal-mappings-and-tool-policy).
-- **Blocker:** None for M11b re-review. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
-- **Verification:** 9562ae0 passed 27 focused checks, Linux Release restore/build, 454 tests with PostgreSQL and Chromium, format, dependency and telemetry checks, 7 schema/editor/loader tests and 3 synthetic client tests. Docker image inventory unchanged.
+- **Milestone:** M11c — Common Entra return and browser handoff
+- **Next action:** Have spec-exec implement M11c with isolated synthetic profiles.
+- **Blocker:** None for M11c. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
+- **Verification:** M11b passed independent review at f70e0ba. Verified 454 Linux tests and reran 182 targeted checks, 7 schema/editor/loader checks and 3 synthetic client tests. [R46 and R47](REVIEW.md#m11b--portal-mappings-and-tool-policy) resolved.
 
 ## Tracking
 
@@ -29,7 +29,7 @@
 | M10 | Refresh and recovery | ✅ | ✅ | ✅ |
 | M11 | Sequential connections and logout | ✅ | ✅ | ✅ |
 | M11a | JSON Schemas and configuration examples | ✅ | ✅ | ✅ |
-| M11b | Portal mappings and tool policy | ✅ | ✅ | ⬜ |
+| M11b | Portal mappings and tool policy | ✅ | ✅ | ✅ |
 | M11c | Common Entra return and browser handoff | ⬜ | ⬜ | ⬜ |
 | M11d | Shared backend returns and registration binding | ⬜ | ⬜ | ⬜ |
 | M11e | Named connections and portal permissions | ⬜ | ⬜ | ⬜ |

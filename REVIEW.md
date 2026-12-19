@@ -1,11 +1,11 @@
 # REVIEW — open and resolved findings
 
-> **Open findings** [R46 and R47](#m11b--portal-mappings-and-tool-policy) for M11b and [R45](#r45--slow-grant-checks-can-occupy-every-reference-slot) for M12.
-> The twelve resolved findings remain under [D040](DECISIONS.md).
+> **Open finding** [R45](#r45--slow-grant-checks-can-occupy-every-reference-slot) for M12.
+> The fourteen resolved findings remain under [D040](DECISIONS.md).
 
-**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `5c569ed`, M12 through `718c0e9`
+**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M12 through `718c0e9`
 **Reviewer:** Codex
-**Date:** 2026-12-19
+**Date:** 2026-12-20
 
 ## M10 — Refresh and recovery
 
@@ -90,18 +90,18 @@
 ### R46 — Rolling back the assignment list revives rejected browser actions and cursors
 
 - **Severity:** major
-- **Where:** `src/Libraries/MCPKoskino.Grants/MappingRevisions.cs:49–58`, `src/Libraries/MCPKoskino.OAuth/InteractionStore.cs:106–111,127–145`, `src/Libraries/MCPKoskino.Gateway/CatalogPage.cs:27–40`
-- **Problem:** The portal digest repeats whenever the same ordered set of surviving assignment revisions returns. In a controlled PostgreSQL test, a user started an OAuth login with `["search"]`. After a drained restart with `["search","issues"]`, the callback returned 400 without an exchange. After restoring `["search"]`, that same callback and browser binding returned 302, exchanged once and created an approved grant. In a separate fixed-header test, a cursor rejected during the same change returned the next page after rollback and sent two backend requests.
-- **Resolution:** Retire the previous portal binding whenever its ordered assignments change, including additions, removals and reorderings. Verify across restarts and replicas that superseded callbacks, forms, direct pending requests and cursors stay rejected after rollback, with no exchange, approval or stale page. Keep unchanged assignments' existing approvals, other portals and equivalent shorthand working. Keep the [cutover instructions](docs/grant-storage.md#mapping-changes) accurate.
-- **Status:** open
+- **Where:** `src/Libraries/MCPKoskino.Grants/MappingRevisions.cs:25–32,59–70`, `src/Libraries/MCPKoskino.OAuth/InteractionStore.cs:106–111,127–145`, `src/Libraries/MCPKoskino.Gateway/CatalogPage.cs:27–40`
+- **Problem:** Adding a second assignment and then removing it restored the previous portal digest. A rejected callback could approve a grant and a previously invalid cursor could return another page.
+- **Resolution:** Verified that [separate portal revisions](docs/grant-storage.md#mapping-changes) keep old callbacks, forms, direct requests and cursors invalid after rollback. The original callback returned 400 with no exchange or grant, and paging sent no backend requests. Tests covered additions, removals, reordering and empty lists. Equivalent shorthand preserved the pending login, which completed exactly once.
+- **Status:** resolved
 
 ### R47 — Management shows a pending login that the portal already rejects
 
 - **Severity:** minor
-- **Where:** `src/Libraries/MCPKoskino.Grants/PostgresGrant.cs:34–37,137–143`, `src/Libraries/MCPKoskino.OAuth/BackendWizard.cs:147–155`
-- **Problem:** The login lookup uses only the individual assignment revision. After adding a second assignment during a first login to `search`, the portal rejected the original callback but `InspectAsync` still reported a pending login. A fresh management visit displayed “A connection attempt is pending” for that disconnected backend.
-- **Resolution:** Check the same ordered portal binding for login status and callback eligibility. Verify after a sibling mapping change that the obsolete attempt disappears immediately, a fresh login appears and completes once, and unrelated active logins remain visible.
-- **Status:** open
+- **Where:** `src/Libraries/MCPKoskino.Grants/PostgresGrant.cs:34–38,138–144`, `src/Libraries/MCPKoskino.OAuth/BackendWizard.cs:147–155`
+- **Problem:** After adding a second assignment during a first login to `search`, the portal rejected the original callback but still showed a pending login for that disconnected backend.
+- **Resolution:** Verified that login lookup and status use the current portal revision. After a sibling change, both `InspectAsync` and management immediately excluded the obsolete login. A fresh login appeared and completed once across replicas. Existing approvals on unchanged assignments and pending logins on another portal survived.
+- **Status:** resolved
 
 ## M12 — Replica resilience and capacity
 
