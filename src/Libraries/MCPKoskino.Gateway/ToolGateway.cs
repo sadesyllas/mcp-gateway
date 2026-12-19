@@ -118,25 +118,31 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
         CallToolResult? Call = null, bool Failed = false, bool HeaderMismatch = false,
         bool Continue = false, InputRequiredException? Input = null);
 
+    // The timer API has a maximum representable delay, even for a larger configured limit.
+    internal static TimeSpan Timeout(BackendDefinition backend) =>
+        TimeSpan.FromMilliseconds(Math.Min(backend.Options.Timeout.TotalMilliseconds, uint.MaxValue - 1));
+
     private async Task<Result> ExecuteAsync(Request request, BackendDefinition backend, ToolOperation? invocation,
         CancellationToken ct)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct, request.Aborted, request.ListLimit);
-        // The timer API has a maximum representable delay, even for a larger configured limit.
-        deadline.CancelAfter(TimeSpan.FromMilliseconds(Math.Min(backend.Options.Timeout.TotalMilliseconds, uint.MaxValue - 1)));
         var token = deadline.Token;
         var operation = PortalTelemetry.Begin(Operation.BackendDiscovery, backend: backend);
         var discovering = false;
         BackendClient.Session? session = null;
         try
         {
+            if (invocation == null)
+                deadline.CancelAfter(Timeout(backend));
+            else
+                await invocation.BeginRoundAsync(deadline);
             await using var selection = session = await clients.SelectAsync(request.Portal, request.Caller, backend, request.Headers, token);
             if (session == null)
             {
                 operation?.Complete(Outcome.Rejected);
                 return new();
             }
-            var call = invocation == null ? null : await invocation.PrepareAsync(session, deadline);
+            var call = invocation == null ? null : await invocation.PrepareAsync(session, token);
             token.ThrowIfCancellationRequested();
             discovering = true;
             await using var client = await session.ConnectAsync(token);

@@ -25,6 +25,7 @@ internal sealed class ToolOperation(HttpContext http, PortalDefinition portal, B
     private readonly IContinuationStore? store = http.RequestServices.GetService<IContinuationStore>();
     private readonly string requestId = Convert.ToHexString(SHA256.HashData(
         JsonSerializer.SerializeToUtf8Bytes(request.Id, McpJsonUtilities.DefaultOptions)));
+    private readonly DateTimeOffset initialDeadline = time.GetUtcNow() + ToolGateway.Timeout(backend);
     private Step? step;
 
     internal bool Forms => store != null && http.Request.Headers["MCP-Protocol-Version"] == "2026-07-28" &&
@@ -62,36 +63,47 @@ internal sealed class ToolOperation(HttpContext http, PortalDefinition portal, B
         return members;
     }
 
-    internal async Task<CallToolRequestParams> PrepareAsync(BackendClient.Session session, CancellationTokenSource timer)
+    // Arm the budget before selecting credentials. A form response can move replicas,
+    // so recover its original deadline before waiting for a grant on the new request.
+    internal async Task BeginRoundAsync(CancellationTokenSource timer)
     {
-        Dictionary<string, InputResponse>? answers = null;
+        void Arm(DateTimeOffset deadline)
+        {
+            var remaining = deadline - time.GetUtcNow();
+            if (remaining <= TimeSpan.Zero)
+            {
+                timer.Cancel();
+                throw new OperationCanceledException(timer.Token);
+            }
+            timer.CancelAfter(remaining);
+        }
+
+        Arm(step?.Deadline ?? initialDeadline);
+        if (step != null || original.RequestState == null && original.InputResponses == null)
+            return;
+        if (!Forms || original.RequestState == null || original.InputResponses == null)
+            throw new InvalidDataException();
+        var bytes = await store!.TakeAsync(Binding(), original.RequestState, timer.Token);
+        step = JsonSerializer.Deserialize<Step>(bytes)!;
+        Arm(step.Deadline);
+        if (step.RequestId == requestId || step.Prompts.Count != original.InputResponses.Count)
+            throw new InvalidDataException();
+    }
+
+    internal async Task<CallToolRequestParams> PrepareAsync(BackendClient.Session session, CancellationToken ct)
+    {
         if (step == null)
         {
-            if (original.RequestState != null || original.InputResponses != null)
-            {
-                if (!Forms || original.RequestState == null || original.InputResponses == null)
-                    throw new InvalidDataException();
-                var bytes = await store!.TakeAsync(Binding(), original.RequestState, timer.Token);
-                step = JsonSerializer.Deserialize<Step>(bytes)!;
-                if (step.RequestId == requestId || step.Prompts.Count != original.InputResponses.Count)
-                    throw new InvalidDataException();
-                answers = step.Prompts.ToDictionary(p => p.Value.Key, p => p.Value.Answer(original.InputResponses[p.Key]));
-            }
-            else
-            {
-                var key = RandomNumberGenerator.GetBytes(32);
-                var timeout = TimeSpan.FromMilliseconds(Math.Min(backend.Options.Timeout.TotalMilliseconds, uint.MaxValue - 1));
-                var deadline = time.GetUtcNow() + timeout;
-                step = new(deadline, backend.Options.MaxBytes, 0, 0, key, session.CredentialBinding(key), null, requestId, []);
-            }
+            var key = RandomNumberGenerator.GetBytes(32);
+            step = new(initialDeadline, backend.Options.MaxBytes, 0, 0, key, session.CredentialBinding(key), null, requestId, []);
         }
-        var remaining = step.Deadline - time.GetUtcNow();
-        if (remaining <= TimeSpan.Zero || step.Bytes <= 0 ||
+        if (time.GetUtcNow() >= step.Deadline || step.Bytes <= 0 ||
             !CryptographicOperations.FixedTimeEquals(step.Credentials, session.CredentialBinding(step.Key)))
             throw new InvalidDataException();
-        timer.CancelAfter(remaining);
         if (step.Rounds != 0)
-            await AuthorizeAsync(timer.Token);
+            await AuthorizeAsync(ct);
+        var answers = step.Prompts.Count == 0 ? null :
+            step.Prompts.ToDictionary(p => p.Value.Key, p => p.Value.Answer(original.InputResponses![p.Key]));
         session.RemainingBytes = step.Bytes;
         return new() { Name = name, Arguments = original.Arguments, RequestState = step.State, InputResponses = answers };
     }

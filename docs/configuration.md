@@ -216,9 +216,11 @@ either in a backend file.
 | `maxContinuationRounds` | 4 | 1–32 | Additional calls after the first dispatch |
 | `maxRequestedInputs` | 16 | 1–256 | Individual requested inputs across all rounds |
 
-The original backend `timeout` includes waiting for the user. The original
-`maxBytes` counts all backend response bytes including repeated negotiation,
-lists and results. Neither budget resets on another request or replica.
+The backend `timeout` starts before credential selection. It covers grant
+lookups, discovery, dispatch and all continuations, including time spent
+waiting for the user. The original `maxBytes` counts all backend response
+bytes including repeated negotiation, lists and results. Neither budget
+resets on another request or replica.
 Portal handles expire within ten minutes and before caller authority or
 the operation deadline can be exceeded. Allow enough time for user input
 when configuring interactive tools. Use the `Continuation`, `ContinuationStore`
