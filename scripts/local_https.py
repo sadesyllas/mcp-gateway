@@ -107,14 +107,13 @@ def project_id(folder):
 def compose(folder, *args, **kwargs):
     project = project_id(folder)
     normal = folder == DEPLOYMENT
-    override = [] if normal else ["-f", "tests/https/controlled.yaml"]
+    override = "compose.deployment.yaml" if normal else "tests/https/controlled.yaml"
     env = dict(os.environ, LOCAL_UID=str(os.getuid()), MCPKOSKINO_LOCAL_DIR=str(folder),
                MCPKOSKINO_CONFIG_DIR=str(CONFIG if normal else folder / "config"),
                MCPKOSKINO_SECRET_DIR=str(SECRETS if normal else folder),
-               MCPKOSKINO_TLS_DIR=str(TLS if normal else folder),
-               PROXY_FILENAME=PROXY if normal else "proxy_secret")
+               MCPKOSKINO_TLS_DIR=str(TLS if normal else folder))
     return run("docker", "--context", "colima", "compose", "-p", project, "-f", "compose.yaml",
-               "-f", "compose.https.yaml", *override, *args, env=env, cwd=ROOT, **kwargs)
+               "-f", "compose.https.yaml", "-f", override, *args, env=env, cwd=ROOT, **kwargs)
 
 
 def stop_forward(folder):

@@ -1,6 +1,7 @@
 """Private deployment paths, one-time upgrade and terminal-only secret entry."""
 
 import getpass
+from itertools import combinations
 import json
 import os
 from pathlib import Path
@@ -40,16 +41,20 @@ def check_paths():
             raise SystemExit("Use absolute local paths outside the checkout without symlinks.")
     if any(overlaps(path, LOCAL) or overlaps(path, LEGACY) for path in (DEPLOYMENT, CONFIG, SECRETS)):
         raise SystemExit("Keep private paths separate from controlled and legacy profiles.")
-    if any(overlaps(path, other) for path in (CONFIG, SECRETS, CLIENT)
-           for other in (CONFIG, SECRETS, CLIENT, TLS) if path is not other):
+    if any(overlaps(a, b) for a, b in combinations((CONFIG, SECRETS, CLIENT, TLS), 2)):
         raise SystemExit("Use separate directories for configuration, secrets, client files and TLS.")
-    if DEPLOYMENT.resolve() in (CONFIG.resolve(), SECRETS.resolve()):
-        raise SystemExit("Do not mount the entire deployment.")
+    # Restrict host-side binds to ordinary private files. A hard link can
+    # otherwise expose a client credential through a different directory.
+    def check_file(path):
+        if path.is_symlink() or (path.exists() and not (path.is_file() and path.stat().st_nlink == 1)):
+            raise SystemExit("Use separate regular files for local Compose inputs.")
+
     for path in (DEPLOYMENT / "project", DEPLOYMENT / "ssh.config", TLS / "portal.pfx"):
-        if path.is_symlink():
-            raise SystemExit("Unexpected symlink in local profile.")
-    if SECRETS.is_dir() and any(p.is_symlink() for p in SECRETS.iterdir()):
-        raise SystemExit("Use regular files for local Compose secrets.")
+        check_file(path)
+    for folder in (CONFIG, SECRETS):
+        for path in folder.rglob("*"):
+            if path.is_symlink() or not path.is_dir():
+                check_file(path)
 
 
 def private_directory(path):
@@ -98,7 +103,9 @@ def upgraded(path):
         document = json.loads(data, object_pairs_hook=unique_object)
         auth = document.get("oauth" if path.parent.name == "portals" else "auth", {})
         changed = False
-        for item, key in [(auth, "clientSecret"), *((h, "secret") for h in auth.get("headers", []))]:
+        references = [(auth, "clientSecret")]
+        references.extend((header, "secret") for header in auth.get("headers", []))
+        for item, key in references:
             if item.get(key) == "proxy_secret":
                 item[key] = PROXY
                 changed = True
@@ -118,6 +125,9 @@ def migrate(source, target):
         raise SystemExit("Missing legacy profile or conflicting environment or backup. See recovery instructions.")
     old = Path("secrets/proxy_secret")
     new = Path("secrets") / PROXY
+    for directory in (source / "secrets", source / "client-secrets"):
+        if directory.exists() and not directory.is_dir():
+            raise SystemExit("Expected credential directories. Resolve the conflict before retrying.")
     if (source / old).exists() and (source / new).exists():
         raise SystemExit("Both proxy filenames exist. Resolve the conflict privately.")
     inventory = {}

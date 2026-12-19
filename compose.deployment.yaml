@@ -1,0 +1,8 @@
+# Private portal references only. The synthetic profile has its own override.
+services:
+  portal:
+    secrets:
+      - entra_proxy_secret
+secrets:
+  entra_proxy_secret:
+    file: ${MCPKOSKINO_SECRET_DIR:-${MCPKOSKINO_LOCAL_DIR:?}/secrets}/entra_proxy_secret

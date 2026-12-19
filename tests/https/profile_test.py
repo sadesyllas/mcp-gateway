@@ -144,6 +144,10 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(snapshot(self.new), saved)
         for path in (self.new, *self.new.rglob("*")):
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o700 if path.is_dir() else 0o600)
+        alias = self.new / "config/unexpected"
+        os.link(self.new / "client-secrets/entra_test_workload_secret", alias)
+        self.cli("prepare", False)
+        alias.unlink()
         self.env["MCPKOSKINO_CONFIG_DIR"] = str(self.new)
         self.cli("prepare", False)
         self.env["MCPKOSKINO_CONFIG_DIR"] = str(self.new / "client-secrets")

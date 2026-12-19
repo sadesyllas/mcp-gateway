@@ -5,6 +5,9 @@ services:
       target: controlled
     secrets:
       - provider.crt
+      - proxy_secret
 secrets:
+  proxy_secret:
+    file: ${MCPKOSKINO_LOCAL_DIR}/proxy_secret
   provider.crt:
     file: ${MCPKOSKINO_LOCAL_DIR}/provider.crt
