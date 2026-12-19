@@ -119,7 +119,10 @@ public static class OAuthEndpoints
                 }
                 if (request.Headers.ContainsKey("Authorization") || !await ValidRequestAsync(http, portal))
                 {
-                    await ErrorAsync(http, "invalid_request");
+                    if (path == "/finish")
+                        await ConnectionsPage.RestartAsync(http);
+                    else
+                        await ErrorAsync(http, "invalid_request");
                     return;
                 }
             }
@@ -305,6 +308,17 @@ public static class OAuthEndpoints
                 !PortalAccess.Evaluate(portal, owner).Allowed)
             {
                 await http.ForbidAsync(Server);
+                return;
+            }
+            // Client metadata can take seconds to revalidate. Serialize final issuance with
+            // logout only after that network work, then commit before returning the code.
+            var store = http.RequestServices.GetRequiredService<OAuthStore>();
+            await using var tx = await store.Database.BeginTransactionAsync(http.RequestAborted);
+            if (!await http.RequestServices.GetRequiredService<InteractionStore>()
+                .CurrentAsync(portal, pending, http.RequestAborted) || owner.ExpiresAt <=
+                http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow())
+            {
+                await ConnectionsPage.RestartAsync(http);
                 return;
             }
             var session = PortalSession.Create(owner, portal);

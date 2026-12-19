@@ -83,7 +83,7 @@ flow. The document cannot expand the locally approved callback list.
 Start a GET to `/authorize` with `client_id`, `redirect_uri`, `resource`,
 `scope=mcp.access`, `response_type=code`, an unpredictable `state` and
 the `code_challenge` with `code_challenge_method=S256`. Complete the
-sign-in page and choose Finish within ten minutes. When offered, [connect a backend](#connect-one-backend) or skip it. Check the returned state and issuer. Within one
+sign-in page and choose Finish within ten minutes. When offered, [connect a backend](#connect-backends) or skip it. Check the returned state and issuer. Within one
 minute, POST form fields `client_id`, `redirect_uri`, `resource`,
 `grant_type=authorization_code`, `code` and `code_verifier` to `/token`.
 Use the opaque Bearer token at `/mcp`. Restart authorization for renewal.
@@ -131,16 +131,34 @@ After data loss or a stale restore, follow the [recovery procedure](grant-storag
 sessions, tokens and transactions before reopening, or provision an empty
 authorization database with new keys and require all clients to sign in again.
 
-## Empty catalog and sign-out
+## Connections and sign-out
 
 On an interactive portal, open `/connections` in the same browser and sign
 in with Entra. Sessions for each client appear newest first with their UTC
 sign-in time. You can sign out an active session or cancel one awaiting
 code redemption. Expired and revoked entries disappear from the list.
-Each sign-out
-revokes its authorization and tokens in a single transaction on the shared
-primary. A failed operation can be retried. Direct JWTs retain their own
-Entra lifecycle. The browser cookie alone never authenticates an MCP call.
+Each sign-out revokes the chosen session's authorization and tokens on
+the shared primary. It cancels pending connection requests for your identity
+on this portal, including other tabs and pending direct clients. Start those
+requests again if needed. Other issued sessions, direct Entra JWTs and valid
+backend grants retain their own lifetimes. A failed sign-out can be retried.
+The browser cookie alone never authenticates an MCP call.
+
+The page shows each interactive backend. **Connected** reflects the local
+credential deadline. A provider can still refuse a request. An expired
+access token with a refresh token can refresh on demand. An expired grant
+requires sign-in and appears disconnected after cleanup. **Temporarily
+unverifiable** can indicate refresh in progress or unavailable grant storage.
+Simply viewing this page does not trigger a refresh.
+
+**Disconnect all clients** cancels pending attempts and removes this
+backend's credentials and approvals for your identity on this portal.
+Other backend IDs remain separate even at the same endpoint. The portal
+then tries [provider revocation](https://www.rfc-editor.org/rfc/rfc7009)
+using the refresh token when available or the access token otherwise.
+Local removal stands even if revocation fails or is unsupported. Check
+the provider separately for remaining access or to sign out globally.
+An in-flight call may finish. List tools again to update your client.
 
 For direct delegated access, first discover or list tools. Use the canonical
 connections link in the server instructions. A pending request lasts at most
@@ -148,31 +166,43 @@ ten minutes or until the direct token expires, whichever comes first.
 Sign in as that user, select the verified Entra application ID and confirm it.
 Listing again after confirmation starts another request. A manual visit
 cannot supply an arbitrary application ID. If pending requests are unavailable,
-retry listing after the store recovers. Selecting an application opens the same backend consent step when configured. Direct-only deployments need the interactive setup above to enable
+retry listing after the store recovers. Selecting an application starts
+the same sequential consent flow. Use this link even for clients that
+support form elicitation. The portal never collects credentials in a tool
+form. Direct-only deployments need the interactive setup above to enable
 this page. Workloads do not use it.
 
 See [client setup and verification](client-verification.md) for the tested
 versions, required registrations and live test procedure.
 
-## Connect one backend
+## Connect backends
 
-On an interactive portal, assign a backend with `auth.mode` set to
-`interactiveOAuth`. The current wizard offers the first such backend in
-configuration order. Check the client ID, destination, issuer and scope list
-before choosing **Allow and connect**. Complete the provider flow in the
-same browser. The backend login may use a different account. Select the
-intended site at the provider. The portal does not infer a provider account
-from unverified token contents. A later sign-in as a different Entra user
-in the browser invalidates the pending callback.
+Assign backends with `auth.mode` set to `interactiveOAuth` to an interactive
+portal. The wizard asks about each one in configuration order. Check the
+client ID, backend ID, tool prefix, destination, issuer and scopes.
 
-Approving an existing connection authorizes just the selected client for
-that account and its granted scopes. Replacing a connection removes other
-clients’ permissions. **Skip** and declining provider consent leave existing
-permissions unchanged. **Cancel login** before connecting ends the flow.
-If you cancel portal login after completing a connection, that connection
-survives but the client receives no portal code. Finish the portal flow
-and list tools again. See [refresh and recovery](#refresh-and-recovery) for
-access expiry and reconnection.
+- **Allow and connect** opens provider sign-in. Complete it in the same
+  browser. The backend account can differ from your Entra identity. Select
+  the intended account and site at the provider. The portal does not infer
+  identities from unverified token contents.
+- **Skip** grants no access. If another client already has a connection,
+  you can explicitly let this client use it instead.
+- **Keep** preserves this client's existing access. To opt out, remove this
+  client's access across its sessions. Other clients keep their approvals.
+- **Allow and replace** reconnects the shared account. Success removes
+  every other client's approval for this backend. Declining consent or
+  encountering a provider failure leaves existing permissions unchanged.
+  Continue with the remaining backends or restart to try again.
+- **Disconnect all clients** has the same effect as on the
+  [management page](#connections-and-sign-out).
+
+Changes take effect as you make them. You can finish with none, some or all
+of the connections. Review the summary and choose **Finish** to return a
+code to the portal client, then list tools again. Direct clients can relist
+as soon as they complete their choices. Cancelling login issues no portal
+code. If the client stops waiting, cancel and restart from the client.
+Restart after expiry or a browser account switch too. Completed grants
+survive. Check the client and account again before granting access.
 
 Configure the exact HTTPS issuer and explicit OAuth scope names in the
 backend file. No extra scopes are added. Providers must support path-specific
@@ -223,7 +253,7 @@ be allowed and discovered for the same grant generation.
 
 The portal repeats trusted metadata discovery and uses the existing client
 registration, resource and original permissions. It never requests more
-scopes on refresh. The same [opaque bearer checks](#connect-one-backend)
+scopes on refresh. The same [opaque bearer checks](#connect-backends)
 apply to renewed access. A valid response can rotate the refresh token or
 omit it to retain the current one under [RFC 6749 §6](https://www.rfc-editor.org/rfc/rfc6749#section-6).
 An invalid response or a lost reply can leave rotation uncertain. In that case

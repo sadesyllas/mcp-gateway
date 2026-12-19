@@ -145,9 +145,10 @@ internal static class EntraSignIn
     internal static async Task StartAsync(HttpContext http, PortalDefinition portal, string? clientId)
     {
         var key = InteractionStore.RandomValue();
-        var deadline = http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow() + OAuthProxy.InteractionLifetime;
-        await http.RequestServices.GetRequiredService<InteractionStore>().SaveAsync(portal, "entra", key,
-            new(http.Request.QueryString.Value!, clientId, deadline), http.RequestAborted);
+        var store = http.RequestServices.GetRequiredService<InteractionStore>();
+        var started = await store.NowAsync(http.RequestAborted);
+        await store.SaveAsync(portal, "entra", key, new(http.Request.QueryString.Value!, clientId,
+            started + OAuthProxy.InteractionLifetime, Started: started), http.RequestAborted);
         await http.ChallengeAsync(Scheme(portal), new AuthenticationProperties
         {
             RedirectUri = clientId is null ? "/connections" : "/finish",
@@ -160,6 +161,7 @@ internal static class EntraSignIn
         var pending = http.Features.GetRequiredFeature<InteractionStore.Pending>();
         var now = http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
         if (pending.Deadline <= now || pending.Caller is not { } caller ||
+            !await http.RequestServices.GetRequiredService<InteractionStore>().CurrentAsync(portal, pending, http.RequestAborted) ||
             caller.OAuthClientId != pending.ClientId || !PortalSession.MatchesBrowser(caller, portal, now) ||
             !PortalAccess.Evaluate(portal, caller).Allowed)
         {
@@ -186,8 +188,9 @@ internal static class EntraSignIn
     }
 
     internal static async Task FinishPageAsync(HttpContext http, PortalDefinition portal, InteractionStore.Pending pending,
-        string summary)
+        string summary, int status = 200)
     {
+        http.Response.StatusCode = status;
         var csrf = await http.RequestServices.GetRequiredService<InteractionStore>()
             .IssueFormAsync(http, portal, "wizard", pending);
         // A no-referrer document posts Origin: null. Keep the same-origin form verifiable

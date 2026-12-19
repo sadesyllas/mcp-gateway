@@ -4,8 +4,11 @@ MCPKoskino selects a portal by HTTPS authority and serves stateless MCP
 tool lists and calls at `/mcp`. Authorized clients use direct Entra access
 tokens or [interactive reference tokens](docs/interactive.md). Configure
 a [backend with fixed or mapped headers](docs/configuration.md#credentials-and-relay-risk)
-or [connect one OAuth backend](docs/interactive.md#connect-one-backend)
-to expose permitted tools. The portal [refreshes eligible backend grants](docs/interactive.md#refresh-and-recovery)
+or [connect OAuth backends](docs/interactive.md#connect-backends)
+to expose permitted tools. Review each connection during login and finish
+with any subset, including none. Use [connections and sign-out](docs/interactive.md#connections-and-sign-out)
+to inspect grants, disconnect a backend for every client or end one portal session.
+The portal [refreshes eligible backend grants](docs/interactive.md#refresh-and-recovery)
 on demand. A lost rotation requires reconnecting that backend.
 The default stack uses placeholder addresses.
 The [Cloudflare check](docs/cloudflare.md) uses independent OAuth and allows

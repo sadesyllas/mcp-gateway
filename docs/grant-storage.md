@@ -45,8 +45,19 @@ approvals. Replacing the account or scopes starts a new generation and
 invalidates other approvals. A transaction in `backend_auth.logins` lasts
 at most ten minutes, bounded by the initiating caller's expiry and any
 shorter remaining grant lifetime. A single-use receipt replaces its verifier
-during provider exchange. Disconnect removes the grant and pending actions.
-Portal session expiry is independent.
+during provider exchange. Denial and provider failure retire that receipt.
+
+A browser mutation can join one short PostgreSQL transaction spanning both
+schemas. Disconnect deletes the shared grant, approvals and pending logins
+before attempting provider revocation outside the transaction. Sign-out
+revokes the selected authorization and its tokens, cancels pending logins
+and direct requests, and preserves independent grants. The OAuth
+`Interactions` table holds a cancellation cutoff for at most one interaction
+lifetime of authority. This fences forms even during discovery and first
+login when no grant exists. A principal lock serializes changes with
+sign-out. No provider request runs under this lock. The old forms lose
+authority immediately and expire through normal cleanup. Drain old versions
+and restart in-progress browser visits when rolling out this change.
 
 The session ends after `maxSessionTime` (24 hours by default). A successful
 credential write resets `storageTtl` (the session cap by default), subject to

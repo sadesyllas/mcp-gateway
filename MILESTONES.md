@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11 — Sequential connections and logout
-- **Next action:** Implement sequential consent, client withdrawal and disconnect with cross-replica cancellation under D041–D043.
+- **Next action:** Run the complete Linux solution and dependency checks after the focused wizard tests.
 - **Blocker:** None.
-- **Verification:** M10 passed independent review at `e488e4d`. Release, format, 117 focused Linux tests, 15 timing checks, eight Python tests and seeded log scans passed. Verified the 398-test run, dependency checks and prior [supervised Cloudflare refresh](docs/cloudflare.md#refresh-on-2026-12-19).
+- **Verification:** Release build passed. 30 backend OAuth and 11 wizard-filtered tests passed on Linux before final cleanup edits. Full suite in progress.
 
 ## Tracking
 

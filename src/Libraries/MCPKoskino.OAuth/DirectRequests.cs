@@ -15,7 +15,7 @@ internal sealed class DirectRequests(OAuthStore store, IDataProtectionProvider p
 
     private static string Digest(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
-    private static string Prefix(PortalDefinition portal, CallerContext.Principal user) =>
+    internal static string Prefix(PortalDefinition portal, CallerContext.Principal user) =>
         Digest($"{portal.Id}|{portal.Resource}|{portal.OAuth!.ClientId}|{portal.OAuth.Audience}|" +
             $"{user.Environment}|{user.TenantId}|{user.ObjectId}") + ".";
 

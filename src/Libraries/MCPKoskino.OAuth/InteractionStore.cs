@@ -13,7 +13,49 @@ namespace MCPKoskino.OAuth;
 internal sealed class InteractionStore(OAuthStore store, IDataProtectionProvider protection, TimeProvider time)
 {
     internal sealed record Pending(string Query, string? ClientId, DateTimeOffset Deadline, CallerContext? Caller = null,
-        string? Session = null, CallerContext? Direct = null, BackendWizard.Selection? Selection = null);
+        string? Session = null, CallerContext? Direct = null, BackendWizard.Selection? Selection = null,
+        DateTimeOffset Started = default, int Step = 0, string Summary = "")
+    {
+        internal bool Management => ClientId == null && Direct == null;
+    }
+
+    internal Task<DateTimeOffset> NowAsync(CancellationToken ct) =>
+        store.Database.SqlQueryRaw<DateTimeOffset>("""SELECT clock_timestamp() AS "Value" """).SingleAsync(ct);
+
+    // A provider or Entra request may be outside the database when the user cancels.
+    // Keep an opaque cutoff for one maximum interaction lifetime. Check it again under
+    // the same principal lock as logout/disconnect before committing a browser mutation.
+    private static string Owner(PortalDefinition portal, CallerContext caller) =>
+        "browser:" + DirectRequests.Prefix(portal, caller.Identity);
+
+    internal async Task<bool> CurrentAsync(PortalDefinition portal, Pending pending, CancellationToken ct)
+    {
+        var owner = Owner(portal, pending.Caller!);
+        if (store.Database.CurrentTransaction != null)
+            await store.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({owner}, 1))", ct);
+        var now = await NowAsync(ct);
+        var cutoff = pending.Started + OAuthProxy.InteractionLifetime;
+        var target = owner + pending.Selection?.Backend;
+        return pending.Started != default && now < pending.Deadline && now < cutoff &&
+            !await store.Interactions.AnyAsync(row => (row.Id == owner || row.Id == target) &&
+                row.ExpiresAt >= cutoff, ct);
+    }
+
+    // Only call inside the transaction that obtained the owner lock in CurrentAsync.
+    internal async Task CancelAsync(PortalDefinition portal, CallerContext caller, string? backend, CancellationToken ct)
+    {
+        var id = Owner(portal, caller) + backend;
+        var expires = await NowAsync(ct) + OAuthProxy.InteractionLifetime;
+        await store.Database.ExecuteSqlAsync($"""
+            INSERT INTO "Interactions" ("Id", "ExpiresAt", "Payload") VALUES ({id}, {expires}, '')
+            ON CONFLICT ("Id") DO UPDATE SET "ExpiresAt" = EXCLUDED."ExpiresAt"
+            """, ct);
+        if (backend == null)
+        {
+            var prefix = DirectRequests.Prefix(portal, caller.Identity);
+            await store.Interactions.Where(row => row.Id.StartsWith(prefix)).ExecuteDeleteAsync(ct);
+        }
+    }
 
     internal static string RandomValue() => WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
 
@@ -62,8 +104,7 @@ internal sealed class InteractionStore(OAuthStore store, IDataProtectionProvider
 
     internal async Task SaveAsync(PortalDefinition portal, string stage, string key, Pending pending, CancellationToken ct)
     {
-        var now = time.GetUtcNow();
-        await store.Interactions.Where(row => row.ExpiresAt <= now).ExecuteDeleteAsync(ct);
+        await store.Interactions.Where(row => row.ExpiresAt <= DateTimeOffset.UtcNow).ExecuteDeleteAsync(ct);
         var (id, protector) = Binding(portal, stage, key);
         store.Interactions.Add(new OAuthStore.Interaction
         {
@@ -87,6 +128,7 @@ internal sealed class InteractionStore(OAuthStore store, IDataProtectionProvider
             var pending = JsonSerializer.Deserialize<Pending>(protector.Unprotect(payload));
             // Only the replica winning this delete may continue, even with concurrent callbacks.
             return pending is not null && pending.Deadline > time.GetUtcNow() &&
+                (pending.Caller == null || await CurrentAsync(portal, pending, ct)) &&
                 await rows.ExecuteDeleteAsync(ct) == 1 ? pending : null;
         }
         catch (CryptographicException)

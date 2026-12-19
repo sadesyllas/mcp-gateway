@@ -122,6 +122,8 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
         }
         else
             body.Append("<p>No pending direct clients. List tools in your client and revisit this page.</p>");
+        if (BackendWizard.Enabled(portal))
+            body.Append(await http.RequestServices.GetRequiredService<BackendWizard>().ManagementAsync(http, portal, pending));
         await PageAsync(http, body.ToString());
     }
 
@@ -144,9 +146,13 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
         {
             if (form["logout"] != "yes" || Read(http, portal, SessionCookie + subject, caller.Identity) is null)
                 return;
+            if (BackendWizard.Enabled(portal) &&
+                !await http.RequestServices.GetRequiredService<BackendWizard>().LogoutAsync(http, portal, pending))
+                return;
+            await interactions.CancelAsync(portal, caller, null, ct);
             await authorizations.RevokeBySubjectAsync(subject, ct);
             await tokens.RevokeBySubjectAsync(subject, ct);
-            summary = "Signed out of this portal session. Direct Entra credentials keep their own expiry.";
+            summary = "Signed out of this portal session. Pending connections cancelled. Backend grants were kept. Direct Entra credentials keep their own expiry.";
         }
         else
         {
@@ -173,9 +179,13 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
         await PageAsync(http, $"<p>{summary}</p><a href=\"/connections\">Manage connections</a>");
     }
 
-    internal static Task PageAsync(HttpContext http, string body)
+    internal static Task RestartAsync(HttpContext http) =>
+        PageAsync(http, "<p>This request is no longer available. Restart login in your client or visit " +
+            "<a href='/connections'>Connections</a>. Completed connections are retained.</p>", 400);
+
+    internal static Task PageAsync(HttpContext http, string body, int status = 200)
     {
-        http.Response.StatusCode = StatusCodes.Status200OK;
+        http.Response.StatusCode = status;
         http.Response.Headers["Referrer-Policy"] = "strict-origin";
         http.Response.ContentType = "text/html; charset=utf-8";
         return http.Response.WriteAsync($"""

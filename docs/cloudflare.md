@@ -103,7 +103,7 @@ portal registration and MCP 2026-07-28. Verified HTTPS, Entra sign-in, both
 discovery documents, public dynamic backend registration, S256, the exact
 backend callback, response issuer and resource binding passed. After an
 initial exchange failed the portal's strict bearer check, a fresh authorization
-used the same protected registration and [opaque token validation](interactive.md#connect-one-backend).
+used the same protected registration and [opaque token validation](interactive.md#connect-backends).
 The user confirmed **Minimal** and the intended personal account privately.
 The grant, exact filtered list and one read-only call passed. The trial's
 effective `allowAll` was already `false`. Making that setting explicit preserves

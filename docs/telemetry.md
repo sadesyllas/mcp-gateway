@@ -57,7 +57,10 @@ caller-supplied IDs as untrusted. They confer no permissions.
 | `RefreshTakeover` | An expired lease was reclaimed. `Success` means the prior owner had not started the POST. `Uncertain` means the token may have rotated and must never be resubmitted. |
 | `Reconnect` | A tool call received [backend reconnection guidance](interactive.md#refresh-and-recovery). Check the affected provider independently of portal authorization. |
 | `Entra` or `ClientMetadata` with `Unavailable` or `Timeout` | Check the relevant HTTP dependency, DNS and TLS. |
-| `BackendOAuth` with `InvalidBearer` | Check token type, positive lifetime and [opaque field requirements](interactive.md#connect-one-backend). Never log the token. |
+| `Skip` or `Withdraw` | Skipping gives no new access. Withdrawal removes access for this client across its sessions. |
+| `Disconnect` with `Success` | The shared grant and pending attempts were removed locally for all clients on this backend. |
+| `ProviderRevocation` | After local removal, `Rejected` or `Unavailable` means the provider refused revocation, did not advertise support or could not be contacted or verified. |
+| `BackendOAuth` with `InvalidBearer` | Check token type, positive lifetime and [opaque field requirements](interactive.md#connect-backends). Never log the token. |
 | `BackendOAuth` with `InvalidBinding` | Check the expected issuer and exact resource in the provider configuration. |
 | `BackendOAuth` with `InvalidScope` | Check the requested permission set for extra or duplicate returned scopes. |
 | `BackendDiscovery` with `Rejected` or `Forbidden` | Check required request fields and the configured credential. A backend can refuse discovery independently of portal login. |

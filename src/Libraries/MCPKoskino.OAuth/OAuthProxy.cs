@@ -111,6 +111,15 @@ public static class OAuthProxy
                 options.RegisterResources(portals.Select(p => p.Resource).ToArray());
                 // The exact portal/client/resource tuple is required before OpenIddict processing.
                 options.IgnoreResourcePermissions();
+                options.AddEventHandler<OpenIddictServerEvents.ApplyAuthorizationResponseContext>(builder => builder
+                    .SetOrder(int.MinValue)
+                    .UseInlineHandler(async context =>
+                    {
+                        var http = context.Transaction.GetHttpRequest()!.HttpContext;
+                        var db = http.RequestServices.GetRequiredService<OAuthStore>().Database;
+                        if (db.CurrentTransaction is { } tx && context.Response.Code != null)
+                            await tx.CommitAsync(http.RequestAborted);
+                    }));
                 options.AddEventHandler<OpenIddictServerEvents.ApplyTokenResponseContext>(builder => builder
                     .SetOrder(int.MinValue)
                     .UseInlineHandler(async context =>
