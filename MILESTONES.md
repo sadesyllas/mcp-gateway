@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M4 — Revocation and client compatibility
-- **Next action:** Have spec-exec fix [R17 and R18](REVIEW.md), then request M4 re-review.
-- **Blocker:** [M4 review findings](REVIEW.md).
-- **Verification:** Linux Release build, 181 tests, format and package checks passed. Two additional connections checks failed. [Live client evidence](docs/client-verification.md#live-tenant-checks-on-2026-12-19) reviewed.
+- **Next action:** Fix the connections callback outage response in [R18](REVIEW.md).
+- **Blocker:** M4 review findings need verification.
+- **Verification:** Linux Release build and all 36 OAuth tests passed, including the R17 regressions.
 
 ## Tracking
 

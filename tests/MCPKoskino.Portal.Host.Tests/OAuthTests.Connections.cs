@@ -104,6 +104,65 @@ public sealed partial class OAuthTests
     }
 
     [Fact]
+    public async Task RestartAfterExpiredCodeOffersOnlyTheLiveSession()
+    {
+        using var abandoned = await Finish(await Wizard());
+        await Sql("""UPDATE "OpenIddictTokens" SET "ExpirationDate"=now()-interval '1 minute' """);
+        using var current = await Finish(await Wizard());
+        var token = await Redeem(second, QueryHelpers.ParseQuery(current.Headers.Location!.Query)["code"].ToString());
+        var page = await Connections(Cookies(abandoned) + "; " + Cookies(current));
+        Assert.Single(Regex.Matches(page.Html, "Sign out cli"));
+        using var logout = await Send(first, "/connections", page.Cookie, new() { ["csrf"] = page.Csrf, ["logout"] = "yes" });
+        Assert.Equal(HttpStatusCode.OK, logout.StatusCode);
+        await Both(token, HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task SameClientSessionsAreDistinguishableAndNewestCanBeRevokedIndependently()
+    {
+        using var older = await Finish(await Wizard());
+        var firstToken = await Redeem(second, QueryHelpers.ParseQuery(older.Headers.Location!.Query)["code"].ToString());
+        using var newer = await Finish(await Wizard());
+        var secondToken = await Redeem(first, QueryHelpers.ParseQuery(newer.Headers.Location!.Query)["code"].ToString());
+        var cookies = Cookies(older) + "; " + Cookies(newer);
+        var page = await Connections(cookies);
+        var labels = Regex.Matches(page.Html, "Sign out cli[^<]*");
+        Assert.Equal(2, labels.Count);
+        Assert.NotEqual(labels[0].Value, labels[1].Value);
+        Assert.Contains("newest", labels[0].Value);
+        using var logout = await Send(first, "/connections", page.Cookie, new() { ["csrf"] = page.Csrf, ["logout"] = "yes" });
+        Assert.Equal(HttpStatusCode.OK, logout.StatusCode);
+        await Both(secondToken, HttpStatusCode.Unauthorized);
+        await Both(firstToken, HttpStatusCode.OK);
+        Assert.Single(Regex.Matches((await Connections(cookies)).Html, "Sign out cli"));
+        using var revoked = await Revoke(second, firstToken);
+        Assert.DoesNotContain("Sign out", (await Connections(cookies)).Html);
+    }
+
+    [Fact]
+    public async Task RevokedParentDoesNotOfferSignOutForAnOtherwiseValidReference()
+    {
+        using var session = await Finish(await Wizard());
+        var token = await Redeem(second, QueryHelpers.ParseQuery(session.Headers.Location!.Query)["code"].ToString());
+        await Sql("""UPDATE "OpenIddictAuthorizations" SET "Status"='revoked' """);
+        Assert.DoesNotContain("Sign out", (await Connections(Cookies(session))).Html);
+        await Both(token, HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task LogoutBeforeRedemptionInvalidatesThePendingCode()
+    {
+        using var pending = await Finish(await Wizard());
+        var code = QueryHelpers.ParseQuery(pending.Headers.Location!.Query)["code"].ToString();
+        var page = await Connections(Cookies(pending));
+        Assert.Contains("awaiting redemption", page.Html);
+        using var logout = await Send(first, "/connections", page.Cookie, new() { ["csrf"] = page.Csrf, ["logout"] = "yes" });
+        Assert.Equal(HttpStatusCode.OK, logout.StatusCode);
+        using var denied = await Send(second, "/token", "", Redemption(code));
+        Assert.Equal(HttpStatusCode.BadRequest, denied.StatusCode);
+    }
+
+    [Fact]
     public async Task FailedRevocationRollsBackAndCanBeRetriedOnAnotherReplica()
     {
         using var finish = await Finish(await Wizard());

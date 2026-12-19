@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using OpenIddict.Abstractions;
+using OpenIddict.EntityFrameworkCore.Models;
 
 namespace MCPKoskino.OAuth;
 
@@ -17,7 +18,8 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
     IOpenIddictTokenManager tokens)
 {
     private const string SessionCookie = "__Host-koskino.";
-    private sealed record Session(string Subject, string ClientId, CallerContext.Principal User, DateTimeOffset ExpiresAt);
+    private sealed record Session(string Subject, string ClientId, CallerContext.Principal User, DateTimeOffset ExpiresAt,
+        DateTimeOffset? StartedAt);
 
     private IDataProtector SessionProtector(PortalDefinition portal) =>
         protection.CreateProtector("portal-session-v1", portal.Id, portal.Resource.AbsoluteUri,
@@ -27,7 +29,7 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
     // session to sign out after fresh OIDC. It never authenticates the user or an MCP request.
     internal void Remember(HttpContext http, PortalDefinition portal, CallerContext owner, string subject)
     {
-        var session = new Session(subject, owner.OAuthClientId!, owner.Identity, owner.ExpiresAt);
+        var session = new Session(subject, owner.OAuthClientId!, owner.Identity, owner.ExpiresAt, time.GetUtcNow());
         http.Response.Cookies.Append(SessionCookie + subject, SessionProtector(portal).Protect(JsonSerializer.Serialize(session)),
             new CookieOptions { Secure = true, HttpOnly = true, Path = "/", SameSite = SameSiteMode.Lax, Expires = owner.ExpiresAt });
     }
@@ -48,22 +50,55 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
         }
     }
 
+    private async Task AppendSessionsAsync(HttpContext http, PortalDefinition portal, InteractionStore.Pending pending,
+        StringBuilder body)
+    {
+        var sessions = http.Request.Cookies.Keys.Select(key => Read(http, portal, key, pending.Caller!.Identity))
+            .OfType<Session>().ToDictionary(session => session.Subject);
+        if (sessions.Count == 0)
+            return;
+
+        // A cookie can outlive an abandoned code or a revoked token. Read both entry statuses
+        // together so a code being exchanged cannot disappear between two separate queries.
+        var subjects = sessions.Keys.ToArray();
+        var now = time.GetUtcNow().UtcDateTime;
+        var entries = await database.Set<OpenIddictEntityFrameworkCoreToken>()
+            .Where(token => subjects.Contains(token.Subject!) && token.Authorization!.Status == OpenIddictConstants.Statuses.Valid &&
+                token.Status == OpenIddictConstants.Statuses.Valid && token.ExpirationDate > now &&
+                (token.Type == OpenIddictConstants.TokenTypeIdentifiers.AccessToken ||
+                 token.Type == OpenIddictConstants.TokenTypeIdentifiers.Private.AuthorizationCode))
+            .Select(token => new { Subject = token.Subject!, token.Type, token.CreationDate })
+            .ToListAsync(http.RequestAborted);
+
+        // Older cookies lack the precise completion time. Use the store's timestamp for those.
+        var active = entries.Select(entry => new
+        {
+            Session = sessions[entry.Subject],
+            Started = sessions[entry.Subject].StartedAt?.UtcDateTime ?? entry.CreationDate,
+            State = entry.Type == OpenIddictConstants.TokenTypeIdentifiers.AccessToken ? "active" : "awaiting redemption"
+        }).OrderByDescending(item => item.Started).ThenBy(item => item.Session.Subject, StringComparer.Ordinal);
+        foreach (var group in active.GroupBy(item => item.Session.ClientId))
+        {
+            var position = 0;
+            foreach (var item in group)
+            {
+                var csrf = await interactions.IssueFormAsync(http, portal, "connections", pending with { Session = item.Session.Subject });
+                var label = ++position == 1 ? "newest" : $"session {position}";
+                body.Append($"""
+                    <form method="post" action="/connections">
+                    <input type="hidden" name="csrf" value="{csrf}">
+                    <button name="logout" value="yes">Sign out {HtmlEncoder.Default.Encode(group.Key)} — {label}, {item.Started:u}, {item.State}</button>
+                    </form>
+                    """);
+            }
+        }
+    }
+
     internal async Task ShowAsync(HttpContext http, PortalDefinition portal, InteractionStore.Pending pending)
     {
         var user = pending.Caller!.Identity;
         var body = new StringBuilder("<p>No backends are connected.</p>");
-        foreach (var key in http.Request.Cookies.Keys)
-        {
-            if (Read(http, portal, key, user) is not { } session)
-                continue;
-            var csrf = await interactions.IssueFormAsync(http, portal, "connections", pending with { Session = session.Subject });
-            body.Append($"""
-                <form method="post" action="/connections">
-                <input type="hidden" name="csrf" value="{csrf}">
-                <button name="logout" value="yes">Sign out {HtmlEncoder.Default.Encode(session.ClientId)}</button>
-                </form>
-                """);
-        }
+        await AppendSessionsAsync(http, portal, pending, body);
         var clients = await requests.FindAsync(portal, user, http.RequestAborted);
         if (clients.Count > 0)
         {

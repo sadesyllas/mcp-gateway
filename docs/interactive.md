@@ -133,7 +133,10 @@ authorization database with new keys and require all clients to sign in again.
 ## Empty catalog and sign-out
 
 On an interactive portal, open `/connections` in the same browser and sign
-in with Entra. Each completed login can be signed out separately. This
+in with Entra. Sessions for each client appear newest first with their UTC
+sign-in time. You can sign out an active session or cancel one awaiting
+code redemption. Expired and revoked entries disappear from the list.
+Each sign-out
 revokes its authorization and tokens in a single transaction on the shared
 primary. A failed operation can be retried. Direct JWTs retain their own
 Entra lifecycle. The browser cookie alone never authenticates an MCP call.
