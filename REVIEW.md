@@ -1,9 +1,9 @@
 # REVIEW — open and resolved findings
 
-> **Open findings** [R42–R44](#m12--replica-resilience-and-capacity) for M12.
-> The nine resolved findings for M10, M11 and M11a remain under [D040](DECISIONS.md).
+> **Open finding** [R45](#r45--slow-grant-checks-can-occupy-every-reference-slot) for M12.
+> The twelve resolved findings remain under [D040](DECISIONS.md).
 
-**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M12 through `1c05756`
+**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M12 through `569b5fb`
 **Reviewer:** Codex
 **Date:** 2026-12-19
 
@@ -92,21 +92,29 @@
 - **Severity:** major
 - **Where:** `src/Hosts/MCPKoskino.Portal.Host/Admission.cs:25–32,56–78`, `src/Libraries/MCPKoskino.OAuth/OAuthEndpoints.cs:37–50,266–268`
 - **Problem:** In controlled Kestrel checks, 32 sign-ins waiting on one client metadata endpoint occupied every interactive slot. A previously working reference list for a different, pre-registered client returned 429 while direct access still worked. Separately, 64 direct requests waiting on Entra configuration occupied every portal slot before the caller limit ran. References again received 429 despite healthy PostgreSQL and no need for either stalled dependency.
-- **Resolution:** Bound concurrent requests waiting on these dependencies so independent reference work retains capacity. Preserve the aggregate ceilings, immediate refusal with retry guidance, and direct access during store outages. Test both stalls through real requests, verify unrelated work during the stall and recovery afterward, and document the resulting limits.
-- **Status:** open
+- **Resolution:** Verified [D050](DECISIONS.md) with separate and simultaneous stalls. Sixteen sign-ins and 32 direct validations remained in flight while reference access and readiness worked. Excess requests received 429 with retry guidance. New requests succeeded after release.
+- **Status:** resolved
 
 ### R43 — Saturation turns an ineligible backend into a catalog failure
 
 - **Severity:** major
 - **Where:** `src/Libraries/MCPKoskino.Gateway/ToolGateway.cs:86–88,154–168,194–199`
 - **Problem:** Backend admission reports overload and marks the portal degraded before checking credential eligibility. With a single relay backend a caller lacking the required header received an empty list. While two other principals held 16 calls with valid relay headers, that same caller received 429. Workloads excluded from interactive backends also encounter the limiter first.
-- **Resolution:** Preserve the empty catalog and ordinary unavailable-tool response for ineligible callers under saturation. Avoid reporting degradation for skipped sources. Verify missing relay credentials and an app-only caller on an interactive backend, alongside eligible callers receiving 429 with retry guidance and healthy partial results. Keep dependency work bounded and preserve one-use continuation state on refusal.
-- **Status:** open
+- **Resolution:** Verified that missing relay credentials, workloads on managed backends and unapproved clients retain their prior list and call results during saturation. Skipping these callers caused no degradation. Eligible callers received 429 with retry guidance or healthy partial results. A refused form handle could resume once after release.
+- **Status:** resolved
 
 ### R44 — Early admission responses lose callback privacy protections
 
 - **Severity:** major
 - **Where:** `src/Hosts/MCPKoskino.Portal.Host/Program.cs:159–162`, `src/Hosts/MCPKoskino.Portal.Host/Admission.cs:46–67`, `src/Libraries/MCPKoskino.OAuth/OAuthEndpoints.cs:84–88`
 - **Problem:** Admission returns before the OAuth middleware sets response headers. A backend callback carrying synthetic code and state returned neither `Cache-Control: no-store` nor `Referrer-Policy: no-referrer` when the portal refused it with 429 or 413. The shutdown response takes the same early path.
-- **Resolution:** Apply the existing privacy protections to early refusals on OAuth and connection routes. Verify the headers on a rate-limited callback, oversized request and drain refusal, retaining their statuses and retry guidance without echoing or consuming credentials.
+- **Resolution:** Verified both privacy headers on 429, 413 and drain refusals. The rate-limited response retained retry guidance. Refusals exposed no callback values and left the valid callback available for one exchange.
+- **Status:** resolved
+
+### R45 — Slow grant checks can occupy every reference slot
+
+- **Severity:** major
+- **Where:** `src/Libraries/MCPKoskino.Gateway/ToolGateway.cs:157–173,196–212`, `src/Hosts/MCPKoskino.Portal.Host/Admission.cs:35,83–88`
+- **Problem:** After losing the 16-slot backend reservation, a reference request still reads the grant while holding a store slot. With only `backend_auth.grants` rows locked, eight managed calls each from four principals put 32 PostgreSQL sessions into lock waits for one backend. Readiness stayed healthy but a fifth principal's reference discovery and fixed-credential call both received 429. The fixed call worked before the burst and after unlock. The same isolation check passed at `6656281`.
+- **Resolution:** Bound concurrent grant eligibility checks for one backend so they cannot consume all spare reference capacity. Keep R43's handling of skipped callers and unconsumed forms. Reproduce the lock wait on real PostgreSQL, verify bounded waits and prompt backpressure, successful independent discovery and fixed calls during the stall, then recovery without replay. Document any additional limit.
 - **Status:** open
