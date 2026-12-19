@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11 — Sequential connections and logout
-- **Next action:** Reviewer: review M11 with `spec-review`.
-- **Blocker:** None.
-- **Verification:** At `a81344e`, restore, Release build, 408 Linux tests (no skips), format, dependency and seeded log checks, 14 Python tests and diff checks passed. Chromium ran against two replicas with controlled providers. Docker image inventory unchanged.
+- **Next action:** Have `spec-exec` fix [R37–R39](REVIEW.md#m11--sequential-connections-and-logout) and repeat M11 verification before independent re-review.
+- **Blocker:** M11 review findings remain open.
+- **Verification:** The reviewer matched all 159 inputs to the 408-test Linux pass at `a81344e`. Release build, 91 targeted tests with Chromium and PostgreSQL, format, seeded log checks and 14 Python tests passed. Docker image inventory unchanged.
 
 ## Tracking
 
