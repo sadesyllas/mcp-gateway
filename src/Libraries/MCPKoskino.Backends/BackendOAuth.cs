@@ -76,11 +76,13 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
         return json.RootElement.ValueKind == JsonValueKind.Object ? json.RootElement.Clone() : throw new InvalidDataException();
     }
 
+    private enum Purpose { Connect, Refresh, Revoke }
+
     /// <summary>Verify resource and issuer before registering or redirecting. Never fall back to origin metadata.</summary>
     public Task<Provider> DiscoverAsync(PortalDefinition portal, BackendDefinition backend, CancellationToken ct) =>
-        DiscoverAsync(portal, backend, true, ct);
+        DiscoverAsync(portal, backend, Purpose.Connect, ct);
 
-    private async Task<Provider> DiscoverAsync(PortalDefinition portal, BackendDefinition backend, bool register,
+    private async Task<Provider> DiscoverAsync(PortalDefinition portal, BackendDefinition backend, Purpose purpose,
         CancellationToken ct)
     {
         using var operation = PortalTelemetry.Begin(Operation.BackendOAuth, backend: backend);
@@ -99,7 +101,7 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
         if (Text(server, "issuer") != auth.Issuer.OriginalString ||
             !Includes(server, "response_types_supported", "code") ||
             !Includes(server, "grant_types_supported", "authorization_code", true) ||
-            !register && !Includes(server, "grant_types_supported", "refresh_token", true) ||
+            purpose == Purpose.Refresh && !Includes(server, "grant_types_supported", "refresh_token", true) ||
             !Includes(server, "code_challenge_methods_supported", "S256") ||
             !Includes(server, "protected_resources", backend.Endpoint.AbsoluteUri, true) ||
             // Refresh permission may be advertised solely by the issuer. If the issuer omits
@@ -112,10 +114,11 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
         var authorization = Endpoint(server, auth.Issuer, "authorization_endpoint");
         var token = Endpoint(server, auth.Issuer, "token_endpoint");
         var requiresIssuer = server.TryGetProperty("authorization_response_iss_parameter_supported", out var iss) && iss.GetBoolean();
-        const string methods = "token_endpoint_auth_methods_supported";
+        var revoke = purpose == Purpose.Revoke;
+        var methods = revoke ? "revocation_endpoint_auth_methods_supported" : "token_endpoint_auth_methods_supported";
         var method = auth.ClientSecret == null ? "none" :
             Includes(server, methods, "client_secret_basic", true) ? "client_secret_basic" : "client_secret_post";
-        if (!Includes(server, methods, method, method == "client_secret_basic"))
+        if (!Includes(server, methods, method, method == "client_secret_basic" || revoke && method == "none"))
             throw new InvalidDataException();
 
         var id = auth.ClientId;
@@ -135,7 +138,7 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
                 token,
                 redirect
             });
-            id = !register ? await registrations.ReadAsync(binding, ct) :
+            id = purpose != Purpose.Connect ? await registrations.ReadAsync(binding, ct) :
                 await registrations.GetOrRegisterAsync(binding, RegisterAsync, ct);
 
             async Task<string> RegisterAsync(CancellationToken cancellation)
@@ -161,7 +164,8 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
             }
         }
         operation?.Complete(Outcome.Success);
-        return new(authorization, token, method, id!, requiresIssuer);
+        return new(authorization, revoke ? Endpoint(server, auth.Issuer, "revocation_endpoint") : token,
+            method, id!, requiresIssuer);
     }
 
     /// <summary>Build a code flow with fresh state and a server-held high-entropy verifier.</summary>
@@ -257,6 +261,35 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
         return (new BackendTokens(access, started.AddSeconds(seconds), refresh), scopes);
     }
 
+    /// <summary>After local commit, attempt RFC 7009 revocation using the existing registration only.
+    /// Provider errors, missing metadata and network failures cannot undo local removal.</summary>
+    public async Task<bool> RevokeAsync(PortalDefinition portal, BackendDefinition backend, BackendTokens tokens)
+    {
+        using var operation = PortalTelemetry.Begin(Operation.ProviderRevocation, backend: backend);
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        try
+        {
+            var provider = await DiscoverAsync(portal, backend, Purpose.Revoke, budget.Token);
+            using var client = clients.CreateClient(nameof(BackendOAuth));
+            using var request = TokenRequest(provider, (BackendAuthentication.OAuth)backend.Auth, new()
+            {
+                ["token"] = tokens.Refresh() ?? tokens.Access(),
+                ["token_type_hint"] = tokens.Refresh() == null ? "access_token" : "refresh_token"
+            });
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, budget.Token);
+            var success = response.StatusCode == HttpStatusCode.OK;
+            operation?.Complete(success ? Outcome.Success : Outcome.Rejected);
+            return success;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException
+            or InvalidOperationException or JsonException or InvalidDataException or GrantStoreException
+            or CryptographicException or System.Data.Common.DbException or TimeoutException or FormatException)
+        {
+            operation?.Complete(Outcome.Unavailable);
+            return false;
+        }
+    }
+
     /// <inheritdoc/>
     public async Task<(RefreshStatus Result, BackendTokens? Tokens)> RefreshAsync(PortalDefinition portal,
         BackendDefinition backend, GrantSnapshot current, IRefreshLease lease, CancellationToken ct)
@@ -264,7 +297,7 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
         RefreshForm? submission = null;
         try
         {
-            var provider = await DiscoverAsync(portal, backend, false, ct);
+            var provider = await DiscoverAsync(portal, backend, Purpose.Refresh, ct);
             if (current.Refresh(time.GetUtcNow()) is not { } refresh)
                 return (RefreshStatus.Stale, null);
             using var client = clients.CreateClient(nameof(BackendOAuth));

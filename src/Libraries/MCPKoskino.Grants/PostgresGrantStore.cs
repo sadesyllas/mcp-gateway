@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Security.Cryptography;
 using System.Text.Json;
 using MCPKoskino.Configuration;
@@ -15,7 +16,16 @@ internal sealed class PostgresGrantStore(DbContextOptions<GrantDatabase> options
     private readonly Dictionary<string, PortalDefinition> portals = graph.Portals.Values
         .DistinctBy(p => p.Id).Where(p => p.OAuth != null).ToDictionary(p => p.Id);
 
-    public IBackendGrant Open(string portalId, string backendId, CallerContext caller)
+    internal sealed class Enlisted(PostgresGrantStore store, DbTransaction transaction) : IGrantStore
+    {
+        public IBackendGrant Open(string portalId, string backendId, CallerContext caller) =>
+            store.Open(portalId, backendId, caller, transaction);
+    }
+
+    public IBackendGrant Open(string portalId, string backendId, CallerContext caller) =>
+        Open(portalId, backendId, caller, null);
+
+    private IBackendGrant Open(string portalId, string backendId, CallerContext caller, DbTransaction? transaction)
     {
         if (caller.InteractivePrincipal is not { } principal || !portals.TryGetValue(portalId, out var portal) ||
             !PortalAccess.Evaluate(portal, caller).Allowed ||
@@ -47,7 +57,7 @@ internal sealed class PostgresGrantStore(DbContextOptions<GrantDatabase> options
             OAuth = oauth
         });
         var protector = protection.CreateProtector("backend-grants-v1", key, binding);
-        return new PostgresGrant(options, time, backend, key, binding, protector, caller);
+        return new PostgresGrant(options, time, backend, key, binding, protector, caller, transaction);
     }
 
     internal static string Digest<T>(T value) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));

@@ -24,6 +24,11 @@ public static class GrantStorage
         services.AddHostedService<GrantCleanup>();
     }
 
+    /// <summary>Join a short browser action on the same primary. The caller owns commit or rollback.
+    /// Discard this view and all its handles before disposing the transaction.</summary>
+    public static IGrantStore Enlist(IGrantStore grants, System.Data.Common.DbTransaction transaction) =>
+        new PostgresGrantStore.Enlisted((PostgresGrantStore)grants, transaction);
+
     /// <summary>Check backend tables without reading credential payloads.</summary>
     public static async Task<bool> ReadyAsync(IServiceProvider services, CancellationToken ct)
     {

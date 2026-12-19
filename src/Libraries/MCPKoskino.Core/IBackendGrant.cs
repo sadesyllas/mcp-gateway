@@ -30,6 +30,18 @@ public interface IBackendGrant
     /// <summary>Stop using a refused bearer only if the submitted credential version is still current.</summary>
     Task<bool> RejectAccessAsync(Guid version, CancellationToken ct);
 
+    /// <summary>Read connection status for the signed-in owner without exposing unapproved credentials.</summary>
+    Task<ConnectionStatus?> InspectAsync(CancellationToken ct);
+
+    /// <summary>Remove this client's access to the displayed generation, preserving the shared grant.</summary>
+    Task<bool> WithdrawAsync(Guid generation, CancellationToken ct);
+
+    /// <summary>Cancel all login attempts for this owner without changing the grant.</summary>
+    Task<bool> CancelLoginsAsync(CancellationToken ct);
+
+    /// <summary>Remove the displayed grant and pending attempts. Return null if stale, otherwise a revocation receipt.</summary>
+    Task<DisconnectedGrant?> DisconnectAsync(Guid? generation, CancellationToken ct);
+
     /// <summary>Delete the specified generation and all pending actions. Use null to cancel a first login.</summary>
     Task<bool> RemoveAsync(Guid? generation, CancellationToken ct);
 }

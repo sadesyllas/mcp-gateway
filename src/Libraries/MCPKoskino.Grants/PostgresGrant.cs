@@ -14,7 +14,8 @@ using static MCPKoskino.Grants.PostgresGrantStore;
 namespace MCPKoskino.Grants;
 
 internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, TimeProvider time,
-    BackendDefinition backend, string key, string binding, IDataProtector protector, CallerContext caller) : IBackendGrant
+    BackendDefinition backend, string key, string binding, IDataProtector protector, CallerContext caller,
+    DbTransaction? transaction) : IBackendGrant
 {
     private readonly string client = Digest(caller.ClientKey);
     private sealed record Login(Guid? Expected, DateTimeOffset End, string? Verifier, Guid? Claim);
@@ -81,6 +82,14 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
     {
         public string Verifier() => verifier;
 
+        public Task AbandonAsync(CancellationToken ct) => owner.Run(async slot =>
+        {
+            if (await owner.FindAsync(slot, id, ct) is not { } found || found.Login.Claim != claim)
+                return false;
+            slot.Db.Logins.Remove(found.Row);
+            return await slot.SaveAsync(found.Login.End);
+        }, ct);
+
         public Task<bool> CommitAsync(BackendTokens tokens, ImmutableArray<string> grantedScopes, string? account,
             CancellationToken ct) => owner.CommitAsync(id, claim, tokens, grantedScopes, account, ct);
     }
@@ -116,6 +125,22 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
             return null;
         var observedAt = await slot.Db.NowAsync(time, ct);
         return observedAt < slot.Until ? current.Snapshot(slot.Clients.Contains(client), observedAt) : null;
+    }, ct);
+
+    public Task<ConnectionStatus?> InspectAsync(CancellationToken ct) => Run<ConnectionStatus?>(async slot =>
+    {
+        var pending = await slot.Db.Logins.AnyAsync(item => item.Owner == key && item.ExpiresAt > slot.Now, ct);
+        var now = await slot.Db.NowAsync(time, ct);
+        return new(now < slot.Until ? slot.Current?.Snapshot(slot.Clients.Contains(client), now) : null,
+            slot.Row?.ExpiresAt <= now, pending);
+    }, ct);
+
+    public Task<bool> WithdrawAsync(Guid generation, CancellationToken ct) => Run(async slot =>
+    {
+        if (slot.Current is not { } current || current.Generation != generation || !slot.Clients.Remove(client))
+            return false;
+        slot.Row!.Permissions = Protect(PermissionPurpose(current), slot.Clients);
+        return await slot.SaveAsync(slot.Until);
     }, ct);
 
     public Task<bool> ApproveAsync(Guid generation, CancellationToken ct) => Run(async slot =>
@@ -167,7 +192,9 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
 
         private bool Owns(GrantRecord current, Slot slot) =>
             current.Generation == generation && current.Version == version && current.RefreshLease?.Fence == lease.Fence &&
-            lease.End > slot.Now && slot.Clients.Contains(lease.Client);
+            lease.End > slot.Now &&
+            // Withdrawal stops new submissions. A rotation already sent must be recorded for other clients.
+            (current.RefreshLease.Dispatched || slot.Clients.Contains(lease.Client));
 
         public Task<bool> StartExchangeAsync(CancellationToken ct) => owner.Run(async slot =>
         {
@@ -214,12 +241,27 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
         return await slot.SaveAsync(end);
     }
 
-    public Task<bool> RemoveAsync(Guid? generation, CancellationToken ct) => Run(async slot =>
-        slot.Current?.Generation == generation && await DeleteAsync(slot, slot.Until, ct), ct);
+    public Task<bool> CancelLoginsAsync(CancellationToken ct) => Run(async slot =>
+    {
+        await CancelLoginsAsync(slot, ct);
+        return await slot.SaveAsync(caller.ExpiresAt);
+    }, ct, loginsOnly: true);
+
+    public Task<DisconnectedGrant?> DisconnectAsync(Guid? generation, CancellationToken ct) =>
+        Run<DisconnectedGrant?>(async slot =>
+        {
+            if (slot.Current?.Generation != generation || !await DeleteAsync(slot, slot.Until, ct))
+                return null;
+            return new(slot.Current is { } current
+                ? new BackendTokens(current.Access, current.AccessExpiresAt, current.Refresh, current.GrantExpiresAt) : null);
+        }, ct);
+
+    public async Task<bool> RemoveAsync(Guid? generation, CancellationToken ct) =>
+        await DisconnectAsync(generation, ct) != null;
 
     // Check again after any waits for locks or writes. A failed fence rolls the entire transaction
     // back, including deletes. A successful replacement must still beat the old storage deadline.
-    private sealed class Slot(GrantDatabase db, TimeProvider clock, CancellationToken ct)
+    private sealed class Slot(GrantDatabase db, TimeProvider clock, bool enlisted, CancellationToken ct)
     {
         internal GrantDatabase Db => db;
         internal required DateTimeOffset Now { get; init; }
@@ -233,22 +275,27 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
             await db.SaveChangesAsync(ct);
             if (await db.NowAsync(clock, ct) >= Min(Until, limit))
                 return false;
-            await db.Database.CommitTransactionAsync(ct);
+            if (!enlisted)
+                await db.Database.CommitTransactionAsync(ct);
             return true;
         }
     }
 
-    private async Task<T?> Run<T>(Func<Slot, Task<T>> action, CancellationToken ct)
+    private async Task<T?> Run<T>(Func<Slot, Task<T>> action, CancellationToken ct, bool loginsOnly = false)
     {
         using var scope = PortalTelemetry.Begin(Operation.Grants, backend: backend);
         try
         {
             await using var db = new GrantDatabase(options);
-            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            if (transaction != null)
+                db.Database.SetDbConnection(transaction.Connection!);
+            await using var tx = transaction == null ? await db.Database.BeginTransactionAsync(ct)
+                : await db.Database.UseTransactionAsync(transaction, ct);
             // The advisory lock also serializes first logins where no row exists. Hash collisions
             // only serialize unrelated operations. Row locks coordinate with SKIP LOCKED cleanup.
             await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
-            var row = await db.Grants.FromSql($"""
+            // Sign-out cancels transactions without depending on decrypting the retained credentials.
+            var row = loginsOnly ? null : await db.Grants.FromSql($"""
                 SELECT * FROM backend_auth.grants WHERE "Owner" = {key} FOR UPDATE
                 """).SingleOrDefaultAsync(ct);
             var now = await db.NowAsync(time, ct);
@@ -264,7 +311,7 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
                 if (current.StoredUntil != row.ExpiresAt)
                     throw new CryptographicException();
             }
-            var result = await action(new Slot(db, time, ct)
+            var result = await action(new Slot(db, time, transaction != null, ct)
             {
                 Now = now,
                 Row = row,
