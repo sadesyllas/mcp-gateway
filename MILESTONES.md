@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M12 — Replica resilience and capacity
-- **Next action:** Use `spec-exec` to fix and retest [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) before independent re-review.
-- **Blocker:** A slow grant check can exhaust reference capacity.
-- **Verification:** Linux Release build, 13 focused tests and six independent checks passed, including R42–R44. The PostgreSQL lock check passed at `6656281` and failed at `569b5fb`.
+- **Next action:** Reviewer: review M12 with `spec-review` and verify [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot).
+- **Blocker:** None.
+- **Verification:** Linux Release restore and build, 432 tests, formatting, package checks, six offline configuration checks and three Python checks passed. [Updated two-replica measurements](docs/capacity.md).
 
 ## Tracking
 
