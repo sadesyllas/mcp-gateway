@@ -28,6 +28,7 @@
 | M9 | One interactive backend | ✅ | ✅ | ✅ |
 | M10 | Refresh and recovery | ✅ | ✅ | ✅ |
 | M11 | Sequential connections and logout | ✅ | ✅ | ⬜ |
+| M11a | JSON Schemas and configuration examples | ⬜ | ⬜ | ⬜ |
 | M12 | Replica resilience and capacity | ⬜ | ⬜ | ⬜ |
 | M13 | Docker and OpenShift delivery | ⬜ | ⬜ | ⬜ |
 | M14 | Client and operator acceptance | ⬜ | ⬜ | ⬜ |
@@ -203,6 +204,22 @@ Use M7's shared endpoint with synthetic OAuth grants for the same principal on A
 
 Repeat M8's shared endpoint scenario with a controlled OAuth provider and independent browser sessions. Preserve distinct IDs, credentials, tool policies and session settings at one endpoint across the two portals. Sign out of A and confirm B's session still works. Sign back in and disconnect `alpha` on A for the first user. Verify both of that user's clients lose its grant and permissions, fresh lists omit its tools and stale calls cannot execute. Confirm A/`beta`, B/`alpha` and the second user's A/`alpha` still work with their own credentials.
 
+## M11a — JSON Schemas and configuration examples
+
+**Scope.** After M11, extend [configuration authoring](SPEC.md#configuration-authoring) using the existing [version 1 definitions](config/schema.json). Cover every application JSON example, update the README and configuration guide and add repeatable checks for schema drift. Keep the loader and deployment format unchanged.
+
+**Acceptance criteria.**
+
+- Opening an example selects the correct local schema for defaults, backend, policy or portal. Include both example graphs and the standalone Cloudflare and Atlassian backends. New files in the documented layout get the same support. Show how to associate schemas with a copied graph outside the repository.
+- Completion and field descriptions guide authors through required and optional fields, authentication and policy choices, units, limits, inheritance and safe secret references. Invalid fields and values produce useful diagnostics. No remote schema retrieval, embedded editor keys or extra runtime mounts are required.
+- Explain how to assemble and validate the examples with synthetic inputs. Distinguish structural diagnostics from the checks that require the startup loader and a complete graph.
+
+**Required tests.**
+
+- Resolve all schema references locally. Automatically discover every JSON file under `config/examples/`, fail on missing or incorrect associations and validate each against its intended kind. Check application JSON fragments from the operator guides inside representative files. Demonstrate completion and error reporting in an editor or its language service for all four kinds, including new and copied files outside the checkout.
+- Compare schema and loader results on valid and invalid fixtures. Exercise wrong file kinds, versions, unknown and null properties, missing fields, incompatible auth and policy options, empty lists and numeric boundaries. Check advertised defaults against effective settings with and without overrides.
+- Run `--validate` on the default and local graphs with isolated synthetic mounts. Repeat with each standalone backend added to the local graph. Confirm that duplicate properties, mismatched filenames, unresolved references and missing secrets still fail safely. Check examples and output for credential leaks.
+
 ## M12 — Replica resilience and capacity
 
 **Scope.** Apply concurrency and rate controls, time and size budgets, backpressure, health and drain rules. Measure the agreed workload against the shared PostgreSQL primary with controlled backends. Keep load and fault injection off live accounts.
@@ -258,6 +275,6 @@ Repeat M8's shared endpoint scenario with a controlled OAuth provider and indepe
 
 **Required tests.**
 
-- Compare the reference with the final schema, loader, host, scripts, image, Compose files and OpenShift manifests. Validate example graphs with `--validate`. Exercise defaults, inheritance, explicit overrides and precedence, including independent config and secret directories. Verify invalid settings fail as described.
+- Compare the reference with the final schemas, loader, host, scripts, image, Compose files and OpenShift manifests. Verify the runbook leads readers through [M11a](#m11a--json-schemas-and-configuration-examples) editor setup and example graph validation with `--validate`. Exercise defaults, inheritance, explicit overrides and precedence, including independent config and secret directories. Verify invalid settings fail as described.
 - Follow the documented clean Docker and local HTTPS procedures in isolation with synthetic credentials. Verify readiness, discovery, authorization, a permitted call, teardown and troubleshooting. Render and validate OpenShift resources and trace the Vault-to-file mappings against the tested mounts. Check recovery and rollout steps against M13 evidence. Report live checks separately.
 - Render the README and runbook, regenerate the diagrams from source and compare them with the committed visuals and actual request and storage flows. Check readability, text equivalents, links, anchors, commands and asset paths. Scan examples, graphics, source files and captured output for secrets and private data.
