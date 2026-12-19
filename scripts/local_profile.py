@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import shutil
 import tempfile
+import unicodedata
 import warnings
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,19 +29,41 @@ CLIENT = DEPLOYMENT / "client-secrets"
 TLS = setting("TLS", LOCAL)
 
 
+def ancestry(path):
+    """Compare filesystem objects even when a Mac path has a different spelling."""
+    identities = []
+    resolved = path.resolve()
+    for part in (*reversed(resolved.parents), resolved):
+        try:
+            info = part.stat()
+            identities.append((info.st_dev, info.st_ino))
+        except FileNotFoundError:
+            # Treat uncreated components as potential case/Unicode aliases
+            # below their nearest existing ancestor, including on first setup.
+            identities.append((identities[-1], unicodedata.normalize("NFD", part.name.casefold())))
+    return identities
+
+
 def overlaps(a, b):
-    a, b = a.resolve(), b.resolve()
-    return a.is_relative_to(b) or b.is_relative_to(a)
+    left, right = ancestry(a), ancestry(b)
+    return left[-1] in right or right[-1] in left
+
+
+def check_profile_roots():
+    if LOCAL.is_symlink() or overlaps(LOCAL, ROOT):
+        raise SystemExit("Local files must be outside the checkout.")
+    if any(overlaps(LOCAL, path) for path in (DEPLOYMENT, CONFIG, SECRETS)):
+        raise SystemExit("Controlled and private profiles must be separate.")
 
 
 def check_paths():
     # A config bind exposes the whole directory. It must never include secrets
     # or the synthetic fixture, even through an overridden ancestor directory.
     for path in (DEPLOYMENT, CONFIG, SECRETS, CLIENT, TLS):
-        if not path.is_absolute() or path.is_symlink() or overlaps(path, ROOT):
+        if not path.is_absolute() or ".." in path.parts or path.is_symlink() or overlaps(path, ROOT):
             raise SystemExit("Use absolute local paths outside the checkout without symlinks.")
-    if any(overlaps(path, LOCAL) or overlaps(path, LEGACY) for path in (DEPLOYMENT, CONFIG, SECRETS)):
-        raise SystemExit("Keep private paths separate from controlled and legacy profiles.")
+    if any(overlaps(path, LEGACY) for path in (DEPLOYMENT, CONFIG, SECRETS)):
+        raise SystemExit("Keep private paths separate from the legacy profile.")
     if any(overlaps(a, b) for a, b in combinations((CONFIG, SECRETS, CLIENT, TLS), 2)):
         raise SystemExit("Use separate directories for configuration, secrets, client files and TLS.")
     # Restrict host-side binds to ordinary private files. A hard link can

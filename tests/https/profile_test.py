@@ -63,6 +63,40 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(result.returncode == 0, success, result.stderr)
         return result.stdout + result.stderr
 
+    def test_mac_aliases_block_private_writes_and_controlled_access(self):
+        self.cli("migrate")
+        client = self.new / "client-secrets"
+        (client / "entra_test_workload_secret").write_bytes(secrets.token_bytes(32))
+        original = snapshot(self.new)
+
+        def alias(path):
+            other = path.with_name(path.name.swapcase())
+            return other if other.exists() and other.samefile(path) else path
+
+        self.env["MCPKOSKINO_CONFIG_DIR"] = str(alias(client))
+        self.cli("prepare", False)
+        del self.env["MCPKOSKINO_CONFIG_DIR"]
+        checkout = Path(self.env["HOME"]) / "Checkout"
+        shutil.copytree(SCRIPT.parent, checkout / "scripts")
+        self.env["MCPKOSKINO_SECRET_DIR"] = str(alias(checkout) / "not-created/secrets")
+        copy = checkout / "scripts/local_https.py"
+        for action in ("prepare", "save-proxy", "save-workload"):
+            result = subprocess.run([copy, action], env=self.env, capture_output=True,
+                                    start_new_session=True, stdin=subprocess.DEVNULL)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b"outside the checkout", result.stderr)
+        self.assertFalse((checkout / "not-created").exists())
+        self.assertEqual(snapshot(self.new), original)
+        del self.env["MCPKOSKINO_SECRET_DIR"]
+        controlled = self.old.with_name("atlassian-mcp")
+        for path in (controlled.with_name("ATLASSIAN-MCP") / "private", controlled):
+            self.env["MCPKOSKINO_LOCAL_DIR"] = str(path)
+            self.cli("down", False)
+        controlled.mkdir()
+        self.env["MCPKOSKINO_LOCAL_DIR"] = str(alias(controlled))
+        self.cli("down", False)
+        self.assertEqual(snapshot(controlled), {})
+
     def test_move_restore_and_retry(self):
         config = self.old / "config"
         portal = config / "portals/atlassian-mcp.json"

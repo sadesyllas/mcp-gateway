@@ -16,7 +16,8 @@ import tempfile
 
 sys.dont_write_bytecode = True
 from local_profile import (CLIENT, CONFIG, DEPLOYMENT, LEGACY, LOCAL, PROXY, ROOT, SECRETS,
-                           TLS, WORKLOAD, check_paths, install, migrate, private_directory, save)
+                           TLS, WORKLOAD, check_paths, check_profile_roots, install, migrate,
+                           private_directory, save)
 
 HOST = "atlassian-mcp.mcpkoskino.test"
 OPENSSL = os.environ.get("OPENSSL", "openssl")
@@ -179,11 +180,8 @@ def main():
                                            "validate", "up", "down"])
     parser.add_argument("--deployment", action="store_true", help="Use the normal image and separately prepared private mounts.")
     args = parser.parse_args()
-    if LOCAL.is_symlink() or LOCAL.resolve().is_relative_to(ROOT):
-        raise SystemExit("Local files must be outside the checkout.")
+    check_profile_roots()
     if args.action in ("up", "down") and not args.deployment:
-        if DEPLOYMENT.resolve() == LOCAL.resolve():
-            raise SystemExit("Controlled and private profiles must differ.")
         return (up if args.action == "up" else down)(LOCAL)
     check_paths()
     if args.action == "migrate":
