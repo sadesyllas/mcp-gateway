@@ -89,6 +89,7 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
     private sealed class Provider : HttpMessageHandler
     {
         private readonly RSA key = RSA.Create(2048);
+        internal string BrowserCallback = Callback;
         internal string? Nonce;
         internal string? Challenge;
         internal string? AccessToken;
@@ -178,7 +179,7 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
             Assert.Equal("seeded-entra-code", body["code"].ToString());
             Assert.Equal(Proxy, body["client_id"].ToString());
             Assert.Equal("seeded-entra-secret", body["client_secret"].ToString());
-            Assert.Equal(Callback, body["redirect_uri"].ToString());
+            Assert.Equal(BrowserCallback, body["redirect_uri"].ToString());
             Assert.Equal(Challenge, Pkce(body["code_verifier"].ToString()));
             Exchanges++;
             var user = common.DeepClone();
@@ -239,10 +240,14 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
             "--OTEL_EXPORTER_OTLP_ENDPOINT", endpoint, .. graph.Arguments], time);
         Assert.Empty(app.Services.GetServices<ILoggerProvider>());
         var config = new StaticConfigurationManager<OpenIdConnectConfiguration>(provider.Configuration());
-        app.Services.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>().Get("DirectEntra:atlassian-mcp").ConfigurationManager = config;
-        var options = app.Services.GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>().Get("EntraSignIn:atlassian-mcp");
-        options.ConfigurationManager = config;
-        options.Backchannel = new HttpClient(provider, disposeHandler: false);
+        var portals = app.Services.GetRequiredService<Configuration.PortalConfiguration>().Portals;
+        foreach (var portal in portals.Values.Where(p => p.OAuth != null).DistinctBy(p => p.Id))
+        {
+            app.Services.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>().Get("DirectEntra:" + portal.Id).ConfigurationManager = config;
+            var options = app.Services.GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>().Get("EntraSignIn:" + portal.Id);
+            options.ConfigurationManager = config;
+            options.Backchannel = new HttpClient(provider, disposeHandler: false);
+        }
         var metadata = app.Services.GetRequiredService<IOptionsMonitor<HttpClientFactoryOptions>>().Get("ClientMetadata");
         metadata.HttpMessageHandlerBuilderActions.Add(builder => builder.PrimaryHandler = provider);
         await app.StartAsync(Ct);
@@ -345,9 +350,11 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
         var endpoints = builder.Build();
         endpoints.MapGet("/" + Tenant + "/oauth2/v2.0/authorize", (HttpRequest request) =>
         {
+            provider.BrowserCallback = request.Query["redirect_uri"].ToString();
+            Assert.Contains(provider.BrowserCallback, new[] { Callback, West + "signin-entra/west" });
             provider.Nonce = request.Query["nonce"];
             provider.Challenge = request.Query["code_challenge"];
-            return Results.Redirect(QueryHelpers.AddQueryString(Callback + "?code=seeded-entra-code", "state",
+            return Results.Redirect(QueryHelpers.AddQueryString(provider.BrowserCallback + "?code=seeded-entra-code", "state",
                 request.Query["state"].ToString()));
         });
         endpoints.MapGet("/return", () => Results.Text("Client received the result"));
@@ -373,7 +380,7 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
         {
             Channel = Environment.GetEnvironmentVariable("MCPKOSKINO_BROWSER_CHANNEL") ?? "chrome",
             Args = ["--no-proxy-server", $"--host-resolver-rules=MAP {Host} 127.0.0.1:{appPort}, " +
-                $"MAP login.microsoftonline.com 127.0.0.1:{testPort}, MAP client.example.org 127.0.0.1:{testPort}, MAP login.example.org 127.0.0.1:{testPort}, MAP * ~NOTFOUND"]
+                $"MAP west.example.org 127.0.0.1:{appPort}, MAP login.microsoftonline.com 127.0.0.1:{testPort}, MAP client.example.org 127.0.0.1:{testPort}, MAP login.example.org 127.0.0.1:{testPort}, MAP * ~NOTFOUND"]
         });
     }
 
@@ -473,9 +480,13 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
         ["code_verifier"] = Verifier
     };
 
-    private static async Task<string> Redeem(HttpClient http, string code, string client = Client)
+    private static async Task<string> Redeem(HttpClient http, string code, string client = Client,
+        string redirect = Redirect, string resource = Resource)
     {
-        using var response = await http.PostAsync("/token", new FormUrlEncodedContent(Redemption(code, client)), Ct);
+        var parameters = Redemption(code, client);
+        parameters["redirect_uri"] = redirect;
+        parameters["resource"] = resource;
+        using var response = await http.PostAsync("/token", new FormUrlEncodedContent(parameters), Ct);
         var body = await response.Content.ReadAsStringAsync(Ct);
         Assert.True(response.IsSuccessStatusCode, body);
         Assert.DoesNotContain("seeded-", body);

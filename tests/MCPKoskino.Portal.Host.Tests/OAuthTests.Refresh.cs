@@ -55,6 +55,7 @@ public sealed partial class OAuthTests
         internal WebApplication Left = null!, Right = null!;
         internal HttpClient A = null!, B = null!;
         internal string Reference = null!;
+        internal string Session = null!;
         internal IBackendGrant Grant => test.SearchGrant(Right);
         internal GrantSnapshot Original = null!;
         internal DateTimeOffset Now => Clock.GetUtcNow();
@@ -82,7 +83,7 @@ public sealed partial class OAuthTests
             var callback = await test.Connect(A, B, Provider);
             using var accepted = await Send(B, callback.Path, callback.Cookies);
             using var result = await Receipt(A, accepted, callback.Cookies);
-            Reference = await CompleteLogin(B, result, callback.Cookies);
+            Reference = await CompleteLogin(B, result, callback.Cookies, session: cookie => Session = cookie);
             Original = (await Grant.ReadAsync(Ct))!;
             Assert.Equal(Original.AuthorizedAt.AddMinutes(6), Original.Deadline);
         }

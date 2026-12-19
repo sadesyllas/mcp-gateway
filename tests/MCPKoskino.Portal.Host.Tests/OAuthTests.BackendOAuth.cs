@@ -28,18 +28,23 @@ public sealed partial class OAuthTests
         internal const string CloudflareIssuer = "https://mcp.cloudflare.com";
         internal bool Cloudflare { get; init; }
         internal bool Offline { get; init; }
-        internal string Access { get; init; } = "seeded-independent-access";
+        internal string Access { get; set; } = "seeded-independent-access";
         internal string Endpoint => Cloudflare ? CloudflareIssuer + "/mcp" : BackendResource;
         internal string ConsentScopes => Cloudflare ? "user:read account:read" + (Offline ? " offline_access" : "") : "issues.read";
         private string Authority => Cloudflare ? CloudflareIssuer : BackendIssuer;
         private string Authorization => Cloudflare ? CloudflareIssuer + "/authorize" : BackendAuthorize;
         private string Token => Cloudflare ? CloudflareIssuer + "/token" : "https://login.example.org/token";
         private string Registration => Cloudflare ? CloudflareIssuer + "/register" : "https://login.example.org/register";
-        private string CallbackUri => Cloudflare ? Origin + "signin-backend/cloudflare" : BackendRedirect;
+        internal string CallbackUri => Cloudflare ? Origin + "signin-backend/cloudflare" : ExpectedCallback;
+        internal string ExpectedCallback { get; set; } = BackendRedirect;
+        internal string? Revocation { get; set; }
+        internal Func<CancellationToken, Task<HttpResponseMessage>>? Revoke { get; set; }
+        internal List<string> Revoked { get; } = [];
 
         internal string Method { get; init; } = "none";
         internal bool Metadata { get; init; }
-        private string ClientId => Metadata ? Document : "controlled-client";
+        internal string Registered { get; set; } = "controlled-client";
+        private string ClientId => Metadata ? Document : Registered;
         internal int Lifetime { get; set; } = 3600;
         internal bool IssueRefresh { get; set; } = true;
         internal Func<CancellationToken, Task>? OnMetadata { get; set; }
@@ -119,6 +124,8 @@ public sealed partial class OAuthTests
                         response_types_supported = new[] { "code" },
                         code_challenge_methods_supported = new[] { Fault == "pkce" ? "plain" : "S256" }
                     })!;
+                    if (Revocation != null)
+                        server["revocation_endpoint"] = Revocation;
                     if (Cloudflare)
                     {
                         server["protected_resources"] = new JsonArray(Fault == "audience" ? Resource : Endpoint);
@@ -144,6 +151,14 @@ public sealed partial class OAuthTests
                     if (Fault != "missing-method")
                         registered["token_endpoint_auth_method"] = Fault == "changed-method" ? "client_secret_post" : "none";
                     return Reply(registered);
+                case "https://login.example.org/revoke":
+                    Assert.Equal(HttpMethod.Post, request.Method);
+                    var revoke = QueryHelpers.ParseQuery(await request.Content!.ReadAsStringAsync(ct));
+                    Assert.Equal(ClientId, revoke["client_id"].ToString());
+                    Assert.Equal(IssueRefresh ? "refresh_token" : "access_token", revoke["token_type_hint"].ToString());
+                    Assert.Equal(3, revoke.Count);
+                    Revoked.Add(revoke["token"].ToString());
+                    return await Revoke!(ct);
                 default:
                     Assert.Equal(Token, request.RequestUri.AbsoluteUri);
                     Assert.Equal(HttpMethod.Post, request.Method);
@@ -172,6 +187,8 @@ public sealed partial class OAuthTests
                     Entered.TrySetResult();
                     if (Stall != null)
                         await Stall.Task.WaitAsync(ct);
+                    if (Fault == "down")
+                        return Rejection(HttpStatusCode.ServiceUnavailable, "seeded-provider-error");
                     var tokens = JsonSerializer.SerializeToNode(new
                     {
                         access_token = Access,
@@ -262,7 +279,8 @@ public sealed partial class OAuthTests
         return (callback.PathAndQuery, Cookies(redirect) + "; " + page.Cookies);
     }
 
-    private static async Task<string> CompleteLogin(HttpClient http, HttpResponseMessage result, string cookies, string client = Client)
+    private static async Task<string> CompleteLogin(HttpClient http, HttpResponseMessage result, string cookies, string client = Client,
+        Action<string>? session = null)
     {
         var html = await result.Content.ReadAsStringAsync(Ct);
         Assert.Equal(HttpStatusCode.OK, result.StatusCode);
@@ -270,6 +288,7 @@ public sealed partial class OAuthTests
         using var finish = await Send(http, "/finish", cookies + "; " + Cookies(result),
             new() { ["action"] = "finish", ["csrf"] = Field(html) });
         Assert.Equal(HttpStatusCode.Redirect, finish.StatusCode);
+        session?.Invoke(Cookies(finish));
         return await Redeem(http, QueryHelpers.ParseQuery(finish.Headers.Location!.Query)["code"].ToString(), client);
     }
 
