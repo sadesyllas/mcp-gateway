@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M7 — Aggregation and tool policy
-- **Next action:** Run full Linux solution checks including catalog policy tests.
+- **Next action:** Reviewer: review M7 with spec-review.
 - **Blocker:** None.
-- **Verification:** Release build and formatting passed. Full tests pending after 18 focused Linux passes and further edits.
+- **Verification:** Linux restore, Release build, all 259 tests, formatting and transitive package checks passed. Docker image inventory restored.
 
 ## Tracking
 
@@ -22,7 +22,7 @@
 | M4 | Revocation and client compatibility | ✅ | ✅ | ✅ |
 | M5 | Telemetry and credential protection | ✅ | ✅ | ✅ |
 | M6 | Single backend and explicit headers | ✅ | ✅ | ✅ |
-| M7 | Aggregation and tool policy | ⬜ | ⬜ | ⬜ |
+| M7 | Aggregation and tool policy | ✅ | ✅ | ⬜ |
 | M8 | Redis grants and deadlines | ⬜ | ⬜ | ⬜ |
 | M9 | One interactive backend | ⬜ | ⬜ | ⬜ |
 | M10 | Refresh and recovery | ⬜ | ⬜ | ⬜ |
