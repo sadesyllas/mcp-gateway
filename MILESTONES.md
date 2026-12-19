@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M6 — Single backend and explicit headers
-- **Next action:** Reviewer: review M6 with spec-review
-- **Blocker:** None.
-- **Verification:** Linux restore, Release build, all 218 tests, format and package checks passed. Relay and revocation also passed in a fresh container.
+- **Next action:** Have spec-exec fix [R21–R23](REVIEW.md) and request M6 re-review.
+- **Blocker:** [M6 review findings](REVIEW.md).
+- **Verification:** Linux Release build and all 17 backend tests passed. Additional wire checks reproduced R21–R23.
 
 ## Tracking
 
