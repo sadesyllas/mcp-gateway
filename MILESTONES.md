@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M8 — PostgreSQL grants and deadlines
-- **Next action:** Reviewer: review M8 with spec-review.
+- **Next action:** Have spec-exec fix [R24 and R25](REVIEW.md) and rerun M8 verification before independent re-review.
 - **Blocker:** None.
-- **Verification:** Linux solution checks passed (277 tests), plus [Colima smokes](docs/grant-storage.md#verification), both image checks and 11 profile and Mac helper tests. Docker image inventory unchanged.
+- **Verification:** The 277-test Linux suite and [Colima smokes](docs/grant-storage.md#verification) passed. Review reran 18 grant and 11 helper tests successfully and reproduced both expiry failures with additional Linux probes.
 
 ## Tracking
 
