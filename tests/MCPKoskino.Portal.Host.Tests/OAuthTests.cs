@@ -200,11 +200,15 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
             common["scp"] = Scope;
             common["roles"] = new JsonArray("Operator");
             common["groups"] = new JsonArray("22222222-2222-4222-8222-222222222222");
-            AccessToken = new JsonWebTokenHandler().CreateToken(common.ToJsonString(), credentials);
-            IdToken = new JsonWebTokenHandler().CreateToken(user.ToJsonString(), credentials);
+            // Concurrent browser tabs must receive their own token pair. Only the
+            // single-code fixtures inspect the captured tokens after the exchange.
+            var access = new JsonWebTokenHandler().CreateToken(common.ToJsonString(), credentials);
+            var identity = new JsonWebTokenHandler().CreateToken(user.ToJsonString(), credentials);
+            if (!issued)
+                (AccessToken, IdToken) = (access, identity);
             return new(HttpStatusCode.OK)
             {
-                Content = JsonContent.Create(new { access_token = AccessToken, id_token = IdToken, token_type = "Bearer", expires_in = 600 })
+                Content = JsonContent.Create(new { access_token = access, id_token = identity, token_type = "Bearer", expires_in = 600 })
             };
         }
 
