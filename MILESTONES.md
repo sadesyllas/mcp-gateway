@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M4 — Revocation and client compatibility
-- **Next action:** Restart the private stack and retry Codex login when the user confirms the proxy Web redirect is registered.
-- **Blocker:** [B001](DECISIONS.md) remains open after Entra rejected the proxy redirect with AADSTS50011.
-- **Verification:** Both replicas passed readiness. The [live workload checks](docs/client-verification.md#live-tenant-checks-on-2026-12-19) passed. Codex login stopped before the proxy exchange.
+- **Next action:** Reviewer: review M4 with spec-review.
+- **Blocker:** None.
+- **Verification:** Release build, 181 tests, format and package checks passed. [Live client checks](docs/client-verification.md#live-tenant-checks-on-2026-12-19) passed on two replicas using Linux for Claude reference access.
 
 ## Tracking
 
@@ -19,7 +19,7 @@
 | M3 | OAuth proxy and reference tokens | ✅ | ✅ | ✅ |
 | M3a | Entra Application ID URI and local HTTPS | ✅ | ✅ | ✅ |
 | M3b | Private local environment and configurable mounts | ✅ | ✅ | ✅ |
-| M4 | Revocation and client compatibility | ✅ | ⬜ | ⬜ |
+| M4 | Revocation and client compatibility | ✅ | ✅ | ⬜ |
 | M5 | Telemetry and credential protection | ⬜ | ⬜ | ⬜ |
 | M6 | Single backend and explicit headers | ⬜ | ⬜ | ⬜ |
 | M7 | Aggregation and tool policy | ⬜ | ⬜ | ⬜ |

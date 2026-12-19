@@ -28,6 +28,8 @@ or a tool to complete this flow.
 
 ## Live tenant checks on 2026-12-19
 
+### Workload access
+
 The normal image passed validation and readiness on Colima with the private
 empty catalog. Disposable client profiles used a loopback-only CONNECT
 relay to the SSH tunnel. The relay accepted only the canonical portal
@@ -47,23 +49,39 @@ token directly. No delegated or portal tokens were issued during this run.
 The workload received HTTP 400 without a redirect at `/connections`.
 The portal logs contained neither the tested bearer nor credential markers.
 
-All three clients also initiated interactive OAuth using their public
-pre-registrations below. Each supplied S256 and the canonical resource.
-Each request and a separate browser-style visit to `/connections` reached
-the tenant's Microsoft sign-in page with the expected proxy ID, scope and
-callback. The run stopped before user authentication. The proxy secret
-and callback exchange have yet to be verified. The private stack and
-disposable client profiles were removed.
+### Interactive and direct delegated access
 
-To resume with the test user present, start the [private deployment](local-https.md#save-credentials-and-run)
-with the saved files. For ordinary browser access, run the
-[loopback relay](local-https.md#enable-ordinary-mac-clients-on-port-443)
-against that deployment, reusing existing DNS and certificate trust.
-Use fresh client logins and complete sign-in and any MFA
-in the browser. Verify Finish, reference access and empty listing in each
-client, then use the independent native Entra registration for delegated
-access. Complete the [handoff, logout and renewal checks](#verify-the-handoff-and-revoke).
-Keep sign-in and callback URLs private.
+The supervised run used the [private deployment](local-https.md#save-credentials-and-run)
+with two normal replicas sharing PostgreSQL. The test user completed
+sign-in and Finish in the same system browser over the trusted
+[loopback relay](local-https.md#enable-ordinary-mac-clients-on-port-443).
+The first attempt returned AADSTS50011. After the user corrected the Web
+redirect on the proxy registration, all three public pre-registrations
+below completed login with S256 and the canonical MCP resource. The proxy
+redeemed the Entra codes and each client redeemed a separate portal code.
+
+| Client | Live result |
+| --- | --- |
+| Codex CLI 0.172.0 on macOS | The app-server reported OAuth, MCPKoskino, zero tools and no listing error. A separate direct entry reported bearer authentication and the same catalog. |
+| Claude Code 2.1.332 on macOS | Direct delegated access reported Connected. Interactive login and a fresh authorization after session logout both redeemed codes. The disposable profile triggered missing Keychain prompts and did not retain a usable file credential. Authenticated reference access on macOS remains unverified. |
+| Claude Code 2.1.332 on Linux arm64 under Colima | The same client registration and a fresh disposable profile completed login. `mcp get` reported Connected, then Needs authentication after session logout. The test driver opened the CLI's authorization request in the Mac browser and forwarded its matching loopback callback to the waiting client. No container ports were published. |
+| Python `mcp` 2.3.0 on CPython 3.14.6 | Both reference and direct delegated sessions reported MCPKoskino, the connections link and zero tools over 2026-07-28 discover and 2025-11-25 initialize. |
+
+The CLI status checks did not expose negotiated protocol versions. See
+the controlled evidence above for the versions observed on the wire.
+
+MSAL Python 1.40.0 acquired a delegated token through the separate native
+Entra application. After discovery and listing without URL elicitation,
+the same user opened `/connections`, selected the verified application and
+confirmed it. The pending request was consumed.
+
+A separate test driver sent the Python, Codex and Linux Claude references
+to each replica. Each listed zero tools before the corresponding browser
+sign-out and received 401 on the next request to each replica afterward.
+The direct delegated token continued to work on both. All five session
+authorizations and their access tokens ended revoked. The portal logs
+passed the credential marker check. The temporary client profiles, test
+stack, database and generated portal image were removed.
 
 ## Prepare a live run
 
