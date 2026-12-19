@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using MCPKoskino.Configuration;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -78,8 +79,8 @@ public sealed class BackendClient(IHttpMessageHandlerFactory handlers)
             }, http);
         }
 
-        /// <summary>Bind paging to the exact selected fields using a protected per-list key.
-        /// Never log this value or persist it outside the protected catalog binding.</summary>
+        /// <summary>Bind paging and continuations to the selected fields using a protected per-operation key.
+        /// Never log this value or persist it outside protected state.</summary>
         public byte[] CredentialBinding(byte[] key)
         {
             var bytes = JsonSerializer.SerializeToUtf8Bytes(headers);
@@ -100,18 +101,28 @@ public sealed class BackendClient(IHttpMessageHandlerFactory handlers)
         public Task<McpClient> ConnectAsync(CancellationToken ct) =>
             McpClient.CreateAsync(transport, cancellationToken: ct);
 
-        /// <summary>Finish discovery and allow a single POST. Null indicates an unsupported continuation.</summary>
-        public async Task<CallToolResult?> CallOnceAsync(McpClient client, CallToolRequestParams call, CancellationToken ct)
+        /// <summary>Carry the unspent backend response budget across sessions before connecting.</summary>
+        public long RemainingBytes
         {
+            get => handler.Remaining;
+            set => handler.Remaining = value;
+        }
+
+        /// <summary>Dispatch exactly one tool POST. Only the gateway may authorize a subsequent exchange.</summary>
+        public async Task<(CallToolResult? Final, JsonObject? Pending)> CallOnceAsync(
+            McpClient client, CallToolRequestParams call, bool forms, CancellationToken ct)
+        {
+            var modern = client.NegotiatedProtocolVersion == "2026-07-28";
+            if (!modern && (call.RequestState != null || call.InputResponses != null))
+                throw new InvalidDataException();
+            handler.Forms = forms && modern;
             handler.Dispatching = true;
-            try
-            {
-                return await client.CallToolAsync(call, ct);
-            }
-            catch (Exception) when (handler.ContinuationBlocked && !ct.IsCancellationRequested)
-            {
-                return null;
-            }
+            var value = await client.CallToolAsync(call, ct);
+            if (handler.Pending == null)
+                return (value, null);
+            if (!modern)
+                throw new InvalidDataException();
+            return (null, handler.Pending);
         }
 
         /// <inheritdoc/>

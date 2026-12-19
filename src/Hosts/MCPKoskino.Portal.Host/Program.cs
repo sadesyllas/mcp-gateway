@@ -104,6 +104,15 @@ public static class Program
                     _ => (Operation?)null
                 };
                 using var scope = operation is { } known ? PortalTelemetry.Begin(known) : null;
+                if (message.JsonRpcMessage is JsonRpcRequest request && !ToolGateway.ValidContinuationFields(request))
+                {
+                    await message.Server.SendMessageAsync(new JsonRpcError
+                    {
+                        Id = request.Id,
+                        Error = new() { Code = -32602, Message = "Invalid continuation." }
+                    }, ct);
+                    return;
+                }
                 if (operation is Operation.Discovery or Operation.List &&
                     message.Services?.GetRequiredService<IHttpContextAccessor>().HttpContext is { } http)
                     await ConnectionRequests.RecordAsync(http, ct);
@@ -115,7 +124,7 @@ public static class Program
                     PortalTelemetry.ProtocolResponse(message.JsonRpcMessage is JsonRpcResponse);
             }))
               .WithListToolsHandler((request, ct) => request.Services!.GetRequiredService<ToolGateway>().ListAsync(request.Params, ct))
-              .WithCallToolHandler((request, ct) => request.Services!.GetRequiredService<ToolGateway>().CallAsync(request.Params, ct));
+              .WithCallToolHandler((request, ct) => request.Services!.GetRequiredService<ToolGateway>().CallAsync(request.Params, request.JsonRpcRequest, ct));
         }
 
         var app = builder.Build();

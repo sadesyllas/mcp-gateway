@@ -271,17 +271,35 @@ public sealed partial class EntraTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task BackendInputRequestCannotContinueAnIssuedCall(bool eventStream)
+    public async Task ContinuationStateAloneUsesFreshCorrelatedExchange(bool eventStream)
     {
-        await using var backend = new WireBackend { EventStream = eventStream, RequireInput = true };
+        await using var backend = new WireBackend
+        {
+            EventStream = eventStream,
+            Reply = (m, n) => m.Method == "tools/call" && n < 3
+                ? $$"""{"resultType":"input_required","requestState":"seeded-private-{{n}} ⚙ "}""" : null
+        };
         await using var portal = await StartBackend(backend);
         using var client = BackendHttp(portal);
-        var response = await WireBackend.SendAsync(client, Token(), "find__search");
-        var call = Assert.Single(backend.Calls);
-        Assert.Null(call.Body["params"]!["requestState"]);
-        var result = response["result"]!;
-        Assert.True((bool)result["isError"]!);
-        Assert.Contains("unsupported interaction", (string?)result["content"]![0]!["text"]);
-        Assert.Null(result["requestState"]);
+        var response = await WireBackend.SendAsync(client, Token(), "find__search", legacy: eventStream);
+        var calls = backend.Calls.ToArray();
+        Assert.Equal(3, calls.Length);
+        Assert.Equal(3, calls.Select(c => c.Body["id"]!.ToString()).Distinct().Count());
+        Assert.Null(calls[0].Body["params"]!["requestState"]);
+        Assert.Equal("seeded-private-1 ⚙ ", (string?)calls[1].Body["params"]!["requestState"]);
+        Assert.Equal("seeded-private-2 ⚙ ", (string?)calls[2].Body["params"]!["requestState"]);
+        Assert.All(calls, c =>
+        {
+            var args = c.Body["params"]!;
+            Assert.Null(args["inputResponses"]);
+            Assert.Equal("search", (string?)args["name"]);
+            Assert.Equal("seeded-query", (string?)args["arguments"]!["q"]);
+            Assert.NotNull(args["_meta"]!["io.modelcontextprotocol/clientInfo"]);
+            Assert.Equal("2026-07-28", (string?)args["_meta"]!["io.modelcontextprotocol/protocolVersion"]);
+            Assert.Null(args["_meta"]!["io.modelcontextprotocol/clientCapabilities"]!["elicitation"]);
+            Assert.Equal("north", c.Headers["Mcp-Param-Site"]);
+            Assert.Equal("Bearer seeded-credential", c.Headers["Authorization"]);
+        });
+        Assert.Equal(1, (int)response["result"]!["structuredContent"]!["count"]!);
     }
 }

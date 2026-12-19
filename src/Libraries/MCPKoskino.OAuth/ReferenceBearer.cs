@@ -1,3 +1,6 @@
+using MCPKoskino.Core;
+using Microsoft.Extensions.DependencyInjection;
+using OpenIddict.Abstractions;
 using MCPKoskino.Observability;
 using System.Text.Encodings.Web;
 using MCPKoskino.Configuration;
@@ -48,6 +51,8 @@ internal sealed class ReferenceBearer(IOptionsMonitor<AuthenticationSchemeOption
             return AuthenticateResult.Fail("Invalid portal reference.");
 
         Context.Features.Set(caller);
+        Context.Features.Set<IReferenceAuthority>(new ReferenceAuthority(Context.RequestServices.GetRequiredService<OAuthStore>(),
+            principal.GetAuthorizationId()!, principal.GetTokenId()!));
         return AuthenticateResult.Success(new AuthenticationTicket(principal, Scheme.Name));
     }
 

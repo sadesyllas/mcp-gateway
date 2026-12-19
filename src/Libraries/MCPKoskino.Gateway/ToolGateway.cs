@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using MCPKoskino.Backends;
 using MCPKoskino.Configuration;
 using MCPKoskino.Core;
@@ -18,6 +20,27 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
     private static readonly TimeSpan ListTimeout = TimeSpan.FromSeconds(30);
     private HttpContext Http => contexts.HttpContext ?? throw new InvalidOperationException();
     private PortalDefinition Portal => Http.Features.GetRequiredFeature<PortalDefinition>();
+
+    /// <summary>Reject ambiguous keys and unsolicited continuation parameters before SDK binding.</summary>
+    public static bool ValidContinuationFields(JsonRpcRequest request)
+    {
+        if (request.Params is not JsonObject args)
+            return true;
+        try
+        {
+            using var strict = JsonDocument.Parse(args.ToJsonString(), new() { AllowDuplicateProperties = false });
+            if (args.ContainsKey("inputRequests"))
+                return false;
+            if (!args.ContainsKey("requestState") && !args.ContainsKey("inputResponses"))
+                return true;
+            return request.Method == "tools/call" && args["requestState"]?.GetValueKind() == JsonValueKind.String &&
+                args["inputResponses"] is JsonObject { Count: > 0 };
+        }
+        catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>Re-evaluate credentials and discover the authorized catalog for this request.</summary>
     public async ValueTask<ListToolsResult> ListAsync(ListToolsRequestParams? parameters, CancellationToken ct)
@@ -49,7 +72,7 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
     }
 
     /// <summary>Resolve the exact original tool for this request. A call never depends on a prior client list.</summary>
-    public async ValueTask<CallToolResult> CallAsync(CallToolRequestParams? call, CancellationToken ct)
+    public async ValueTask<CallToolResult> CallAsync(CallToolRequestParams? call, JsonRpcRequest message, CancellationToken ct)
     {
         if (call?.Name != null)
         {
@@ -62,11 +85,14 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
                 if (!ToolCatalog.Allowed(backend, name))
                     break;
                 var request = new Request(Portal, Http.Request.Headers, Http.RequestAborted);
-                var result = await ExecuteAsync(request, backend, new CallToolRequestParams
+                var invocation = new ToolOperation(Http, Portal, backend, name, call, message, time);
+                Result result;
+                do
                 {
-                    Name = name,
-                    Arguments = call.Arguments
-                }, ct);
+                    result = await ExecuteAsync(request, backend, invocation, ct);
+                } while (result.Continue);
+                if (result.Input != null)
+                    throw result.Input;
                 if (result.HeaderMismatch)
                 {
                     Http.Response.StatusCode = StatusCodes.Status400BadRequest;
@@ -88,9 +114,10 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
         CancellationToken ListLimit = default, byte[]? PageKey = null);
 
     private sealed record Result(ICollection<Tool>? Tools = null, byte[]? Binding = null,
-        CallToolResult? Call = null, bool Failed = false, bool HeaderMismatch = false);
+        CallToolResult? Call = null, bool Failed = false, bool HeaderMismatch = false,
+        bool Continue = false, InputRequiredException? Input = null);
 
-    private async Task<Result> ExecuteAsync(Request request, BackendDefinition backend, CallToolRequestParams? call,
+    private async Task<Result> ExecuteAsync(Request request, BackendDefinition backend, ToolOperation? invocation,
         CancellationToken ct)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct, request.Aborted, request.ListLimit);
@@ -98,7 +125,7 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
         deadline.CancelAfter(TimeSpan.FromMilliseconds(Math.Min(backend.Options.Timeout.TotalMilliseconds, uint.MaxValue - 1)));
         var token = deadline.Token;
         var operation = PortalTelemetry.Begin(Operation.BackendDiscovery, backend: backend);
-        var dispatched = false;
+        var discovering = false;
         BackendClient.Session? session = null;
         try
         {
@@ -108,10 +135,13 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
                 operation?.Complete(Outcome.Rejected);
                 return new();
             }
+            var call = invocation == null ? null : await invocation.PrepareAsync(session, deadline);
             token.ThrowIfCancellationRequested();
+            discovering = true;
             await using var client = await session.ConnectAsync(token);
             var tools = await ToolCatalog.DiscoverAsync(client, backend, token);
             token.ThrowIfCancellationRequested();
+            discovering = false;
             operation?.Complete(Outcome.Success);
             if (call == null)
                 return new(Tools: tools.Values, Binding: session.CredentialBinding(request.PageKey!));
@@ -128,18 +158,18 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
             token.ThrowIfCancellationRequested();
             operation?.Dispose();
             operation = PortalTelemetry.Begin(Operation.BackendCall, backend: backend);
-            dispatched = true;
-            var value = await session.CallOnceAsync(client, call, token);
-            if (value == null)
+            if (session.RemainingBytes <= 0)
+                throw new InvalidDataException();
+            await invocation!.AuthorizeAsync(token);
+            var (value, pending) = await session.CallOnceAsync(client, call, invocation.Forms, token);
+            token.ThrowIfCancellationRequested();
+            if (pending != null)
             {
-                operation?.Complete(Outcome.Rejected);
-                return new(Call: new CallToolResult
-                {
-                    IsError = true,
-                    Content = [new TextContentBlock { Text = "This tool requires an unsupported interaction." }]
-                });
+                var input = await invocation.ContinueAsync(pending, session.RemainingBytes, token);
+                operation?.Complete(Outcome.Success);
+                return new(Continue: input == null, Input: input);
             }
-            if (value.IsError == true)
+            if (value == null || value.IsError == true)
                 return new(Failed: true);
             operation?.Complete(Outcome.Success);
             return new(Call: new CallToolResult { Content = value.Content, StructuredContent = value.StructuredContent });
@@ -153,9 +183,9 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
                 refused ? Outcome.Forbidden : Outcome.Unavailable);
             if (cancelled)
                 throw new OperationCanceledException(token);
-            if (!dispatched && !refused)
+            if (discovering && !refused)
                 health.Failed(request.Portal);
-            return new(Failed: dispatched || !refused);
+            return new(Failed: !discovering || !refused);
         }
         finally
         {

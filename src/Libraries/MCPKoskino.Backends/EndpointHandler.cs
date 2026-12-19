@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json.Nodes;
 using MCPKoskino.Configuration;
 
 namespace MCPKoskino.Backends;
@@ -12,7 +13,9 @@ internal sealed class EndpointHandler(BackendDefinition backend, Dictionary<stri
     private long remaining = backend.Options.MaxBytes;
     private int dispatchPosts;
     internal bool Dispatching { get; set; }
-    internal bool ContinuationBlocked => Volatile.Read(ref dispatchPosts) > 1;
+    internal bool Forms { get; set; }
+    internal JsonObject? Pending { get; private set; }
+    internal long Remaining { get => remaining; set => remaining = value; }
     internal bool Refused { get; private set; }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -24,7 +27,7 @@ internal sealed class EndpointHandler(BackendDefinition backend, Dictionary<stri
         // retries are disabled. Once discovery is complete this session can
         // dispatch just one POST, including on versions without Mcp-Method.
         if (Dispatching && request.Method == HttpMethod.Post && Interlocked.Increment(ref dispatchPosts) > 1)
-            throw new HttpRequestException("Backend continuation is unsupported.");
+            throw new HttpRequestException("Unexpected backend dispatch.");
 
         foreach (var field in fields)
             if (request.Headers.Contains(field.Key) || !request.Headers.TryAddWithoutValidation(field.Key, field.Value))
@@ -32,6 +35,8 @@ internal sealed class EndpointHandler(BackendDefinition backend, Dictionary<stri
 
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline);
         linked.Token.ThrowIfCancellationRequested();
+        var exchange = request.Method == HttpMethod.Post
+            ? await WireExchange.PrepareAsync(request, Dispatching, Forms, linked.Token) : null;
         var response = await base.SendAsync(request, linked.Token);
         try
         {
@@ -46,14 +51,17 @@ internal sealed class EndpointHandler(BackendDefinition backend, Dictionary<stri
             if (response.Content.Headers.ContentLength > remaining)
                 throw new InvalidDataException();
 
-            var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            var limited = new StreamContent(new LimitedStream(stream, this));
-            limited.Headers.ContentType = response.Content.Headers.ContentType;
-            response.Content = limited;
+            if (exchange is { Notification: false })
+            {
+                using var stream = new LimitedStream(await response.Content.ReadAsStreamAsync(linked.Token), this);
+                Pending = await exchange.ReceiveAsync(response, stream, linked.Token);
+            }
             return response;
         }
         catch
         {
+            if (response.IsSuccessStatusCode)
+                failed = true;
             response.Dispose();
             throw;
         }

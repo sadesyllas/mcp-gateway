@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M8a — MCP tool call continuations
-- **Next action:** Connect bounded dispatch and form elicitation to the one-use continuation store.
+- **Next action:** Finish the complete M8a solution checks and hand off to independent review.
 - **Blocker:** None.
-- **Verification:** M8a configuration build and 20 Linux storage tests passed. Wire and full checks pending.
+- **Verification:** 22 focused Linux continuation checks passed. Full checks running after final authorization and formatting edits.
 
 ## Tracking
 

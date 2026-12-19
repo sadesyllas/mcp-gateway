@@ -30,7 +30,9 @@ internal sealed class WireBackend : IAsyncDisposable
     internal bool Legacy { get; init; }
     internal Func<Message, CancellationToken, Task<string>>? Page { get; set; }
     internal bool EventStream { get; set; }
-    internal bool RequireInput { get; init; }
+    internal Func<Message, int, string?>? Reply { get; set; }
+    internal Func<Message, HttpContext, int, Task<bool>>? Intercept { get; set; }
+    internal int ResponseBytes;
     internal bool Stall { get; set; }
     internal TaskCompletionSource Dispatched { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal TaskCompletionSource Cancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -93,6 +95,8 @@ internal sealed class WireBackend : IAsyncDisposable
                 await Task.Delay(TimeSpan.FromSeconds(10), ct);
             }
         }
+        if (Intercept != null && await Intercept(message, http, Calls.Count()))
+            return;
         if (message.Method == FailOn && Status != 0)
         {
             http.Response.StatusCode = Status;
@@ -106,7 +110,7 @@ internal sealed class WireBackend : IAsyncDisposable
             http.Response.StatusCode = 202;
             return;
         }
-        var result = message.Method switch
+        var result = Reply?.Invoke(message, Calls.Count()) ?? message.Method switch
         {
             "server/discover" when Legacy => """
                 {"serverInfo":{"name":"older","version":"1"},"supportedVersions":["2025-11-25"],
@@ -121,14 +125,14 @@ internal sealed class WireBackend : IAsyncDisposable
                 """,
             "tools/list" when Page != null => await Page(message, ct),
             "tools/list" => "{\"tools\":" + Tools + "}",
-            "tools/call" when RequireInput && body!["params"]!["requestState"] == null =>
-                """{"resultType":"input_required","requestState":"seeded-private-state"}""",
             "tools/call" => """{"content":[{"type":"text","text":"found one"}],"structuredContent":{"count":1}}""",
             _ => throw new InvalidOperationException()
         };
         var json = new JsonObject { ["jsonrpc"] = "2.0", ["id"] = body!["id"]!.DeepClone(), ["result"] = JsonNode.Parse(result) };
         http.Response.ContentType = EventStream ? "text/event-stream" : "application/json";
-        await http.Response.WriteAsync(EventStream ? $"event: message\ndata: {json.ToJsonString()}\n\n" : json.ToJsonString(), ct);
+        var text = EventStream ? $"event: message\ndata: {json.ToJsonString()}\n\n" : json.ToJsonString();
+        Interlocked.Add(ref ResponseBytes, Encoding.UTF8.GetByteCount(text));
+        await http.Response.WriteAsync(text, ct);
     }
 
     internal static string ToolData(params IEnumerable<string> names) =>
@@ -145,9 +149,10 @@ internal sealed class WireBackend : IAsyncDisposable
 
     internal static async Task<JsonNode> SendAsync(HttpClient client, string token, string? name = null,
         string? credential = null, string? workspace = null, Action<HttpRequestMessage>? change = null, CancellationToken? ct = null,
-        JsonObject? arguments = null, HttpStatusCode expected = HttpStatusCode.OK, bool legacy = false, string? cursor = null)
+        JsonObject? arguments = null, HttpStatusCode expected = HttpStatusCode.OK, bool legacy = false, string? cursor = null,
+        Action<JsonObject>? edit = null, int id = 13, bool discover = false, Func<string, string>? rewrite = null)
     {
-        var method = name == null ? "tools/list" : "tools/call";
+        var method = discover ? "server/discover" : name == null ? "tools/list" : "tools/call";
         using var request = new HttpRequestMessage(HttpMethod.Post, "/mcp");
         request.Headers.Add("Accept", "application/json, text/event-stream");
         request.Headers.Add("Authorization", "Bearer " + token);
@@ -184,8 +189,9 @@ internal sealed class WireBackend : IAsyncDisposable
             args["name"] = name;
             args["arguments"] = arguments ?? new JsonObject { ["site"] = "north", ["q"] = "seeded-query" };
         }
-        request.Content = new StringContent(JsonSerializer.Serialize(new { jsonrpc = "2.0", id = 13, method, @params = args }),
-            Encoding.UTF8, "application/json");
+        edit?.Invoke(args);
+        var json = JsonSerializer.Serialize(new { jsonrpc = "2.0", id, method, @params = args });
+        request.Content = new StringContent(rewrite?.Invoke(json) ?? json, Encoding.UTF8, "application/json");
         change?.Invoke(request);
         var cancellation = ct ?? TestContext.Current.CancellationToken;
         using var response = await client.SendAsync(request, cancellation);

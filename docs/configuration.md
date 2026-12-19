@@ -165,10 +165,10 @@ opaque values. Fixed headers can contain commas.
 A backend refusing discovery with 401 or 403 contributes no tools. Check
 the backend credentials and list again. If every eligible discovery fails
 operationally, retry the list later. A failed or timed-out call may already
-have executed. Check its effect before considering another call. Each portal
-call permits one backend tool invocation. If the backend requests another
-round of input, the portal returns an unsupported interaction error and
-does not send a continuation.
+have executed. Check its effect before considering another call. The portal
+never retries tool execution after a failure, cancellation or uncertain
+outcome. Only a complete, matching MCP success response can request a
+[continuation](#tool-call-continuations).
 
 For MCP 2026-07-28 tool calls, send the matching `Mcp-Param-*` header for
 each annotated argument with a non-null value. Use the
@@ -177,6 +177,53 @@ for values that cannot be represented directly. The portal returns HTTP
 400 and JSON-RPC code `-32020` for header mismatches before tool execution.
 List tools again to check the current schema. A tool with header annotations
 outside a chain of `properties` entries is excluded.
+
+## Tool call continuations
+
+A 2026-07-28 backend can use [multi round-trip requests](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr)
+during `tools/call`. For `input_required` with only `requestState`, the portal
+immediately sends the next request, even when the caller uses an older
+protocol. Each step repeats authenticated discovery and tool checks.
+Older backends can serve ordinary calls only.
+
+For client input, both peers must use 2026-07-28. The client must advertise
+`elicitation.form` or `elicitation: {}` on every step. Either bearer type
+works when the deployment has the [shared database and key ring](grant-storage.md).
+Direct-only deployments support immediate continuations only. The portal
+offers form elicitation for non-sensitive data. URL prompts, roots and
+sampling are unsupported. Connect only trusted backends. Check the backend
+code shown with each prompt and decline suspicious requests. Never enter
+passwords, tokens, API keys or payment details. Filtering common credential
+labels cannot detect all misleading prompts.
+
+Forms support up to 64 fields and a 64 KiB serialized flat schema with
+strings, numbers, integers, booleans and single or multi-select enums
+of up to 256 choices. Messages may contain up to 4096 characters.
+Review every answer before submitting. Send the original tool, arguments,
+parameter headers and mapped credentials again with a fresh request ID.
+Echo the opaque portal `requestState` once. Supply an `inputResponses` entry
+under each returned key with `accept` and valid content, `decline` or `cancel`.
+A prompt cancellation is a typed answer. Aborting the HTTP operation stops
+processing. Each response map belongs to this step alone. The gateway
+restores the original backend keys and echoes only the most recent backend
+state, when present. A replica change does not require starting over.
+
+Set these optional fields in `settings` in `defaults.json` or override
+either in a backend file.
+
+| Setting | Default | Range | Counts |
+| --- | ---: | ---: | --- |
+| `maxContinuationRounds` | 4 | 1–32 | Additional calls after the first dispatch |
+| `maxRequestedInputs` | 16 | 1–256 | Individual requested inputs across all rounds |
+
+The original backend `timeout` includes waiting for the user. The original
+`maxBytes` counts all backend response bytes including repeated negotiation,
+lists and results. Neither budget resets on another request or replica.
+Portal handles expire within ten minutes and before caller authority or
+the operation deadline can be exceeded. Allow enough time for user input
+when configuring interactive tools. Use the `Continuation`, `ContinuationStore`
+and `ContinuationLimit` operations in [telemetry](telemetry.md) to diagnose
+rounds, storage and limit failures without exposing prompts or answers.
 
 ## Catalog limits and paging
 
