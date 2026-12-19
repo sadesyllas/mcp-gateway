@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M10 — Refresh and recovery
-- **Next action:** Reviewer: review M10 with spec-review and verify [R33–R35](REVIEW.md) at `4c4d22e`.
-- **Blocker:** None. Fixes await independent verification.
-- **Verification:** Seven new regressions failed before the fixes. All 49 focused and 383 full Linux tests including Chromium, eight Python tests, Release, format, dependency and seeded log checks passed. [Live refresh](docs/cloudflare.md#refresh-on-2026-12-19) covered the unchanged successful exchange. The trial remains removed.
+- **Next action:** Use `spec-exec` to fix [R34](REVIEW.md) and rerun M10 checks before independent review.
+- **Blocker:** [R34](REVIEW.md) remains open. R33 and R35 are resolved.
+- **Verification:** At `eeb9d45`, 49 Linux refresh tests and eight Python tests passed. Nine of 13 independent probes passed. Four setup failures still deleted the grant. Verified the 383-test suite evidence and [supervised refresh](docs/cloudflare.md#refresh-on-2026-12-19).
 
 ## Tracking
 
