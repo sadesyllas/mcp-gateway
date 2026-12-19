@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11c — Common Entra return and browser handoff
-- **Next action:** Reviewer: review M11c with spec-review.
-- **Blocker:** None for M11c. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
-- **Verification:** Through 6091e98, Linux Release passed 458 tests including two-replica Chromium, format and package checks. Seven schema and 16 Python checks passed, plus direct, deployment and two-cycle dual-host Colima smoke tests. Live sign-in remains in M14.
+- **Next action:** Use spec-exec to fix [R48 and R49](REVIEW.md#m11c--common-entra-return-and-browser-handoff), rerun M11c checks and return for independent review.
+- **Blocker:** M11c findings remain. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
+- **Verification:** Through db7b646, 458 Release tests and schema, Python and Compose checks passed. Independent Chromium, race, policy and telemetry checks passed. Additional checks reproduced stale Entra returns and a missed TLS bundle mismatch.
 
 ## Tracking
 
