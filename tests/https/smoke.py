@@ -59,7 +59,7 @@ def check(folder):
     bindings = run("lsof", "-nP", "-iTCP:18443", "-sTCP:LISTEN", "-Fn", stdout=subprocess.PIPE).stdout
     assert [line for line in bindings.splitlines() if line.startswith(b"n")] == [b"n127.0.0.1:18443"]
     containers = compose(folder, "ps", "-q", stdout=subprocess.PIPE, text=True).stdout.split()
-    assert len(containers) == 3
+    assert len(containers) == 2
     for container in containers:
         published = run("docker", "--context", "colima", "port", container, stdout=subprocess.PIPE)
         assert not published.stdout

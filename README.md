@@ -9,9 +9,8 @@ Use only disposable credentials with those examples.
 Use [client setup and verification](docs/client-verification.md) for login,
 empty-catalog connections and logout. The [configuration guide](docs/configuration.md) covers validation, secrets,
 ingress trust and [direct authentication](docs/configuration.md#direct-entra-access).
-The local Compose stack starts
-Redis and PostgreSQL alongside it. The sample configuration is direct-only.
-Interactive portals use PostgreSQL to share OAuth state.
+The local Compose stack starts PostgreSQL alongside the portal. The sample configuration is direct-only.
+Interactive portals use PostgreSQL to share OAuth state and [protected backend grants](docs/grant-storage.md).
 The portal writes structured audit events and keeps framework request logging
 disabled. See [telemetry](docs/telemetry.md) to enable OTLP logs, traces and
 metrics and configure safe ingress logging.
@@ -29,8 +28,8 @@ search credential. Compose mounts the examples and each service's own secrets.
 Docker builds the portal with its own .NET SDK.
 
 ```sh
-export MCPKOSKINO_POSTGRES_PASSWORD="$(docker run --rm redis:8.8-alpine cat /proc/sys/kernel/random/uuid)"
-export MCPKOSKINO_SEARCH_TOKEN="Bearer $(docker run --rm redis:8.8-alpine cat /proc/sys/kernel/random/uuid)"
+export MCPKOSKINO_POSTGRES_PASSWORD="$(docker run --rm postgres:18-alpine cat /proc/sys/kernel/random/uuid)"
+export MCPKOSKINO_SEARCH_TOKEN="Bearer $(docker run --rm postgres:18-alpine cat /proc/sys/kernel/random/uuid)"
 docker compose up --build --wait
 docker compose ps
 ```
@@ -38,7 +37,7 @@ docker compose ps
 Open [liveness](http://127.0.0.1:8080/health/live) and
 [readiness](http://127.0.0.1:8080/health/ready) on the loopback interface.
 Set `MCPKOSKINO_PORT` before startup to use another local port.
-Redis and PostgreSQL have no published ports. Use this isolated stack only
+PostgreSQL has no published ports. Use this isolated stack only
 for local development.
 
 To stop the stack and discard its disposable volumes, run
@@ -56,7 +55,7 @@ Use stable .NET SDK 11.0.101 or a compatible 11.0.1xx patch.
 For an SDK unpacked into the ignored `.dotnet/` directory, set
 `export DOTNET_ROOT="$PWD/.dotnet" PATH="$PWD/.dotnet:$PATH"`.
 
-Tests start real Kestrel and use Docker for disposable Redis and PostgreSQL instances.
+Tests start real Kestrel and use Docker for disposable PostgreSQL instances.
 The browser test runs installed Google Chrome headlessly via Playwright. To use
 Playwright's installed Chromium instead, set `MCPKOSKINO_BROWSER_CHANNEL=chromium`.
 The browser uses an isolated profile and maps the test HTTPS domains to loopback.

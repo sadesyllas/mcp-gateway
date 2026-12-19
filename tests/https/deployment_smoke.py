@@ -160,8 +160,15 @@ def smoke(root):
     project = project_id(deployment)
     assert project != project_id(fixture)
     client = deployment / "client-secrets" / WORKLOAD
-    local("validate")
+    profile_paths = projected(root, graph, credentials)
+    # Keep the projected empty profile. Exercise a backend with the same four
+    # portal secrets and no additional service in the ordinary private profile.
+    shutil.copyfile(ROOT / "config/examples/backends/issues.json", graph / "backends/issues.json")
+    definition = json.loads(portal.read_text())
+    definition["backends"] = ["issues"]
+    portal.write_text(json.dumps(definition))
     try:
+        local("validate")
         local("up", "--deployment")
         assert not client.exists()
         client.write_bytes(workload)
@@ -172,8 +179,9 @@ def smoke(root):
         expected = {"portal": {"/app/config": graph, "/run/secrets/portal.pfx": fixture / "portal.pfx",
                                **{"/run/secrets/" + name: credentials / name for name in (
                                    PROXY, "oauth_database", "oauth_signing.pfx", "oauth_encryption.pfx")}},
-                    "postgres": {"/run/secrets/postgres_password": credentials / "postgres_password"},
-                    "redis": {}}
+                    "postgres": {"/run/secrets/postgres_password": credentials / "postgres_password"}}
+        assert set(run(*DOCKER, "ps", "--filter", "label=com.docker.compose.project=" + project,
+                       "--format", '{{.Label "com.docker.compose.service"}}').decode().splitlines()) == set(expected)
         for service, sources in expected.items():
             name = project + "-" + service + "-1"
             info, = json.loads(run(*DOCKER, "inspect", name))
@@ -183,8 +191,9 @@ def smoke(root):
             assert {m["Destination"]: Path(m["Source"]) for m in mounts} == sources
             assert not any(m["RW"] for m in mounts)
             run(*DOCKER, "logs", name)
-        mounts = projected(root, graph, credentials)
-        path_checks(root, project + "-portal", project + "_default", *mounts)
+        assert run(*DOCKER, "exec", project + "-postgres-1", "psql", "-U", "postgres", "-Atc",
+                   "SELECT count(*) FROM backend_auth.grants, backend_auth.logins") == b"0"
+        path_checks(root, project + "-portal", project + "_default", *profile_paths)
     finally:
         local("down", "--deployment")
     assert not (deployment / "tunnel.sock").exists()

@@ -50,7 +50,9 @@ caller-supplied IDs as untrusted. They confer no permissions.
 | `DirectAuthentication` or `ReferenceAuthentication` with `Unauthorized` | Missing or invalid credentials, token lifetime or revoked session. Obtain a fresh credential if necessary. |
 | `Policy` with `Forbidden` | Verify the current portal policy and assigned permissions. |
 | `Store` with `Unavailable` | Check PostgreSQL health. A direct JWT request may still succeed if its optional browser handoff could not be recorded. |
-| `Redis` with `Unavailable` | Check the [grant primary, TLS, ACL and shared key ring](grant-storage.md). Failed record authentication also prevents access. |
+| `Grants` with `Unavailable` | Check the [primary, backend schema and key ring](grant-storage.md). Record authentication failures also prevent access. |
+| `GrantCleanup` | Check removal counts in `portal.grants.removed` and the per-replica `portal.grants.backlog` gauge. A value of 1 means expired rows remain after a batch. Sustained backlog or failures warrant investigation. |
+| `LeaseContention` | A refresh lease is already held for a grant. Repeated contention can indicate slow provider responses. |
 | `Entra` or `ClientMetadata` with `Unavailable` or `Timeout` | Check the relevant HTTP dependency, DNS and TLS. |
 | `BackendDiscovery` with `Rejected` or `Forbidden` | Check required request fields and the configured credential. A backend can refuse discovery independently of portal login. |
 | `BackendDiscovery` or `BackendCall` with `Unavailable` or `Timeout` | Use the configured backend ID to check the service and timeout budget. A timed-out call may already have executed. |

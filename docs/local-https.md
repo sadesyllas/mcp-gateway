@@ -228,7 +228,7 @@ scripts/local_https.py validate
 
 The launcher also supplies the Mac UID and project ID. The controlled
 `up` and `down` use their own files. PostgreSQL gets only its password.
-Redis gets no credential mounts. To introduce a new backend or proxy
+Interactive backend grants use the existing database mount. To introduce a new backend or proxy
 credential, add the named file to the Compose top-level secrets and the
 portal's explicit list. For example, append `- search_token` to
 `services.portal.secrets` in [compose.deployment.yaml](../compose.deployment.yaml) and add this entry under

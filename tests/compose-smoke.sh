@@ -4,9 +4,9 @@ cd "$(dirname "$0")/.."
 
 # Isolate this run from a developer's Compose stack and choose a free host port.
 export MCPKOSKINO_PORT=0
-MCPKOSKINO_POSTGRES_PASSWORD=$(docker run --rm redis:8.8-alpine cat /proc/sys/kernel/random/uuid)
+MCPKOSKINO_POSTGRES_PASSWORD=$(docker run --rm postgres:18-alpine cat /proc/sys/kernel/random/uuid)
 export MCPKOSKINO_POSTGRES_PASSWORD
-MCPKOSKINO_SEARCH_TOKEN="Bearer seeded-$(docker run --rm redis:8.8-alpine cat /proc/sys/kernel/random/uuid)"
+MCPKOSKINO_SEARCH_TOKEN="Bearer seeded-$(docker run --rm postgres:18-alpine cat /proc/sys/kernel/random/uuid)"
 export MCPKOSKINO_SEARCH_TOKEN
 
 smoke_compose() {

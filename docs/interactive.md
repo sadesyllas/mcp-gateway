@@ -106,8 +106,8 @@ authorization and cookie headers, forms and response bodies in ingress logs.
   PKCS#12 files in the protected secret mount. The encryption certificate
   also protects the ASP.NET Core Data Protection keys in PostgreSQL.
 - Mount the Entra client secret file for each configured proxy registration.
-- For interactive OAuth backends, configure [Redis grant storage](grant-storage.md)
-  with a separate TLS endpoint and restricted credentials.
+- For interactive OAuth backends, use [PostgreSQL grant storage](grant-storage.md)
+  with the same database mount and protected key ring.
 
 Run [configuration validation](configuration.md#validate-a-deployment).
 Startup applies the checked-in EF migration and synchronizes client rows before
@@ -128,7 +128,7 @@ Expired interactions are unusable immediately and cleared during subsequent
 writes. Schedule removal of expired token records and orphaned authorizations
 using the OpenIddict managers after the required audit retention period.
 Preserve revocations while a dependent credential could still be presented.
-After data loss or a stale restore, keep traffic closed. Invalidate affected
+After data loss or a stale restore, follow the [recovery procedure](grant-storage.md#recovery) with traffic closed. Invalidate affected
 sessions, tokens and transactions before reopening, or provision an empty
 authorization database with new keys and require all clients to sign in again.
 

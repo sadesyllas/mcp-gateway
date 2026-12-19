@@ -1,69 +1,81 @@
 # Backend grant storage
 
-An interactive portal with at least one `interactiveOAuth` backend requires
-Redis 8 and the [shared PostgreSQL key ring](interactive.md#shared-state-and-rollout).
-Empty and direct-only portals need no additional secrets. The storage adapter
-does not by itself enable the backend sign-in flow.
+An interactive portal with an `interactiveOAuth` backend uses the existing
+`oauth_database` file and [protected PostgreSQL key ring](interactive.md#shared-state-and-rollout).
+Keep the same portal secret mounts in Compose and OpenShift. Empty catalogs
+and direct-only deployments need no additional secrets. The storage adapter
+alone does not enable provider sign-in.
 
-## Provision a primary
+## Provision and migrate
 
-Use a dedicated Redis 8 primary on a private network with TLS, a certificate
-valid for its DNS name and a CA trusted by the portal container. Keep clocks
-synchronized. Disable access through the default user and restrict the portal
-ACL to its own prefix. For example, assign a dedicated user the following
-permissions in addition to its separately provisioned password.
+Use one dedicated database on a writable PostgreSQL primary. Keep application
+and primary clocks synchronized. In deployment require authenticated TLS
+(`SSL Mode=VerifyFull` with the primary's DNS name and trusted CA), restrict
+network and database access to the portal and administrators, and encrypt
+disks and backups. Never send reads to a lagging replica. The disposable
+Compose network and synthetic credentials are for local testing only.
 
-```text
-~grants:v1:* +ping +echo +hello +info +client|setinfo +client|setname +eval +evalsha +time +hget +hmget +hset +hsetex +hdel +del +pexpireat +pexpiretime
-```
+Run [validation](configuration.md#validate-a-deployment), drain older replicas,
+then start one new replica before scaling out. The existing OAuth migration
+and key ring remain in the default schema. The separate
+[grant migrations](../src/Libraries/MCPKoskino.Grants/Migrations) run at
+startup and keep their own history in `backend_auth`. The database login
+needs schema creation and migration privileges during setup, and read and
+write access to both sets of tables. Restrict other users' schema privileges.
+Readiness checks the required tables. Inspect migration failures and
+dependency telemetry before reopening traffic.
 
-Mount a read-only file named `redis_connection` in the portal's
-`SecretDirectory`. The JSON below uses synthetic values. TLS and server
-identity verification are mandatory.
+## Lifecycle
 
-```json
-{"host":"grants.example.org","port":6380,"user":"portal","password":"replace-with-a-private-value"}
-```
-
-For local Compose, supply a TLS-enabled Redis endpoint reachable by the
-portal container. Add a portal-only secret mount to the private override at
-the selected secret directory. The default development Redis is a disposable
-plaintext dependency and cannot store interactive credentials through this
-adapter. The integration suite provisions a separate TLS Redis with synthetic
-certificates and an isolated client trust configuration. On OpenShift, add the
-file to the portal's ExternalSecret mapping and mount it with the other
-[portal secrets](configuration.md#openshift-file-mounts). Restart all replicas
-after changing credentials. Run `--validate` to check the file. Readiness
-checks connectivity to the primary when grant storage is configured.
-
-## Lifecycle and recovery
-
-Each portal, delegated principal and backend ID owns one opaque Redis hash.
-The protected grant, client permissions and single-use transactions are
-distinct fields. Replacing a grant removes previous approvals. A transaction
-lasts at most ten minutes, bounded by the initiating caller's expiry and any
-shorter remaining key lifetime. A disconnected, expired or evicted grant
-requires a new login. A Redis or key-ring error makes the operation unavailable.
+Each delegated principal, portal and backend ID owns one opaque row in
+`backend_auth.grants`. Separate protected fields hold credentials and client
+approvals. Replacing the account or scopes starts a new generation and
+invalidates other approvals. A transaction in `backend_auth.logins` lasts
+at most ten minutes, bounded by the initiating caller's expiry and any
+shorter remaining grant lifetime. A single-use receipt replaces its verifier
+during provider exchange. Disconnect removes the grant and pending actions.
+Portal session expiry is independent.
 
 The session ends after `maxSessionTime` (24 hours by default). A successful
 credential write resets `storageTtl` (the session cap by default), subject to
 the original deadline, known provider expiry and access expiry when refresh
-is impossible. Reads and approvals do not reset it. Credentials require a
-validated access expiry. Preserve the PostgreSQL key ring and its wrapping
-certificates through [rotation](interactive.md#shared-state-and-rollout)
-until all dependent grants, transactions and sessions have ended.
+is impossible. Reads, approvals and refresh leases do not reset it. Credentials
+require validated access expiry. Expired state immediately loses authority.
+Each replica removes up to 100 expired rows per table per pass, every minute
+or after one second while [backlog remains](telemetry.md). Lease takeover
+fences late successes and revocations. Treat a lost rotation as uncertain
+until the provider establishes safe reuse.
 
-Drain all replicas before changing destination, identity, lifetime or trust
-settings. Changed bindings prevent reading previous grants. If reverting to an
-earlier configuration could restore old access, purge affected state before
-the change. Keep grants and consent out of application logs, Redis command
-traces and support bundles.
+Preserve the key ring and wrapping certificates through
+[rotation](interactive.md#shared-state-and-rollout). Drain before changing
+destination, identity, lifetime or trust settings. Purge affected grants and
+pending logins before any rollback that might restore old access. Keep
+credentials, database parameters and payloads out of traces, logs and
+support bundles.
 
-After a failover or restore that may have lost acknowledged changes, block
-traffic and stop all writers. Fence the former primary and provision an empty
-dedicated Redis instance or remove every key under `grants:v1:*` with a
-separate administrative identity. Verify the namespace is empty on the
-authoritative primary before restarting any replicas. Follow the separate
-PostgreSQL recovery procedure if portal state was also affected. Require new
-connections and consent. Never serve from a stale replica or restore a grant
-backup over active state.
+## Recovery
+
+If a restore or failover could have lost acknowledged changes, keep traffic
+closed. Stop all writers and fence the former primary. Restore in isolation.
+Verify that the target is the designated writable primary. A successful
+health probe alone cannot establish that the restored state is current.
+
+For database-wide uncertainty, treat all sessions and grants as affected.
+The [offline recovery script](../scripts/invalidate-restored-state.sql)
+**permanently deletes** all grants, approvals, leases, pending transactions,
+portal tokens, codes, authorizations and Data Protection keys in this database.
+It expects both schemas with the default OAuth table locations. Retain a
+protected offline backup for incident investigation. With an administrative
+connection to the isolated target, run
+
+```sh
+psql -X -v ON_ERROR_STOP=1 -f scripts/invalidate-restored-state.sql
+```
+
+Require a successful exit and `invalidated = t` on the authoritative primary.
+If verification fails, keep traffic closed. Check the client registrations,
+policy, mounts and signing credentials against current configuration. Restart
+every replica so none can use cached keys. Check readiness and confirm a
+previous reference, authorization code and login state fail. Reopen only
+after those checks pass. Require fresh authorization and consent. Never
+restore older keys or data over a serving installation.
