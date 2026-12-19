@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11b — Portal mappings and tool policy
-- **Next action:** Reviewer: review M11b with spec-review.
-- **Blocker:** None for M11b. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
-- **Verification:** 34a269e passed Linux Release restore/build, 448 tests with Chromium and PostgreSQL, format, dependency and telemetry checks, 7 schema/editor/loader tests and 3 synthetic client tests. Docker image inventory unchanged.
+- **Next action:** Have spec-exec fix [R46 and R47](REVIEW.md#m11b--portal-mappings-and-tool-policy), rerun M11b checks and return to spec-review.
+- **Blocker:** M11b review findings R46 and R47. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
+- **Verification:** At 5c569ed, Linux review checks passed 119 of 123. Four added checks failed on rollback and stale login status. Docker image inventory unchanged.
 
 ## Tracking
 

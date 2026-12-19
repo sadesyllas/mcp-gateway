@@ -1,9 +1,9 @@
 # REVIEW — open and resolved findings
 
-> **Open finding** [R45](#r45--slow-grant-checks-can-occupy-every-reference-slot) for M12.
+> **Open findings** [R46 and R47](#m11b--portal-mappings-and-tool-policy) for M11b and [R45](#r45--slow-grant-checks-can-occupy-every-reference-slot) for M12.
 > The twelve resolved findings remain under [D040](DECISIONS.md).
 
-**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M12 through `718c0e9`
+**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `5c569ed`, M12 through `718c0e9`
 **Reviewer:** Codex
 **Date:** 2026-12-19
 
@@ -84,6 +84,24 @@
 - **Problem:** Completion suggested literal values for sensitive headers, credentials incompatible with the selected OAuth registration and delegated scopes for application policies.
 - **Resolution:** Verified that completion follows the selected header, registration and caller kind in both workspaces. Public literals, mounted secret references and delegated scopes remain available where permitted. The editor and draft 2020-12 validator agreed on 68 additional valid and invalid combinations.
 - **Status:** resolved
+
+## M11b — Portal mappings and tool policy
+
+### R46 — Rolling back the assignment list revives rejected browser actions and cursors
+
+- **Severity:** major
+- **Where:** `src/Libraries/MCPKoskino.Grants/MappingRevisions.cs:49–58`, `src/Libraries/MCPKoskino.OAuth/InteractionStore.cs:106–111,127–145`, `src/Libraries/MCPKoskino.Gateway/CatalogPage.cs:27–40`
+- **Problem:** The portal digest repeats whenever the same ordered set of surviving assignment revisions returns. In a controlled PostgreSQL test, a user started an OAuth login with `["search"]`. After a drained restart with `["search","issues"]`, the callback returned 400 without an exchange. After restoring `["search"]`, that same callback and browser binding returned 302, exchanged once and created an approved grant. In a separate fixed-header test, a cursor rejected during the same change returned the next page after rollback and sent two backend requests.
+- **Resolution:** Retire the previous portal binding whenever its ordered assignments change, including additions, removals and reorderings. Verify across restarts and replicas that superseded callbacks, forms, direct pending requests and cursors stay rejected after rollback, with no exchange, approval or stale page. Keep unchanged assignments' existing approvals, other portals and equivalent shorthand working. Keep the [cutover instructions](docs/grant-storage.md#mapping-changes) accurate.
+- **Status:** open
+
+### R47 — Management shows a pending login that the portal already rejects
+
+- **Severity:** minor
+- **Where:** `src/Libraries/MCPKoskino.Grants/PostgresGrant.cs:34–37,137–143`, `src/Libraries/MCPKoskino.OAuth/BackendWizard.cs:147–155`
+- **Problem:** The login lookup uses only the individual assignment revision. After adding a second assignment during a first login to `search`, the portal rejected the original callback but `InspectAsync` still reported a pending login. A fresh management visit displayed “A connection attempt is pending” for that disconnected backend.
+- **Resolution:** Check the same ordered portal binding for login status and callback eligibility. Verify after a sibling mapping change that the obsolete attempt disappears immediately, a fresh login appears and completes once, and unrelated active logins remain visible.
+- **Status:** open
 
 ## M12 — Replica resilience and capacity
 
