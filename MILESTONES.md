@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M3b — Private local environment and configurable mounts
-- **Next action:** Reviewer: review M3b with spec-review. Keep M4 paused until the user’s ping.
-- **Blocker:** None for M3b. M4 [live client checks](docs/client-verification.md) still depend on [B001](DECISIONS.md).
-- **Verification:** Migration, hidden prompts, Mac tests, Compose, both Colima HTTPS suites and projected mounts passed. Solution checks passed with 181 tests.
+- **Next action:** Have spec-exec fix [R15 and R16](REVIEW.md), then request M3b re-review. Keep M4 paused until the user’s ping.
+- **Blocker:** [M3b mount isolation](REVIEW.md). M4 [live client checks](docs/client-verification.md) still depend on [B001](DECISIONS.md).
+- **Verification:** Solution checks (181 tests), 9 profile and Mac tests, Compose and both HTTPS suites passed. Additional Colima isolation checks failed.
 
 ## Tracking
 
