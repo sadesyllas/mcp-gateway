@@ -108,4 +108,18 @@ The user confirmed **Minimal** and the intended personal account privately.
 The grant, exact filtered list and one read-only call passed. The trial's
 effective `allowAll` was already `false`. Making that setting explicit preserves
 the verified policy. Controlled tests cover permissive shared defaults.
-Refresh and reconnection at expiry require separate verification.
+
+### Refresh on 2026-12-19
+
+At 17:43 UTC the same CPython 3.14.6 client used MCP 2026-07-28 and the
+original portal registration. The user signed in to Entra again and approved
+the retained connection. The original grant had been established more than
+two hours earlier. The probe left its deadlines unchanged.
+
+The portal recorded one successful refresh before returning the exact three
+permitted tools. The single read-only `cf__whoami` call succeeded. The
+protected registration count remained one. No new Cloudflare authorization
+or additional permissions were needed. The provider granted refresh, so
+[controlled tests](../tests/MCPKoskino.Portal.Host.Tests/OAuthTests.Refresh.cs)
+cover reconnection when it is withheld. The isolated local volume, temporary
+profile, listeners, containers, network and local image were removed.

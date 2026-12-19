@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M10 — Refresh and recovery
-- **Next action:** Implementer to resume the [supervised Cloudflare check](DECISIONS.md) under B003 with the original client. Purge D035 after verification or when unusable.
-- **Blocker:** The probe expired before Entra sign-in. The user must approve the existing connection and finish portal authorization. Exact grant cutoff unknown.
-- **Verification:** Release, format, dependency and seeded log checks, 372 Linux tests including Chromium and eight Python tests passed. Trial offline, listeners closed and image removed. Live refresh or reconnection pending.
+- **Next action:** Reviewer: review M10 with spec-review.
+- **Blocker:** None.
+- **Verification:** Release, format, dependency and seeded log checks, 372 Linux tests including Chromium and eight Python tests passed. [Live Cloudflare refresh](docs/cloudflare.md#refresh-on-2026-12-19), filtered list and one read-only call passed. D035 cleanup verified.
 
 ## Tracking
 
@@ -26,7 +26,7 @@
 | M8 | PostgreSQL grants and deadlines | ✅ | ✅ | ✅ |
 | M8a | MCP tool call continuations | ✅ | ✅ | ✅ |
 | M9 | One interactive backend | ✅ | ✅ | ✅ |
-| M10 | Refresh and recovery | ✅ | ⬜ | ⬜ |
+| M10 | Refresh and recovery | ✅ | ✅ | ⬜ |
 | M11 | Sequential connections and logout | ⬜ | ⬜ | ⬜ |
 | M12 | Replica resilience and capacity | ⬜ | ⬜ | ⬜ |
 | M13 | Docker and OpenShift delivery | ⬜ | ⬜ | ⬜ |
