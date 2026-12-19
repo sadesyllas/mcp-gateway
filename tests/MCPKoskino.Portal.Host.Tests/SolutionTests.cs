@@ -12,6 +12,7 @@ public sealed class SolutionTests
     [InlineData(typeof(Gateway.ToolGateway), "MCPKoskino.Gateway")]
     [InlineData(typeof(Product), "MCPKoskino.Core")]
     [InlineData(typeof(Identity.PortalAccess), "MCPKoskino.Identity")]
+    [InlineData(typeof(Redis.GrantStorage), "MCPKoskino.Redis")]
     [InlineData(typeof(OAuth.OAuthProxy), "MCPKoskino.OAuth")]
     [InlineData(typeof(PortalConfiguration), "MCPKoskino.Configuration")]
     [InlineData(typeof(Observability.PortalTelemetry), "MCPKoskino.Observability")]

@@ -106,6 +106,8 @@ authorization and cookie headers, forms and response bodies in ingress logs.
   PKCS#12 files in the protected secret mount. The encryption certificate
   also protects the ASP.NET Core Data Protection keys in PostgreSQL.
 - Mount the Entra client secret file for each configured proxy registration.
+- For interactive OAuth backends, configure [Redis grant storage](grant-storage.md)
+  with a separate TLS endpoint and restricted credentials.
 
 Run [configuration validation](configuration.md#validate-a-deployment).
 Startup applies the checked-in EF migration and synchronizes client rows before

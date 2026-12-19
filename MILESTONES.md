@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M8 — Redis grants and deadlines
-- **Next action:** Wire protected Redis into the host and verify replica key rotation.
+- **Next action:** Run Linux solution checks and verify Docker cleanup.
 - **Blocker:** None.
-- **Verification:** Release build and ten focused Redis tests passed. Linux solution checks pending.
+- **Verification:** Ten Redis and two Linux host tests passed, including TLS, restricted ACLs and key rotation.
 
 ## Tracking
 

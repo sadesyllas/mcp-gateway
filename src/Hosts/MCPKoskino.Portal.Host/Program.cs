@@ -5,6 +5,7 @@ using MCPKoskino.Configuration;
 using MCPKoskino.Core;
 using MCPKoskino.Identity;
 using MCPKoskino.OAuth;
+using MCPKoskino.Redis;
 using ModelContextProtocol.AspNetCore;
 using ModelContextProtocol.Protocol;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -20,7 +21,7 @@ public static class Program
         if (args is ["--validate", ..])
         {
             var builder = CreateBuilder(args[1..]);
-            if (Load(builder.Configuration, out _, out _) is null)
+            if (Load(builder, out _, out _) is null)
                 return 1;
             Console.WriteLine($"{Product.Name} configuration valid");
             return 0;
@@ -41,16 +42,20 @@ public static class Program
         return builder;
     }
 
-    private static PortalConfiguration? Load(IConfiguration configuration, out string? failure,
+    private static PortalConfiguration? Load(WebApplicationBuilder builder, out string? failure,
         out OAuthCredentials? credentials)
     {
         credentials = null;
         try
         {
+            var configuration = builder.Configuration;
             var directory = configuration["SecretDirectory"] ?? "/run/secrets";
             var graph = ConfigurationLoader.Load(configuration["ConfigDirectory"] ?? "config", directory);
             if (graph.Portals.Values.Any(p => p.OAuth is not null))
+            {
                 credentials = OAuthCredentials.Load(directory);
+                builder.Services.AddRedisGrants(graph, directory);
+            }
             foreach (var warning in graph.Warnings)
                 Console.Error.WriteLine(warning);
             failure = null;
@@ -69,7 +74,7 @@ public static class Program
     {
         var builder = CreateBuilder(args);
         builder.Services.AddSingleton(_ => new PortalTelemetry(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]));
-        var graph = Load(builder.Configuration, out var failure, out var credentials);
+        var graph = Load(builder, out var failure, out var credentials);
         if (graph is not null)
         {
             builder.Services.AddSingleton(graph);
@@ -141,8 +146,9 @@ public static class Program
             app.MapMcp("/mcp").RequireAuthorization(DirectEntra.Policy);
         }
         app.MapGet("/health/live", () => Results.Text($"{Product.Name} live")).WithMetadata(new Probe());
-        app.MapGet("/health/ready", (IHostApplicationLifetime lifetime) =>
-            failure is not null || lifetime.ApplicationStopping.IsCancellationRequested
+        app.MapGet("/health/ready", async (IHostApplicationLifetime lifetime, CancellationToken ct) =>
+            failure is not null || lifetime.ApplicationStopping.IsCancellationRequested ||
+                !await GrantStorage.ReadyAsync(app.Services, ct)
                 ? Results.Text(failure, statusCode: StatusCodes.Status503ServiceUnavailable)
                 : Results.Text($"{Product.Name} ready")).WithMetadata(new Probe());
 
