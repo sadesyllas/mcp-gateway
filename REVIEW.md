@@ -1,9 +1,9 @@
-# REVIEW — resolved findings
+# REVIEW — open and resolved findings
 
-> **No open findings.** The reviewer verified closure of all seven M10 and M11
-> findings. The review record is preserved under [D040](DECISIONS.md).
+> **Open findings.** M11a has [R40 and R41](#m11a--json-schemas-and-configuration-examples).
+> The resolved M10 and M11 findings are preserved under [D040](DECISIONS.md).
 
-**Review scope:** M10 through `e488e4d`, M11 through `65d9786`
+**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `414ce96`
 **Reviewer:** Codex
 **Date:** 2026-12-19
 
@@ -66,3 +66,21 @@
 - **Problem:** A rejected callback could leave an unusable login receipt visible as a pending connection until expiry.
 - **Resolution:** Verified six rejection cases on two replicas. Each retired its own receipt and rejected replay without a provider exchange. Management showed only live attempts and preserved existing grants and approvals.
 - **Status:** resolved
+
+## M11a — JSON Schemas and configuration examples
+
+### R40 — A definition named defaults.json selects two schemas
+
+- **Severity:** minor
+- **Where:** `.vscode/settings.json:3–9`, `tests/schema/editor.test.mjs:77–102`
+- **Problem:** The defaults association also matches `backends/defaults.json`, `policies/defaults.json` and `portals/defaults.json`. All three passed `--validate` with ID `defaults` in a synthetic graph. In both the checkout and a copied workspace, the JSON language service rejected their required `id` and suggested `trustedProxies`.
+- **Resolution:** Select only the intended schema for each of these legal paths. Test all three and the graph's own `defaults.json` in both workspaces, including completion and diagnostics for valid and invalid files.
+- **Status:** open
+
+### R41 — Completion offers fields forbidden by the selected option
+
+- **Severity:** minor
+- **Where:** `config/schema.json:107–136,195–229,281–314`, `tests/schema/editor.test.mjs:69–102`
+- **Problem:** After selecting `Authorization`, the editor offers a literal `value` alongside the required `secret`. It also suggests `clientId` and `clientSecret` for dynamic OAuth, `clientSecret` for metadata registration and `requiredScopes` for application policies. These choices lead to invalid configurations even though the editor offers them after the relevant selections.
+- **Resolution:** Guide completion by the selected header, registration and caller kind. Test that the language service offers valid choices and omits the forbidden fields in these contexts, retains valid alternatives such as a public header literal and delegated scopes, and still diagnoses invalid combinations.
+- **Status:** open

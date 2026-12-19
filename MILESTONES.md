@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11a — JSON Schemas and configuration examples
-- **Next action:** Reviewer: review M11a with `spec-review`.
-- **Blocker:** None.
-- **Verification:** At `c82a96b`, Linux Release, 419 tests, format, dependency and seeded log checks, five [configuration checks](docs/configuration.md#check-the-examples) and 14 Python tests passed. An intermittent missing OTLP label in `EntraTests.Telemetry.cs:100` passed on full rerun and three isolated runs. Docker images unchanged.
+- **Next action:** Have `spec-exec` fix [R40 and R41](REVIEW.md#m11a--json-schemas-and-configuration-examples) and return M11a for re-review.
+- **Blocker:** Open M11a findings.
+- **Verification:** At `414ce96`, Linux Release, 83 configuration tests and five [configuration checks](docs/configuration.md#check-the-examples) passed. Extra editor checks reproduced both findings in the checkout and a copied workspace.
 
 ## Tracking
 
