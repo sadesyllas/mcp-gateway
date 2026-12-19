@@ -183,4 +183,50 @@ public sealed partial class EntraTests
             }
         }
     }
+
+    [Fact]
+    public async Task ContinuationSseRequiresValidNotificationsAndOneCompleteTerminalEvent()
+    {
+        await using var target = new WireBackend();
+        await using var portal = await StartBackend(target);
+        using var client = BackendHttp(portal);
+        var token = Token();
+        foreach (var scenario in new[] { "missing", "version", "params", "id", "multiple", "unfinished", "comment", "progress" })
+        {
+            target.Messages.Clear();
+            target.Intercept = async (m, http, n) =>
+            {
+                if (m.Method != "tools/call" || n != 1)
+                    return false;
+                var terminal = "data: " + new JsonObject
+                {
+                    ["jsonrpc"] = "2.0", ["id"] = m.Body["id"]!.DeepClone(), ["result"] = JsonNode.Parse(More)
+                }.ToJsonString() + "\r\n\r\n";
+                var notification = JsonNode.Parse("""
+                    {"jsonrpc":"2.0","method":"notifications/progress","params":{"progressToken":"step","progress":10}}
+                    """)!.AsObject();
+                switch (scenario)
+                {
+                    case "missing": notification.Remove("jsonrpc"); break;
+                    case "version": notification["jsonrpc"] = "1.0"; break;
+                    case "params": notification["params"] = 1; break;
+                    case "id": notification["id"] = 1; break;
+                }
+                var stream = scenario switch
+                {
+                    "multiple" => terminal + terminal,
+                    "unfinished" => terminal + "data: {}\n: keepalive\n",
+                    "comment" => terminal + ": keepalive\n",
+                    _ => $"data: {notification.ToJsonString()}\n\n{terminal}"
+                };
+                http.Response.ContentType = "text/event-stream";
+                await http.Response.WriteAsync(stream, http.RequestAborted);
+                return true;
+            };
+            var accepted = scenario is "comment" or "progress";
+            var response = await WireBackend.SendAsync(client, token, "find__search");
+            Assert.NotNull(response[accepted ? "result" : "error"]);
+            Assert.Equal(accepted ? 2 : 1, target.Calls.Count());
+        }
+    }
 }

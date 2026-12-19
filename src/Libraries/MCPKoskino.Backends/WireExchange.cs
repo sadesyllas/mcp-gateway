@@ -34,12 +34,34 @@ internal sealed class WireExchange(JsonObject request, bool dispatching)
 
     private static StringContent Json(JsonNode node) => new(node.ToJsonString(), Encoding.UTF8, "application/json");
 
-    // SseParser ignores an incomplete trailing event. Require the blank
-    // line terminating the final event, including on a clean transport EOF.
+    // SseParser discards unfinished events at EOF. Require a blank line
+    // after event fields, but allow trailing comments with any SSE line ending.
     private static bool CompleteEvent(MemoryStream body)
     {
-        var bytes = body.GetBuffer().AsSpan(0, (int)body.Length);
-        return bytes.EndsWith("\n\n"u8) || bytes.EndsWith("\n\r\n"u8) || bytes.EndsWith("\r\r"u8);
+        ReadOnlySpan<byte> bytes = body.GetBuffer().AsSpan(0, (int)body.Length);
+        var pending = false;
+        while (!bytes.IsEmpty)
+        {
+            var end = bytes.IndexOfAny((byte)'\r', (byte)'\n');
+            if (end < 0)
+                return !pending && bytes[0] == ':';
+            if (end == 0)
+                pending = false;
+            else if (bytes[0] != ':')
+                pending = true;
+            bytes = bytes[(end + (bytes[end..].StartsWith("\r\n"u8) ? 2 : 1))..];
+        }
+        return !pending;
+    }
+
+    private static bool IsNotification(JsonObject message)
+    {
+        const string prefix = "notifications/";
+        return (string?)message["jsonrpc"] == "2.0" &&
+            (string?)message["method"] is { } method && method.StartsWith(prefix, StringComparison.Ordinal) &&
+            method.Length > prefix.Length && !message.ContainsKey("id") &&
+            !message.ContainsKey("result") && !message.ContainsKey("error") &&
+            (!message.ContainsKey("params") || message["params"] is JsonObject);
     }
 
     internal async Task<JsonObject?> ReceiveAsync(HttpResponseMessage response, Stream stream, CancellationToken ct)
@@ -63,8 +85,7 @@ internal sealed class WireExchange(JsonObject request, bool dispatching)
                 {
                     if (item.EventType != "message" || item.Data is not JsonObject message || envelope != null)
                         throw new InvalidDataException();
-                    if (((string?)message["method"])?.StartsWith("notifications/", StringComparison.Ordinal) == true &&
-                        !message.ContainsKey("id") && !message.ContainsKey("result") && !message.ContainsKey("error"))
+                    if (IsNotification(message))
                         continue;
                     envelope = message;
                 }
