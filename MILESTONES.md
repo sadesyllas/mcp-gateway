@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M9 — One interactive backend
-- **Next action:** Implementer: after admin approval, repeat the [supervised trial](docs/atlassian.md) with a different backend identity and confirm site, list and permitted call.
-- **Blocker:** B002 — Atlassian organization policy blocked the HTTPS callback at consent. No grant, live list or call.
-- **Verification:** Entra and live v2 registration passed. Release, format, dependency checks, 325 Linux tests including Chromium and two Python tests passed. Trial removed.
+- **Next action:** The implementer should reassess Done and Tested against revised M9, then prepare the Cloudflare profile and supervised check.
+- **Blocker:** None for implementation. Live verification requires the user's Cloudflare consent. [B002](DECISIONS.md) applies only to optional Atlassian checks.
+- **Verification:** Pre-change Release, format, dependency checks, 325 Linux tests including Chromium and two Python tests passed. Cloudflare metadata checked. Live OAuth, list and call pending.
 
 ## Tracking
 
@@ -170,11 +170,18 @@ Use M7's shared endpoint with synthetic OAuth grants for the same principal on A
 
 ## M9 — One interactive backend
 
-**Scope.** Connect the browser to the authenticated caller, obtain consent, complete one backend authorization and use M8’s PostgreSQL grant for discovery, execution and M8a continuations.
+**Scope.** Connect the browser to the authenticated caller, obtain consent, complete one backend authorization and use M8’s PostgreSQL grant for discovery, execution and M8a continuations. Add a sanitized [Cloudflare profile](SPEC.md#live-backend-acceptance) and a supervised check with setup and teardown instructions. Update README and client guidance. Keep the Atlassian integration, example, tests and [verification history](docs/atlassian.md). Its live trial is optional.
 
-**Acceptance criteria.** The same authorized user can complete the flow on another replica. Consume backend authorization state once before provider exchange and commit conditionally afterward, without holding database locks during the exchange. Only an approved client can use the current grant on each round. Skipping and cancellation leave no new credential. Managed backend tokens remain server-side. The backend account may have a different email and subject from the Entra user.
+**Acceptance criteria.**
 
-**Required tests.** Use browser automation, a controlled OAuth provider and an MCP backend. Verify exact redirects, S256, issuer, resource and scopes, browser binding, CSRF, expired and replayed state, mismatched initiating portal tenant or user, independent backend account, denied consent, client switching, token injection and sanitized callbacks. Race callback completion with replacement and disconnect. Check grant expiry, withdrawn consent and login expiry between rounds, including a replica switch. Verify [Atlassian v2](SPEC.md#first-live-backend) path-specific discovery, client registration, approved callback and site selection, then complete a real read-only list and permitted call with a different backend identity.
+- The same authorized user can complete the flow on another replica. Consume backend authorization state once before provider exchange and commit conditionally afterward, without holding database locks during the exchange. Only an approved client can use the current grant on each round. Skipping and cancellation leave no new credential. Managed backend tokens remain server-side.
+- Use backend ID `cloudflare` on the existing `atlassian-mcp` development portal without renaming it or changing its Entra registration. The user connects their personal Cloudflare account independently of Entra. No match of email or subject is required. Apply the minimum OAuth permissions and exact tool policy in the spec. Record only sanitized evidence.
+
+**Required tests.**
+
+- Use browser automation, a controlled OAuth provider and an MCP backend. Verify exact redirects, S256, issuer, resource and scopes, browser binding, CSRF, expired and replayed state, mismatched initiating portal tenant or user, independent backend account, denied consent, client switching, token injection and sanitized callbacks. Race callback completion with replacement and disconnect. Check grant expiry, withdrawn consent and login expiry between rounds, including a replica switch.
+- Model the Cloudflare metadata and minimum consent. Test the two baseline read scopes alone and with explicitly configured `offline_access` advertised only by the issuer. Reject that additional scope if the issuer does not advertise it. Reject unauthorized expansion. Check that only `whoami`, `search` and `docs` can appear and that direct calls to `execute` and all unlisted tools fail without dispatch. Seed personal data in provider and tool responses and verify its absence from logs, telemetry and check output.
+- Through the existing HTTPS portal, verify real Cloudflare resource and issuer discovery, public registration, the exact `/signin-backend/cloudflare` callback, interactive consent and grant. List the filtered tools and successfully invoke a permitted read-only tool. Confirm the account privately. Record client version, protocol, registration method and outcomes without personal details or results. A registration alone cannot pass this check.
 
 ## M10 — Refresh and recovery
 
@@ -182,7 +189,7 @@ Use M7's shared endpoint with synthetic OAuth grants for the same principal on A
 
 **Acceptance criteria.** Concurrent consumers re-read the winning refresh. Hold no transaction or database lock during provider calls. Commit only with the live lease, fencing token, grant generation and version. Discard stale successes and failures. Require recovery when rotation is uncertain and safe reuse cannot be established. Healthy grants survive transient failures. Expired and revoked grants cannot dispatch calls or refresh past their deadline. Ambiguous writes cannot restore deleted access. A backend failure never causes a portal login loop.
 
-**Required tests.** Race two replicas against a rotating provider with and without refresh tokens. Inject slow responses past lease or session expiry, owner crash, lost response, invalid grant, provider 403, PostgreSQL interruption, ambiguous commit, lease takeover, disconnect and replacement login. Verify unrelated writes and disconnect can proceed during a stalled provider call. Count exchanges and tool executions, including expiry during a continuation. A refresh never replays a dispatched call. Check reconnect guidance, lease telemetry and stored deadlines after each transition.
+**Required tests.** Race two replicas against a rotating provider with and without refresh tokens. Inject slow responses past lease or session expiry, owner crash, lost response, invalid grant, provider 403, PostgreSQL interruption, ambiguous commit, lease takeover, disconnect and replacement login. Verify unrelated writes and disconnect can proceed during a stalled provider call. Count exchanges and tool executions, including expiry during a continuation. A refresh never replays a dispatched call. Check reconnect guidance, lease telemetry and stored deadlines after each transition. Verify Cloudflare refresh when granted. If withheld, verify reconnection at expiry without requesting broader privileges.
 
 ## M11 — Sequential connections and logout
 
@@ -192,11 +199,11 @@ Use M7's shared endpoint with synthetic OAuth grants for the same principal on A
 
 **Required tests.** Run multi-backend browser scenarios across replicas, including a failed middle provider, a second client, portal sign-out, repeated login, replacement account, concurrent tabs, revocation failure and clients with and without interactive extensions. Race logout and disconnect with callbacks, refresh and continuation. Check both storage areas, rejected stale writes and visible tools after each action. Confirm that replacing a backend account invalidates old client permissions.
 
-Repeat M8's shared endpoint scenario with a controlled OAuth provider and independent browser sessions. Sign out of A and confirm B's session still works. Sign back in and disconnect `alpha` on A for the first user. Verify both of that user's clients lose its grant and permissions, fresh lists omit its tools and stale calls cannot execute. Confirm A/`beta`, B/`alpha` and the second user's A/`alpha` still work with their own credentials.
+Repeat M8's shared endpoint scenario with a controlled OAuth provider and independent browser sessions. Preserve distinct IDs, credentials, tool policies and session settings at one endpoint across the two portals. Sign out of A and confirm B's session still works. Sign back in and disconnect `alpha` on A for the first user. Verify both of that user's clients lose its grant and permissions, fresh lists omit its tools and stale calls cannot execute. Confirm A/`beta`, B/`alpha` and the second user's A/`alpha` still work with their own credentials.
 
 ## M12 — Replica resilience and capacity
 
-**Scope.** Apply concurrency and rate controls, time and size budgets, backpressure, health and drain rules. Measure the agreed workload against the shared PostgreSQL primary.
+**Scope.** Apply concurrency and rate controls, time and size budgets, backpressure, health and drain rules. Measure the agreed workload against the shared PostgreSQL primary with controlled backends. Keep load and fault injection off live accounts.
 
 **Acceptance criteria.** Replicas operate without affinity. A slow dependency cannot monopolize unrelated work. Overload is bounded, failures are visible and recovery preserves isolation. Publish reproducible [two-replica measurements](SPEC.md#performance) with no numeric performance threshold.
 
@@ -211,7 +218,7 @@ Repeat M8's shared endpoint scenario with a controlled OAuth provider and indepe
 
 **Acceptance criteria.** A local operator can configure and run the complete system with Docker alone. The target deployment consumes synchronized Secret files without embedding credentials or requiring the app to call a secret store. One PostgreSQL deployment serves both lifecycles with the existing mounts and protected key ring. Document and test migrations, configuration and secret rotation, cleanup operation and safe restore before reopening traffic.
 
-**Required tests.** Start clean with Docker Compose on Colima, verify mounted file permissions and callback URLs, and exercise key and secret rotation across two replicas. Render and validate OpenShift resources and check arbitrary UID operation, target ports, route trust and missing-secret failure. Exercise upgrade and backup recovery with synthetic records in both storage areas. Verify no former writer can restore access. Record any live cluster checks separately from manifest validation.
+**Required tests.** Start clean with Docker Compose on Colima, verify mounted file permissions and callback URLs (including separate Entra and Cloudflare redirects on the existing local origin), and exercise key and secret rotation across two replicas. Render and validate OpenShift resources and check arbitrary UID operation, target ports, route trust and missing-secret failure. Exercise upgrade and backup recovery with synthetic records in both storage areas. Verify no former writer can restore access. Record any live cluster checks separately from manifest validation.
 
 ## M14 — Client and operator acceptance
 
@@ -219,4 +226,4 @@ Repeat M8's shared endpoint scenario with a controlled OAuth provider and indepe
 
 **Acceptance criteria.** Operators can onboard a portal and backend from examples, rotate secrets, recover safely and explain logout boundaries. Users can connect and invoke permitted tools with the agreed clients. Explain grant deadlines, cleanup, shared database outages, revocation after restore, continuation limits and the ban on transport replay. Publish a tested compatibility matrix and outstanding limitations, including supported input capabilities by protocol and client.
 
-**Required tests.** Repeat the clean setup and full suite. Run end-to-end sign-in, skip, call, expiry, reconnect and disconnect with target clients, an independent protocol harness, the user-provided Entra test tenant and Atlassian v2. Verify workload access to authorized noninteractive backends separately. Use controlled wire fixtures for continuation and failure cases independent of live backend support. Validate PostgreSQL-only deployment and recovery instructions, logs, metrics and traces against those runs.
+**Required tests.** Repeat the clean setup and full suite. Run end-to-end sign-in, skip, filtered list, permitted read-only call, expiry, reconnect and disconnect with target clients, an independent protocol harness, the user-provided Entra test tenant and the [personal Cloudflare OAuth connection](SPEC.md#live-backend-acceptance). Verify the minimum permissions and exact M9 tool policy. Exclude personal data and tool output from evidence and telemetry. Report optional Atlassian results separately. Verify workload access to authorized noninteractive backends separately. Use controlled wire fixtures for continuation and failure cases independent of live backend support. Validate PostgreSQL-only deployment and recovery instructions, logs, metrics and traces against those runs.
