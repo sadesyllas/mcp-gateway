@@ -87,7 +87,8 @@ service or database logs into reports.
 ### Sample environment and interpretation
 
 The [full sample](capacity-sample.tsv) used SDK 11.0.101 Release on Linux
-arm64, a Colima VM with four logical CPUs and 7.74 GiB RAM, Docker 29.10.2,
+arm64, a Colima VM on an Apple M5 Pro with four virtual CPUs and
+7.74 GiB RAM, Docker 29.10.2,
 and one PostgreSQL 18 Alpine container (image ID prefix `8b91ad9fee48`).
 The load generator, Kestrel HTTPS round-robin balancer, two independent
 Kestrel hosts and controlled wire peer shared one test process. The

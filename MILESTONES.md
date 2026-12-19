@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M12 — Replica resilience and capacity
-- **Next action:** Finish M12 Linux solution and configuration checks.
+- **Next action:** Reviewer: review M12 with `spec-review`.
 - **Blocker:** None.
-- **Verification:** Two [capacity and recovery checks](docs/capacity.md) and 15 focused Linux checks passed. Full verification running.
+- **Verification:** Linux Release restore/build, 426 tests, format, package checks, six offline configuration checks and three Python tests passed. [Two-replica sample and limits](docs/capacity.md).
 
 ## Tracking
 
@@ -29,7 +29,7 @@
 | M10 | Refresh and recovery | ✅ | ✅ | ✅ |
 | M11 | Sequential connections and logout | ✅ | ✅ | ✅ |
 | M11a | JSON Schemas and configuration examples | ✅ | ✅ | ✅ |
-| M12 | Replica resilience and capacity | ⬜ | ⬜ | ⬜ |
+| M12 | Replica resilience and capacity | ✅ | ✅ | ⬜ |
 | M13 | Docker and OpenShift delivery | ⬜ | ⬜ | ⬜ |
 | M14 | Client and operator acceptance | ⬜ | ⬜ | ⬜ |
 | M15 | Animated portal screens with custom Rive artwork | ⬜ | ⬜ | ⬜ |
