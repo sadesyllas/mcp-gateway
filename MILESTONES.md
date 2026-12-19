@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M8a — MCP tool call continuations
-- **Next action:** Reviewer: review M8a with spec-review.
+- **Next action:** Implementer: use spec-exec to fix [R26–R30](REVIEW.md), verify M8a and request independent re-review.
 - **Blocker:** None.
-- **Verification:** All 299 Linux tests passed, including replica and wire checks. Restore, Release build, format, package checks, telemetry scan and image inventory passed.
+- **Verification:** Verified the 299-test Linux run and reran all 22 continuation checks successfully. Additional wire probes reproduced [R26–R30](REVIEW.md). Docker image inventory unchanged.
 
 ## Tracking
 
