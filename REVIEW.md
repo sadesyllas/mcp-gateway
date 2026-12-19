@@ -3,7 +3,7 @@
 > **Open finding** [R45](#r45--slow-grant-checks-can-occupy-every-reference-slot) for M12.
 > The twelve resolved findings remain under [D040](DECISIONS.md).
 
-**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M12 through `f85fa09`
+**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M12 through `718c0e9`
 **Reviewer:** Codex
 **Date:** 2026-12-19
 
@@ -114,7 +114,7 @@
 ### R45 — Slow grant checks can occupy every reference slot
 
 - **Severity:** major
-- **Where:** `src/Hosts/MCPKoskino.Portal.Host/Admission.cs:35–37,81–89`, `src/Libraries/MCPKoskino.Gateway/ToolGateway.cs:163–179,202–219`, `src/Libraries/MCPKoskino.OAuth/BackendWizard.cs:245–250,261–270`
-- **Problem:** [D051](DECISIONS.md) bounds MCP grant checks in isolation. Browser work for the same backend uses a separate allowance. Together they can still take all 32 shared slots on one portal. Two Kestrel checks reproduced this with one backend ID. Locking its grant rows in PostgreSQL stalled 16 browser Keep submissions and 16 managed calls from two principals. Separately, stalling only the issuer metadata endpoint held 16 browser Connect actions and 16 distinct callers' refreshes. In both cases an unrelated principal's reference discovery and fixed-credential call returned 429 while readiness and direct fixed access succeeded. The reference call worked before and after each stall.
-- **Resolution:** Preserve independent reference capacity when browser and MCP work share a slow backend. Test both mixed loads above, including prompt backpressure, successful reference discovery and fixed calls during the stall, and recovery without replay. Preserve skipped callers, one-use state and callback protections. Document the effective limits across both paths.
+- **Where:** `src/Hosts/MCPKoskino.Portal.Host/Admission.cs:83–98`, `src/Libraries/MCPKoskino.OAuth/BackendWizard.cs:261–270`, `src/Libraries/MCPKoskino.OAuth/OAuthEndpoints.cs:323–328`, `src/Libraries/MCPKoskino.OAuth/InteractionStore.cs:36–40`, `docs/capacity.md:45–51`
+- **Problem:** [D052](DECISIONS.md) fixes the direct Keep and Connect stalls. It leaves `/finish` outside both browser limits. A Keep transaction holds the principal lock while waiting for a grant. Finish waits for that same lock during issuance. With four users' grant rows locked for one backend, four Keep actions and 16 managed calls left independent reference access working. Submitting three previously issued Finish forms per user added 12 confirmed PostgreSQL principal lock waits. This filled all 32 slots, exceeding the documented maximum of 28. A fifth user's reference discovery and fixed call returned 429 while direct fixed access and readiness succeeded. All work recovered after unlock. The same load with Finish forms for different users preserved reference access.
+- **Resolution:** Account for Finish and other browser work that can wait behind a grant transaction before consuming one-use state. Repeat the same-owner and different-owner cases. Verify prompt backpressure, independent reference discovery and fixed calls during the stall, and single use of refused forms after release. Preserve the existing logout and issuance locks, callback protections and mixed-load checks. Verify the documented capacity bounds.
 - **Status:** open
