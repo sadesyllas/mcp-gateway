@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M12 — Replica resilience and capacity
-- **Next action:** Use `spec-exec` to fix and retest [R42–R44](REVIEW.md#m12--replica-resilience-and-capacity) before independent re-review.
-- **Blocker:** M12 admission findings remain open.
-- **Verification:** Linux Release build, nine focused repository tests and a 60-second cancellation check passed. Five additional checks reproduced [R42–R44](REVIEW.md#m12--replica-resilience-and-capacity).
+- **Next action:** Fix R43 and rerun M12 verification and measurements.
+- **Blocker:** None.
+- **Verification:** 17 Linux checks passed including R42 simultaneous stalls and R44 callback refusals. Full verification pending.
 
 ## Tracking
 
@@ -29,7 +29,7 @@
 | M10 | Refresh and recovery | ✅ | ✅ | ✅ |
 | M11 | Sequential connections and logout | ✅ | ✅ | ✅ |
 | M11a | JSON Schemas and configuration examples | ✅ | ✅ | ✅ |
-| M12 | Replica resilience and capacity | ✅ | ✅ | ⬜ |
+| M12 | Replica resilience and capacity | ⬜ | ⬜ | ⬜ |
 | M13 | Docker and OpenShift delivery | ⬜ | ⬜ | ⬜ |
 | M14 | Client and operator acceptance | ⬜ | ⬜ | ⬜ |
 | M15 | Animated portal screens with custom Rive artwork | ⬜ | ⬜ | ⬜ |

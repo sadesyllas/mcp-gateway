@@ -27,9 +27,25 @@ internal sealed class Admission(IHostApplicationLifetime lifetime) : IDisposable
         PartitionedRateLimiter.Create<string, string>(id => Concurrent(id, 64)),
         PartitionedRateLimiter.Create<string, int>(_ => Concurrent(0, 128)));
 
-    private readonly PartitionedRateLimiter<string> interactive = PartitionedRateLimiter.CreateChained(
-        PartitionedRateLimiter.Create<string, string>(id => Concurrent(id, 32)),
-        PartitionedRateLimiter.Create<string, int>(_ => Concurrent(0, 64)));
+    private static PartitionedRateLimiter<string> Limits(int perPortal, int total) =>
+        PartitionedRateLimiter.CreateChained(
+            PartitionedRateLimiter.Create<string, string>(id => Concurrent(id, perPortal)),
+            PartitionedRateLimiter.Create<string, int>(_ => Concurrent(0, total)));
+
+    private readonly PartitionedRateLimiter<string> store = Limits(32, 64);
+    private readonly PartitionedRateLimiter<string> interactive = Limits(16, 32);
+    private readonly PartitionedRateLimiter<string> direct = Limits(32, 64);
+
+    private sealed record Authenticating(RateLimitLease Lease);
+
+    private static void ReleaseAuthentication(HttpContext http)
+    {
+        if (http.Features.Get<Authenticating>() is { } pending)
+        {
+            http.Features.Set<Authenticating>(null);
+            pending.Lease.Dispose();
+        }
+    }
 
     private readonly record struct Principal(string Portal, CallerContext.Principal Identity);
     private readonly PartitionedRateLimiter<Principal> callers = PartitionedRateLimiter.CreateChained(
@@ -43,6 +59,7 @@ internal sealed class Admission(IHostApplicationLifetime lifetime) : IDisposable
             await next(http);
             return;
         }
+        var route = OAuthEndpoints.PrepareRoute(http);
         if (lifetime.ApplicationStopping.IsCancellationRequested)
         {
             http.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
@@ -59,20 +76,44 @@ internal sealed class Admission(IHostApplicationLifetime lifetime) : IDisposable
             Reject(http);
             return;
         }
-        using var database = OAuthEndpoints.RequiresStore(http) ? interactive.AttemptAcquire(portal.Id) : null;
-        if (database is { IsAcquired: false })
+        // Use the authentication scheme selector itself. A browser route always goes
+        // through its own gate even if an untrusted request also presents a bearer.
+        var browser = route is not (null or Operation.Discovery);
+        var reference = ReferenceBearer.Select(http) != null;
+        using var database = browser || reference ? store.AttemptAcquire(portal.Id) : null;
+        using var login = browser ? interactive.AttemptAcquire(portal.Id) : null;
+        if (database is { IsAcquired: false } || login is { IsAcquired: false })
         {
             Reject(http);
             return;
         }
+        if (route == null && !reference)
+        {
+            var validation = direct.AttemptAcquire(portal.Id);
+            if (!validation.IsAcquired)
+            {
+                validation.Dispose();
+                Reject(http);
+                return;
+            }
+            http.Features.Set(new Authenticating(validation));
+        }
         // Abort even if an upload or response write does not observe cooperative cancellation.
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         await using var abort = deadline.Token.UnsafeRegister(static context => ((HttpContext)context!).Abort(), http);
-        await next(http);
+        try
+        {
+            await next(http);
+        }
+        finally
+        {
+            ReleaseAuthentication(http);
+        }
     }
 
     internal async Task AuthorizedAsync(HttpContext http, RequestDelegate next)
     {
+        ReleaseAuthentication(http);
         using var lease = http.Features.Get<CallerContext>() is { } caller &&
             http.Features.Get<PortalDefinition>() is { } portal
             ? callers.AttemptAcquire(new(portal.Id, caller.Identity)) : null;
@@ -93,7 +134,9 @@ internal sealed class Admission(IHostApplicationLifetime lifetime) : IDisposable
     public void Dispose()
     {
         callers.Dispose();
+        direct.Dispose();
         interactive.Dispose();
+        store.Dispose();
         requests.Dispose();
     }
 }

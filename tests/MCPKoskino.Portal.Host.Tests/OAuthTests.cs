@@ -97,6 +97,7 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
         internal string? DocumentOverride;
         internal int Exchanges;
         internal int MetadataReads;
+        internal Func<CancellationToken, Task>? BeforeMetadata;
         internal string IdIssuer = Issuer;
         internal int Lifetime = 600;
         internal string Audience = Api;
@@ -128,7 +129,9 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
         {
             if (request.RequestUri!.AbsoluteUri == Document)
             {
-                MetadataReads++;
+                Interlocked.Increment(ref MetadataReads);
+                if (BeforeMetadata != null)
+                    await BeforeMetadata(ct);
                 return new(HttpStatusCode.OK)
                 {
                     Content = new StringContent(DocumentOverride ?? JsonSerializer.Serialize(new

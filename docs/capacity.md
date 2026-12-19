@@ -21,10 +21,17 @@ for a fleet-wide quota. Size PostgreSQL and the backend services separately.
 | Valid routed request | 1 MiB request body. Each portal admits up to 2,400 starts per one-second fixed window, including attempts later refused. |
 | Concurrent requests | 64 per configured portal, 128 total |
 | Interactive routes and reference validation | 32 per portal and 64 total before authentication, reserving room for direct traffic |
+| Interactive OAuth routes | Within the preceding limit, 16 per portal and 32 total across authorization, connection, callback, token and revocation routes |
+| Direct MCP authentication | 32 per portal and 64 total until authorization completes. Tool processing releases this reservation. |
 | Authorized MCP principal | 200 starts per one-second fixed window and 8 concurrent per portal, shared across clients of the same identity |
 | Optional direct browser handoff | 16 concurrent writes. Skip immediately when full. |
 | Backend work | 16 concurrent per backend ID across portals. Direct grant or form work has an additional shared ceiling of 32. |
 | List | Four discoveries at a time for at most 30 seconds. Per-backend response byte, tool and page budgets still apply. |
+
+The authentication scheme selector also determines which reservation a
+bearer needs. A stalled Entra configuration fetch or interactive client
+metadata lookup cannot occupy every reference validation slot. Even
+early refusals on OAuth routes suppress caching and referrers.
 
 Admission never waits in a queue. HTTP 429 carries `Retry-After: 1`.
 Partial lists omit a saturated backend while retaining healthy members.

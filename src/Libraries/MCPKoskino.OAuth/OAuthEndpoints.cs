@@ -33,8 +33,18 @@ public static class OAuthEndpoints
         app.Use(CompleteAsync);
     }
 
-    internal static bool RequiresStore(HttpContext http) =>
-        Classify(http.Request) is not (null or Operation.Discovery) || ReferenceBearer.Select(http) != null;
+    // Apply privacy policy even when admission ends a callback before it reaches the handler.
+    internal static Operation? PrepareRoute(HttpContext http)
+    {
+        var route = Classify(http.Request);
+        if (route.HasValue)
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            http.Response.Headers["Referrer-Policy"] = "no-referrer";
+            http.Response.Headers.ContentSecurityPolicy = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'";
+        }
+        return route;
+    }
 
     private static Operation? Classify(HttpRequest request) =>
         request.Path.Value!.TrimEnd('/').ToLowerInvariant() switch
@@ -83,9 +93,6 @@ public static class OAuthEndpoints
         {
             if (oauth)
             {
-                http.Response.Headers.CacheControl = "no-store";
-                http.Response.Headers["Referrer-Policy"] = "no-referrer";
-                http.Response.Headers.ContentSecurityPolicy = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'";
                 if (portal.OAuth is null)
                 {
                     http.Response.StatusCode = 404;
