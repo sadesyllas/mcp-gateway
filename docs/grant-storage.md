@@ -68,9 +68,12 @@ or lock spans provider HTTP. Contenders wait within their own request budgets
 and reread from the primary. An owner that loses its lease also checks for
 a winning refresh of the same approved generation. It cannot adopt a new
 connection or resubmit its own exchange. Only a successful fenced credential write
-advances the version and storage interval. A known transient rejection
-releases ownership. After a lost database acknowledgement, the next request
-reads authoritative state and never repeats an uncertain rotation.
+advances the version and storage interval. A live owner can release its
+lease after a clear transient rejection or if it can prove the transport
+never started writing the refresh form. If the owner crashes, replicas
+must rely on the durable dispatch marker. After a lost database
+acknowledgement, the next request reads authoritative state and never
+repeats an uncertain rotation.
 
 Preserve the key ring and wrapping certificates through
 [rotation](interactive.md#shared-state-and-rollout). Drain before changing

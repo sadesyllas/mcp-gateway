@@ -1,7 +1,6 @@
 using System.Collections.Immutable;
 using System.Net;
 using System.Net.Http.Json;
-using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -262,7 +261,7 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
     public async Task<(RefreshStatus Result, BackendTokens? Tokens)> RefreshAsync(PortalDefinition portal,
         BackendDefinition backend, GrantSnapshot current, IRefreshLease lease, CancellationToken ct)
     {
-        var dispatched = false;
+        RefreshForm? submission = null;
         try
         {
             var provider = await DiscoverAsync(portal, backend, false, ct);
@@ -275,13 +274,14 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
                 ["resource"] = backend.Endpoint.AbsoluteUri,
                 ["refresh_token"] = refresh
             });
+            submission = new RefreshForm(request.Content!);
+            request.Content = submission;
             if (!await lease.StartExchangeAsync(ct))
                 return (RefreshStatus.Stale, null);
             var started = time.GetUtcNow();
             if (started >= lease.ExpiresAt)
                 return (RefreshStatus.Stale, null);
             ct.ThrowIfCancellationRequested();
-            dispatched = true;
             using var response = await client.SendAsync(request, ct);
             var body = await response.Content.ReadAsByteArrayAsync(ct);
             if (body.Length == 0 && IsRejection(response.StatusCode))
@@ -295,18 +295,53 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
             var (tokens, _) = ParseTokens(backend, current.Scopes, result, started, refresh, validation);
             return (RefreshStatus.Success, tokens);
         }
-        catch (HttpRequestException ex) when (ex.HttpRequestError == HttpRequestError.NameResolutionError ||
-            ex is { HttpRequestError: HttpRequestError.ConnectionError, InnerException: SocketException { SocketErrorCode: SocketError.ConnectionRefused } })
-        {
-            // DNS failure and refused TCP connect prove the direct transport never
-            // connected. Generic connection errors can also occur after submission.
-            return (RefreshStatus.Unavailable, null);
-        }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
-            // HTTP and parsing errors may contain secrets. A response lost after the
-            // dispatch fence may hide a successful rotation, even on a timeout.
-            return (dispatched ? RefreshStatus.Uncertain : RefreshStatus.Unavailable, null);
+            // Only the live owner can prove that the token never left the form.
+            // A crash leaves the durable dispatch marker for the next replica.
+            var unsent = submission == null || submission.TryClaim();
+            return (unsent ? RefreshStatus.Unavailable : RefreshStatus.Uncertain, null);
+        }
+    }
+
+    // The refresh credential exists only in the form body. Setup failures and
+    // lost replies can have identical error codes. Let the writer or the failure
+    // handler claim the body once, before any bytes can reach the transport.
+    private sealed class RefreshForm : HttpContent
+    {
+        private readonly HttpContent form;
+        private int claimed;
+
+        internal RefreshForm(HttpContent form)
+        {
+            this.form = form;
+            Headers.ContentType = form.Headers.ContentType;
+        }
+
+        internal bool TryClaim() => Interlocked.Exchange(ref claimed, 1) == 0;
+
+        protected override bool TryComputeLength(out long length)
+        {
+            var size = form.Headers.ContentLength;
+            length = size.GetValueOrDefault();
+            return size.HasValue;
+        }
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+            SerializeToStreamAsync(stream, context, CancellationToken.None);
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken ct)
+        {
+            if (!TryClaim())
+                throw new HttpRequestException("Refresh form already claimed.");
+            return form.CopyToAsync(stream, context, ct);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                form.Dispose();
+            base.Dispose(disposing);
         }
     }
 

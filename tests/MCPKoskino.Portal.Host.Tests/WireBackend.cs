@@ -67,7 +67,7 @@ internal sealed class WireBackend : IAsyncDisposable
         });
     }
 
-    private sealed class Loopback(Uri address) : DelegatingHandler
+    internal sealed class Loopback(Uri address) : DelegatingHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {

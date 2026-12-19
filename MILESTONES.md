@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M10 — Refresh and recovery
-- **Next action:** Use `spec-exec` to fix [R34](REVIEW.md) and rerun M10 checks before independent review.
-- **Blocker:** [R34](REVIEW.md) remains open. R33 and R35 are resolved.
-- **Verification:** At `eeb9d45`, 49 Linux refresh tests and eight Python tests passed. Nine of 13 independent probes passed. Four setup failures still deleted the grant. Verified the 383-test suite evidence and [supervised refresh](docs/cloudflare.md#refresh-on-2026-12-19).
+- **Next action:** Run the full M10 solution checks for [R34](REVIEW.md) before independent review.
+- **Blocker:** None.
+- **Verification:** Five new setup tests failed before the fix. All 56 focused Linux and eight Python tests passed, including a Kestrel token endpoint with a lost reply.
 
 ## Tracking
 
@@ -26,7 +26,7 @@
 | M8 | PostgreSQL grants and deadlines | ✅ | ✅ | ✅ |
 | M8a | MCP tool call continuations | ✅ | ✅ | ✅ |
 | M9 | One interactive backend | ✅ | ✅ | ✅ |
-| M10 | Refresh and recovery | ✅ | ✅ | ⬜ |
+| M10 | Refresh and recovery | ✅ | ⬜ | ⬜ |
 | M11 | Sequential connections and logout | ⬜ | ⬜ | ⬜ |
 | M12 | Replica resilience and capacity | ⬜ | ⬜ | ⬜ |
 | M13 | Docker and OpenShift delivery | ⬜ | ⬜ | ⬜ |

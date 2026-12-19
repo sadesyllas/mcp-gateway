@@ -1,10 +1,14 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text.Json.Nodes;
 using MCPKoskino.Core;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace MCPKoskino.Portal.Host.Tests;
@@ -516,9 +520,73 @@ public sealed partial class OAuthTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RefreshFormReachesTheTokenEndpointOnceEvenIfItsReplyIsLost(bool loseReply)
+    {
+        await using var pair = new RefreshPair(this);
+        await pair.StartAsync();
+        pair.Clock.Advance(61);
+        var received = new ConcurrentQueue<(string? Type, long? Length, string Body)>();
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        await using var endpoint = builder.Build();
+        endpoint.Urls.Add("http://127.0.0.1:0");
+        endpoint.MapPost("/token", async (HttpContext http) =>
+        {
+            using var reader = new StreamReader(http.Request.Body);
+            received.Enqueue((http.Request.ContentType, http.Request.ContentLength,
+                await reader.ReadToEndAsync(http.RequestAborted)));
+            if (loseReply)
+            {
+                http.Abort();
+                return;
+            }
+            using var reply = Refreshed();
+            http.Response.ContentType = "application/json";
+            await reply.Content.CopyToAsync(http.Response.Body, http.RequestAborted);
+        });
+        await endpoint.StartAsync(Ct);
+        using var transport = new HttpMessageInvoker(new WireBackend.Loopback(new Uri(Assert.Single(endpoint.Urls)))
+        {
+            InnerHandler = new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false }
+        });
+        pair.Provider.TokenTransport = transport;
+
+        var first = await Call(pair.A, pair.Reference);
+        if (loseReply)
+        {
+            AssertReconnect(first);
+            AssertReconnect(await Call(pair.B, pair.Reference));
+            Assert.Null(await pair.Grant.ReadAsync(Ct));
+            Assert.Empty(pair.Target.Messages);
+        }
+        else
+        {
+            Assert.NotNull(first["result"]);
+            Assert.Equal(Rotated, (await pair.Grant.ReadAsync(Ct))!.Refresh(pair.Now));
+            Assert.Equal("Bearer " + NextBearer, Assert.Single(pair.Target.Calls).Headers["Authorization"]);
+        }
+        var request = Assert.Single(received);
+        Assert.Equal("application/x-www-form-urlencoded", request.Type);
+        Assert.Equal(request.Body.Length, request.Length);
+        var fields = QueryHelpers.ParseQuery(request.Body);
+        Assert.Equal(4, fields.Count);
+        Assert.Equal("refresh_token", fields["grant_type"].ToString());
+        Assert.Equal(BackendResource, fields["resource"].ToString());
+        Assert.Equal(FirstRefresh, fields["refresh_token"].ToString());
+        Assert.Equal("controlled-client", fields["client_id"].ToString());
+    }
+
+    [Theory]
     [InlineData(SocketError.HostNotFound)]
     [InlineData(SocketError.ConnectionRefused)]
-    public async Task RefreshTokenEndpointConnectFailurePreservesTheGrantUntilNextDemand(SocketError error)
+    [InlineData(SocketError.NoData)]
+    [InlineData(SocketError.NetworkUnreachable)]
+    [InlineData(SocketError.HostUnreachable)]
+    [InlineData(SocketError.ConnectionReset)]
+    [InlineData(null)]
+    public async Task RefreshTokenEndpointConnectFailurePreservesTheGrantUntilNextDemand(SocketError? error)
     {
         await using var pair = new RefreshPair(this);
         await pair.StartAsync();
@@ -530,7 +598,10 @@ public sealed partial class OAuthTests
             ConnectCallback = (_, _) =>
             {
                 Interlocked.Increment(ref attempts);
-                throw new SocketException((int)error);
+                if (error is { } failure)
+                    throw new SocketException((int)failure);
+                // End the TLS handshake before the transport can write the HTTP form.
+                return ValueTask.FromResult<Stream>(new MemoryStream());
             }
         });
         pair.Provider.TokenTransport = transport;
