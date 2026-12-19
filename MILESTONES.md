@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M10 — Refresh and recovery
-- **Next action:** Reproduce and fix [R34 and R36](REVIEW.md) under [D038–D039](DECISIONS.md), then verify the timing boundaries.
-- **Blocker:** None. The user authorized another implementation and independent review cycle under [B004](DECISIONS.md).
-- **Verification:** At `e7612d2`, Release, format, 109 focused Linux tests, eight Python tests and seeded log checks passed. Three additional timing probes failed and two controls passed. Verified the 390-test rerun and [supervised Cloudflare evidence](docs/cloudflare.md#refresh-on-2026-12-19).
+- **Next action:** Reviewer: review M10 with spec-review and verify [R34 and R36](REVIEW.md) under [D038–D039](DECISIONS.md).
+- **Blocker:** None. The user authorized this independent review under [B004](DECISIONS.md).
+- **Verification:** `d631be3` passed all three previously failing timing cases, 64 focused refresh tests, all 398 Linux tests, eight Python tests, Release, format, dependency and seeded log checks. The [supervised Cloudflare refresh](docs/cloudflare.md#refresh-on-2026-12-19) predates these timing fixes.
 
 ## Tracking
 
