@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M8 — PostgreSQL grants and deadlines
-- **Next action:** On resumption, the implementer uses `spec-exec` to replace the existing Redis adapter behind `IGrantStore`.
-- **Blocker:** Paused at the user's request until further instruction.
-- **Verification:** Not run for revised M8. Prior checks covered only the superseded storage design.
+- **Next action:** Reviewer: review M8 with spec-review.
+- **Blocker:** None.
+- **Verification:** Linux solution checks passed (277 tests), plus [Colima smokes](docs/grant-storage.md#verification), both image checks and 11 profile and Mac helper tests. Docker image inventory unchanged.
 
 ## Tracking
 
@@ -23,7 +23,7 @@
 | M5 | Telemetry and credential protection | ✅ | ✅ | ✅ |
 | M6 | Single backend and explicit headers | ✅ | ✅ | ✅ |
 | M7 | Aggregation and tool policy | ✅ | ✅ | ✅ |
-| M8 | PostgreSQL grants and deadlines | ⬜ | ⬜ | ⬜ |
+| M8 | PostgreSQL grants and deadlines | ✅ | ✅ | ⬜ |
 | M8a | MCP tool call continuations | ⬜ | ⬜ | ⬜ |
 | M9 | One interactive backend | ⬜ | ⬜ | ⬜ |
 | M10 | Refresh and recovery | ⬜ | ⬜ | ⬜ |

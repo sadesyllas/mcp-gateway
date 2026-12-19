@@ -79,3 +79,27 @@ every replica so none can use cached keys. Check readiness and confirm a
 previous reference, authorization code and login state fail. Reopen only
 after those checks pass. Require fresh authorization and consent. Never
 restore older keys or data over a serving installation.
+
+## Verification
+
+With the [source test environment](../README.md#verify-from-source) configured
+and a Release build, run the storage tests on Linux with Docker. The tests
+create disposable PostgreSQL databases, use synthetic keys and exercise
+the recovery script only against an isolated restore.
+
+```sh
+dotnet test --solution MCPKoskino.slnx --configuration Release --no-build --filter-method '*Grant*'
+```
+
+[GrantTests](../tests/MCPKoskino.Portal.Host.Tests/GrantTests.cs) covers
+isolation, expiry, concurrent changes and retention.
+[OAuthTests.Grants](../tests/MCPKoskino.Portal.Host.Tests/OAuthTests.Grants.cs)
+covers migration, readiness, key rotation and stale backups across replicas.
+For [local HTTPS on Colima](local-https.md), run the synthetic profiles
+individually from the repository root with loopback port 18443 available.
+
+```sh
+tests/compose-smoke.sh
+python3 tests/https/smoke.py
+python3 tests/https/deployment_smoke.py
+```
