@@ -10,7 +10,7 @@ metadata document used the controlled provider from the OAuth tests.
 A test driver completed the authorization URL from each CLI with that
 provider, submitted Finish and returned the callback to the CLI in
 `--no-browser` mode. Separate Playwright tests exercise the real browser.
-The **live Entra tenant run is pending**.
+The [live tenant checks](#live-tenant-checks-on-2026-12-19) are separate.
 
 | Client | Registration and verification | Observed MCP version |
 | --- | --- | --- |
@@ -25,6 +25,45 @@ duplicate resource parameters. The portal rejects ambiguous parameters.
 Claude Code's random localhost port does not match an exact registration.
 No client needs dynamic registration, a shared client secret, URL elicitation
 or a tool to complete this flow.
+
+## Live tenant checks on 2026-12-19
+
+The normal image passed validation and readiness on Colima with the private
+empty catalog. Disposable client profiles used a loopback-only CONNECT
+relay to the SSH tunnel. The relay accepted only the canonical portal
+authority on port 443. Clients verified the development certificate and
+kept the canonical URL. The portal published no Docker ports.
+
+The dedicated workload acquired a real Entra access token with client
+credentials and the API's `.default` scope. The following checks used that
+token directly. No delegated or portal tokens were issued during this run.
+
+| Client | Workload result | Observed MCP version |
+| --- | --- | --- |
+| Claude Code 2.1.332 | `mcp get` reported Connected. | Not exposed by this check |
+| Codex CLI 0.172.0 | `mcpServerStatus/list` reported MCPKoskino, bearer authentication, zero tools and no listing error. | Not exposed by this check |
+| Python `mcp` 2.3.0 on CPython 3.14.6 | Both sessions reported MCPKoskino, zero tools and no wizard instructions. | 2026-07-28 discover and 2025-11-25 initialize |
+
+The workload received HTTP 400 without a redirect at `/connections`.
+The portal logs contained neither the tested bearer nor credential markers.
+
+All three clients also initiated interactive OAuth using their public
+pre-registrations below. Each supplied S256 and the canonical resource.
+Each request and a separate browser-style visit to `/connections` reached
+the tenant's Microsoft sign-in page with the expected proxy ID, scope and
+callback. The run stopped before user authentication. The proxy secret
+and callback exchange have yet to be verified. The private stack and
+disposable client profiles were removed.
+
+To resume with the test user present, start the [private deployment](local-https.md#save-credentials-and-run)
+with the saved files. For ordinary browser access, run the
+[loopback relay](local-https.md#enable-ordinary-mac-clients-on-port-443)
+against that deployment, reusing existing DNS and certificate trust.
+Use fresh client logins and complete sign-in and any MFA
+in the browser. Verify Finish, reference access and empty listing in each
+client, then use the independent native Entra registration for delegated
+access. Complete the [handoff, logout and renewal checks](#verify-the-handoff-and-revoke).
+Keep sign-in and callback URLs private.
 
 ## Prepare a live run
 

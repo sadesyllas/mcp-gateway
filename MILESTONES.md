@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M4 — Revocation and client compatibility
-- **Next action:** Have spec-exec resume the [live client checks](docs/client-verification.md) for [B001](DECISIONS.md).
-- **Blocker:** Live client compatibility remains unverified. The user confirmed both Entra secrets are saved.
-- **Verification:** M3b review passed. All 181 solution tests, 11 profile and Mac tests, Compose and both HTTPS suites passed, including the R15 and R16 regressions.
+- **Next action:** Resume [interactive client checks](docs/client-verification.md#live-tenant-checks-on-2026-12-19) with the test user present.
+- **Blocker:** [B001](DECISIONS.md) requires Entra user sign-in to verify the proxy exchange, reference sessions and delegated handoff.
+- **Verification:** Release build, 181 tests, format and package checks passed. Claude Code, Codex and Python passed live workload checks and reached Entra sign-in.
 
 ## Tracking
 
