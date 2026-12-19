@@ -1,0 +1,11 @@
+{
+  "name": "mcpkoskino-schema-tests",
+  "private": true,
+  "scripts": {
+    "test": "node --test *.test.mjs"
+  },
+  "devDependencies": {
+    "ajv": "8.20.0",
+    "vscode-json-languageservice": "5.7.2"
+  }
+}

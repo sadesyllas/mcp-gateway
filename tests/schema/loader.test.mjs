@@ -1,0 +1,138 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { cpSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { checkSchema, examples, guideExamples, json, root } from './fixtures.mjs';
+
+const host = join(root, 'src/Hosts/MCPKoskino.Portal.Host/bin/Release/net11.0/MCPKoskino.Portal.Host.dll');
+
+function fixture(t) {
+    const temp = mkdtempSync(join(tmpdir(), 'schema-'));
+    t.after(() => rmSync(temp, { recursive: true }));
+    const graph = join(temp, 'graph');
+    const secrets = join(temp, 'secrets');
+    cpSync(examples, graph, { recursive: true });
+    // Reuse the local fixture generator on a fresh directory, never a deployment profile.
+    execFileSync('python3', ['-B', '-c',
+        'import sys, pathlib, local_https; local_https.prepare_credentials(pathlib.Path(sys.argv[1]))', secrets],
+        { cwd: join(root, 'scripts') });
+    const seed = 'seeded-schema-test';
+    for (const name of ['proxy_secret', 'east_proxy_secret', 'search_token'])
+        writeFileSync(join(secrets, name), seed);
+    writeFileSync(join(secrets, 'oauth_database'), 'Host=unused.invalid;Password=' + seed);
+
+    function validate(label, valid, directory = graph, diagnostic = /^(defaults|portals|policies|backends|oauth)\b/) {
+        const { status, stdout, stderr } = spawnSync('dotnet', [
+            host, '--validate', '--ConfigDirectory', directory, '--SecretDirectory', secrets
+        ], { cwd: temp, encoding: 'utf8' });
+        const output = stdout + stderr;
+        assert(!output.includes(seed) && !output.includes(temp) && !output.includes('PRIVATE KEY'), label);
+        assert.equal(status, valid ? 0 : 1, label);
+        if (valid) assert.match(stdout, /MCPKoskino configuration valid/);
+        else assert.match(stderr, diagnostic, label);
+    }
+
+    function compare(file, value, valid, label = file) {
+        checkSchema(file, value, valid);
+        const target = join(graph, file);
+        writeFileSync(target, JSON.stringify(value));
+        validate(label, valid);
+        cpSync(join(examples, file), target);
+    }
+    return { graph, secrets, validate, compare };
+}
+
+test('validate both graphs, each standalone backend and guide fragments in context', t => {
+    const { graph, validate, compare } = fixture(t);
+    validate('default', true);
+    const local = join(graph, 'local');
+    validate('local', true, local);
+    const portal = join(local, 'portals/atlassian-mcp.json');
+    for (const id of ['cloudflare', 'atlassian']) {
+        const backend = join(local, 'backends', id + '.json');
+        cpSync(join(graph, id, id + '.json'), backend);
+        const value = { ...json(portal), backends: [id] };
+        checkSchema('portals/atlassian-mcp.json', value);
+        writeFileSync(portal, JSON.stringify(value));
+        validate(id, true, local);
+        rmSync(backend);
+    }
+    for (const [file, value] of guideExamples()) compare(file, value, true);
+});
+
+test('graph-only failures reject safely', t => {
+    const { graph, secrets, validate } = fixture(t);
+    const defaults = join(graph, 'defaults.json');
+    writeFileSync(defaults, '{"version":1,"version":1}');
+    validate('duplicate', false, graph, /duplicate property/);
+    cpSync(join(examples, 'defaults.json'), defaults);
+    const original = join(graph, 'policies/engineering.json');
+    const renamed = join(graph, 'policies/other.json');
+    renameSync(original, renamed);
+    validate('filename mismatch', false, graph, /filename mismatch/);
+    rmSync(renamed);
+    validate('unresolved policy', false, graph, /unresolved reference/);
+    cpSync(join(examples, 'policies/engineering.json'), original);
+    rmSync(join(secrets, 'search_token'));
+    validate('missing secret', false, graph, /secret is unavailable/);
+});
+
+test('draft 2020-12 and startup agree on shared structural constraints', t => {
+    const { compare } = fixture(t);
+    const defaults = 'defaults.json';
+    const backend = 'backends/search.json';
+    const policy = 'policies/internal.json';
+    const portal = 'portals/east.json';
+    for (const file of [defaults, backend, policy, portal]) {
+        const value = json(join(examples, file));
+        compare(file, { ...value, version: 2 }, false);
+        compare(file, { ...value, extra: true }, false);
+        compare(file, { ...value, version: undefined }, false);
+        compare(file, { ...value, version: null }, false);
+        compare(file, json(join(examples, file === defaults ? backend : defaults)), false);
+    }
+    const settings = (fields, valid) => compare(defaults, { version: 1, settings: fields }, valid, JSON.stringify(fields));
+    compare(defaults, { version: 1, $schema: './schema.json' }, false);
+    compare(defaults, { version: 1, trustedProxies: ['*'] }, false);
+    compare(defaults, { version: 1, trustedProxies: ['127.0.0.1', '2001:db8::1'] }, true);
+    for (const [name, max] of Object.entries({
+        maxPages: 2147483647, maxBytes: 2147483647, maxTools: 2147483647,
+        maxContinuationRounds: 32, maxRequestedInputs: 256
+    })) {
+        for (const value of [0, 1, max, max + 1, 1.5])
+            settings({ [name]: value }, value === 1 || value === max);
+    }
+    settings({ timeout: '00:00:00.0000001', allow: [], deny: [] }, true);
+    settings({ timeout: '00:00:00' }, false);
+    settings({ maxSessionTime: '24:00:00' }, false);
+    settings({ storageTtl: null }, false);
+    settings({ allow: ['a', 'a'] }, false);
+    const search = json(join(examples, backend));
+    compare(backend, { ...search, settings: { maxContinuationRounds: 33 } }, false);
+    compare(backend, { ...search, settings: { maxRequestedInputs: 256 } }, true);
+    const oauth = json(join(examples, 'backends/issues.json')).auth;
+    for (const auth of [
+        { ...oauth, clientId: 'mixed' }, { ...oauth, headers: search.auth.headers },
+        { ...oauth, registration: 'preRegistered' },
+        { ...oauth, registration: 'clientMetadata', clientId: 'no-url' },
+        { mode: 'opaqueHeaderRelay', mappings: [] },
+        { mode: 'fixedHeaders', headers: [{ name: 'Authorization', value: 'public' }] },
+        { mode: 'fixedHeaders', headers: [{ name: 'X-Test', secret: 'search_token', value: 'public' }] }
+    ]) compare(backend, { ...search, auth }, false, auth.mode);
+    compare(backend, { ...search, auth: { ...oauth, registration: 'preRegistered', clientId: 'client', clientSecret: 'search_token' } }, true);
+    compare(backend, { ...search, auth: { ...oauth, registration: 'clientMetadata', clientId: 'https://example.org/client' } }, true);
+    const internal = json(join(examples, policy));
+    const rule = internal.anyOf[0];
+    const application = { kind: 'application', tenants: rule.tenants, anyRole: ['Read'] };
+    for (const invalid of [
+        { ...rule, tenants: [] }, { ...rule, audiences: [] }, { ...rule, requiredScopes: undefined },
+        { ...application, requiredScopes: ['Read'] }, { ...application, anyRole: undefined }
+    ]) compare(policy, { ...internal, anyOf: [invalid] }, false);
+    compare(policy, { ...internal, anyOf: [application] }, true);
+    const east = json(join(examples, portal));
+    compare(portal, { ...east, origin: 'https://east.example.org/path' }, false);
+    compare(portal, { ...east, hosts: [] }, false);
+    compare(portal, { ...east, backends: [] }, true);
+});

@@ -2,8 +2,74 @@
 
 Start with the [examples](../config/examples) and the [version 1 JSON Schema](../config/schema.json).
 Every file must have `"version": 1`. The loader also checks references, secret files,
-header safety and other rules that a schema cannot enforce. The sample hosts and
-registrations are fictional. No backend requests are made during validation.
+header safety and other rules that a schema cannot enforce. The default graph
+uses sample hosts and registrations. The standalone examples reference real
+services. No backend requests are made during validation.
+
+## Edit configuration offline
+
+Open the **repository folder** in VS Code with its built-in JSON support.
+The [workspace settings](../.vscode/settings.json) select a local schema
+by path, including for new files. Save a file in the [layout below](#file-layout)
+and request completion inside `{}`. Hover over a field for its meaning.
+For example, try `auth.mode` in a backend or `anyOf[].kind` in a policy.
+A missing required field, unknown name or out-of-range limit produces a diagnostic.
+
+| File in the workspace | Local schema |
+| --- | --- |
+| `defaults.json` | [Defaults](../config/defaults.schema.json) |
+| `backends/*.json`, `cloudflare/cloudflare.json`, `atlassian/atlassian.json` | [Backend](../config/backend.schema.json) |
+| `policies/*.json` | [Policy](../config/policy.schema.json) |
+| `portals/*.json` | [Portal](../config/portal.schema.json) |
+
+For a separate workspace, run these commands from the repository root.
+Open the printed folder in VS Code. This copies the default graph. Substitute
+`config/examples/local` for `config/examples` for the interactive graph.
+
+```sh
+workspace="$(mktemp -d)"
+mkdir "$workspace/.vscode" "$workspace/config"
+cp .vscode/settings.json "$workspace/.vscode/"
+cp config/*.json "$workspace/config/"
+cp -R config/examples "$workspace/graph"
+printf '%s\n' "$workspace"
+```
+
+In an existing workspace, merge the `json.schemas` entries into its settings
+and adjust the relative URLs if necessary. Keep all five schemas together.
+Other editors supporting JSON Schema draft 2020-12 can associate the same
+local files. The draft URI identifies the vocabulary. All application
+references resolve locally. Never add `$schema` to an application file.
+Deploy only the graph and separate secrets. No editor files need mounting.
+
+## Check the examples
+
+From the repository root, follow [Verify from source](../README.md#verify-from-source).
+For a configuration-only check on Linux, build the host with
+`dotnet build src/Hosts/MCPKoskino.Portal.Host --configuration Release`,
+then run the two npm commands there. After installation, the tests run
+offline. To check just authoring, run `node --test tests/schema/editor.test.mjs`
+after `npm ci`. That check also works without .NET.
+
+The full checks use temporary copies and the host's `--validate` command.
+They require no live tenant, provider account or running database.
+
+- The default graph uses `config/examples` and a synthetic `search_token`.
+- The local graph uses `config/examples/local` with an empty `backends/`
+  directory. Its separate secret directory contains a synthetic `proxy_secret`,
+  a dummy `oauth_database` connection string and two distinct disposable RSA
+  certificates with private keys in `oauth_signing.pfx` and `oauth_encryption.pfx`.
+- To try one standalone backend, copy [cloudflare.json](../config/examples/cloudflare/cloudflare.json)
+  or [atlassian.json](../config/examples/atlassian/atlassian.json) into the local
+  graph's `backends/`. In `portals/atlassian-mcp.json`, change `backends` to
+  `["cloudflare"]` or `["atlassian"]` respectively. The tests validate each
+  combination separately with the local synthetic secrets.
+
+Schema checks cover structure, choices and ranges. **Always validate the
+assembled graph** before deployment. The startup loader also checks duplicate
+properties, exact filenames, references, inherited settings, duration overflow,
+integer spellings, authority and header safety, client compatibility and mounted
+secrets. A successful check does not establish connectivity or provider consent.
 
 ## Validate a deployment
 

@@ -15,7 +15,9 @@ The [Cloudflare check](docs/cloudflare.md) uses independent OAuth and allows
 only `whoami`, `search` and `docs`. The [Atlassian v2 example](docs/atlassian.md)
 is optional and requires organization approval.
 Use [client setup and verification](docs/client-verification.md) for login,
-empty-catalog connections and logout. The [configuration guide](docs/configuration.md) covers validation, secrets,
+empty-catalog connections and logout. Open the repository folder in VS Code
+for [offline JSON completion and diagnostics](docs/configuration.md#edit-configuration-offline).
+The [configuration guide](docs/configuration.md) covers validation, secrets,
 ingress trust and [direct authentication](docs/configuration.md#direct-entra-access).
 The local Compose stack starts PostgreSQL alongside the portal. The sample configuration is direct-only.
 Interactive portals use PostgreSQL to share OAuth state and [protected backend grants](docs/grant-storage.md).
@@ -86,4 +88,14 @@ dotnet test --solution MCPKoskino.slnx --configuration Release --no-build
 dotnet format MCPKoskino.slnx --verify-no-changes --no-restore
 dotnet package list --project MCPKoskino.slnx --vulnerable --include-transitive --no-restore
 dotnet package list --project MCPKoskino.slnx --deprecated --include-transitive --no-restore
+```
+
+After the Release build, run the [configuration checks](docs/configuration.md#check-the-examples)
+on Linux with Node.js 20.19+ and npm, Python 3 and OpenSSL. Only these
+tests need Node.js. The first command installs locked test dependencies.
+The tests resolve schemas locally and generate disposable credentials.
+
+```sh
+npm ci --prefix tests/schema --ignore-scripts
+npm test --prefix tests/schema
 ```

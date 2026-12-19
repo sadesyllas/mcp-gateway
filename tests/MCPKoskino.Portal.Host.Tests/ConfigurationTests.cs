@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using MCPKoskino.Configuration;
 using Xunit;
@@ -8,6 +9,51 @@ public sealed class ConfigurationTests : IDisposable
 {
     private readonly ExampleGraph graph = new();
     public void Dispose() => graph.Dispose();
+
+    [Fact]
+    public void SchemaDefaultsMatchEffectiveSettingsAndBackendOverrides()
+    {
+        var definitions = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "schema.json")))!["$defs"]!;
+        var expected = new JsonObject();
+        foreach (var (name, field) in definitions["settings"]!["properties"]!.AsObject())
+            if (name != "storageTtl")
+                expected[name] = field!["default"]!.DeepClone();
+        Assert.Null(definitions["settings"]!["properties"]!["storageTtl"]!["default"]);
+
+        void Check()
+        {
+            var snapshot = graph.Load();
+            var backend = snapshot.Portals["west.example.org"].Backends.Single();
+            Assert.Equal(definitions["backend"]!["properties"]!["allowPrivate"]!["default"]!.GetValue<bool>(), backend.AllowPrivate);
+            Assert.Empty(snapshot.TrustedProxies);
+            Assert.Empty(definitions["defaults"]!["properties"]!["trustedProxies"]!["default"]!.AsArray());
+            var actual = JsonSerializer.SerializeToNode(backend.Options, JsonSerializerOptions.Web);
+            Assert.True(JsonNode.DeepEquals(expected, actual), $"Expected {expected}, got {actual}");
+        }
+
+        graph.Edit("defaults", f =>
+        {
+            f.AsObject().Remove("settings");
+            f.AsObject().Remove("trustedProxies");
+        });
+        graph.Edit("backends/search", f => f.AsObject().Remove("settings"));
+        expected["storageTtl"] = expected["maxSessionTime"]!.DeepClone();
+        Check();
+
+        graph.Edit("defaults", f => f["settings"] = JsonNode.Parse("""
+            { "maxSessionTime": "04:00:00", "maxPages": 5, "allowAll": true, "deny": ["delete"] }
+            """));
+        graph.Edit("backends/search", f => f["settings"] = JsonNode.Parse("""
+            { "maxSessionTime": "02:00:00", "allowAll": false, "deny": [] }
+            """));
+        expected["maxPages"] = 5;
+        expected["maxSessionTime"] = "02:00:00";
+        expected["storageTtl"] = "02:00:00";
+        Check();
+        graph.Edit("defaults", f => f["settings"]!["storageTtl"] = "00:20:00");
+        expected["storageTtl"] = "00:20:00";
+        Check();
+    }
 
     [Fact]
     public void ContinuationLimitsInheritIndependently()

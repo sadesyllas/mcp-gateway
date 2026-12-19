@@ -10,3 +10,4 @@
 /secrets/
 *.pfx
 *.key
+/tests/schema/node_modules/

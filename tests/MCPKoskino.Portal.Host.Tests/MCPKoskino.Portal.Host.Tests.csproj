@@ -5,6 +5,7 @@
   <ItemGroup>
     <None Include="../../scripts/invalidate-restored-state.sql" Link="invalidate-restored-state.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../config/examples/**/*.json" Link="examples/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../config/schema.json" Link="schema.json" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="xunit.v3" />
     <ProjectReference Include="../../src/Hosts/MCPKoskino.Portal.Host/MCPKoskino.Portal.Host.csproj" />
     <PackageReference Include="Testcontainers.PostgreSql" />
