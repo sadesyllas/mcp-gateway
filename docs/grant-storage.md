@@ -1,6 +1,6 @@
 # Backend grant storage
 
-An interactive portal with an `interactiveOAuth` backend uses the existing
+An OAuth-enabled deployment with a header or interactive backend uses the existing
 `oauth_database` file and [protected PostgreSQL key ring](interactive.md#shared-state-and-rollout).
 Keep the same portal secret mounts in Compose and OpenShift. Empty catalogs
 and direct-only deployments need no additional secrets. The storage adapter
@@ -26,6 +26,10 @@ Readiness checks the required tables. Inspect migration failures and
 dependency telemetry before reopening traffic.
 
 ## Lifecycle
+
+For client-assisted calls, `backend_auth.continuations` stores only the digest
+of a random handle, the expiry and a protected payload. Only the replica
+that consumes the row may proceed. Restore invalidation clears these rows too.
 
 Each delegated principal, portal and backend ID owns one opaque row in
 `backend_auth.grants`. Separate protected fields hold credentials and client

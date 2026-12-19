@@ -450,13 +450,19 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
         var indexes = await db.Database.SqlQueryRaw<string>("""
             SELECT indexdef AS "Value" FROM pg_indexes WHERE schemaname = 'backend_auth'
             """).ToListAsync(Ct);
-        Assert.Equal(2, indexes.Count(i => i.Contains("\"ExpiresAt\"")));
+        Assert.Equal(3, indexes.Count(i => i.Contains("\"ExpiresAt\"")));
         await using var receiver = new OtlpReceiver();
         await receiver.StartAsync();
         using (var telemetry = new PortalTelemetry(receiver.Endpoint))
         {
             var a = new GrantCleanup(options, clock, telemetry);
             var b = new GrantCleanup(options, clock, telemetry);
+            var interactions = new PostgresContinuations(options, ring, clock);
+            var handle = await interactions.SaveAsync("operation", "test"u8.ToArray(), Now.AddSeconds(5), Ct);
+            clock.Advance(TimeSpan.FromSeconds(5));
+            await Assert.ThrowsAsync<InvalidDataException>(() => interactions.TakeAsync("operation", handle, Ct));
+            await interactions.SaveAsync("operation", "test"u8.ToArray(), Now.AddSeconds(5), Ct);
+            clock.Advance(TimeSpan.FromSeconds(5));
             var count = GrantCleanup.BatchSize * 2 + 5;
             await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO backend_auth.grants
@@ -472,6 +478,7 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
             cancelled.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => a.SweepAsync(cancelled.Token));
             Assert.True(await a.SweepAsync(Ct));
+            Assert.False(await db.Continuations.AnyAsync(Ct));
             Assert.Equal(count - GrantCleanup.BatchSize, await db.Grants.CountAsync(Ct));
             Assert.Equal(count - GrantCleanup.BatchSize, await db.Logins.CountAsync(Ct));
 

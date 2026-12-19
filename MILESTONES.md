@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M8a — MCP tool call continuations
-- **Next action:** Implement bounded dispatch, form elicitation and one-use resumption under D026 and D027.
+- **Next action:** Connect bounded dispatch and form elicitation to the one-use continuation store.
 - **Blocker:** None.
-- **Verification:** M8 passed independent review. All 279 Linux tests, solution checks, [Colima smokes](docs/grant-storage.md#verification) and image checks passed. Review reran 20 grant tests, both expiry probes and 11 helper tests successfully.
+- **Verification:** M8a configuration build and 20 Linux storage tests passed. Wire and full checks pending.
 
 ## Tracking
 

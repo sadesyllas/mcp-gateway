@@ -9,6 +9,15 @@ internal sealed class GrantDatabase(DbContextOptions<GrantDatabase> options) : D
     internal DbSet<Grant> Grants => Set<Grant>();
     internal DbSet<Login> Logins => Set<Login>();
 
+    internal DbSet<Continuation> Continuations => Set<Continuation>();
+
+    internal sealed class Continuation
+    {
+        public required string Id { get; init; }
+        public required byte[] Payload { get; init; }
+        public required DateTimeOffset ExpiresAt { get; init; }
+    }
+
     internal sealed class Grant
     {
         public required string Owner { get; init; }
@@ -29,6 +38,8 @@ internal sealed class GrantDatabase(DbContextOptions<GrantDatabase> options) : D
     protected override void OnModelCreating(ModelBuilder builder)
     {
         builder.HasDefaultSchema(Schema);
+        builder.Entity<Continuation>().ToTable("continuations").HasKey(c => c.Id);
+        builder.Entity<Continuation>().HasIndex(c => c.ExpiresAt);
         builder.Entity<Grant>().ToTable("grants").HasKey(g => g.Owner);
         builder.Entity<Grant>().HasIndex(g => g.ExpiresAt);
         builder.Entity<Login>().ToTable("logins").HasKey(l => l.Id);
