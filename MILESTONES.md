@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M5 — Telemetry and credential protection
-- **Next action:** Verify [R19 and R20](REVIEW.md) and normal telemetry with the Linux suite.
+- **Next action:** Reviewer: review M5 with spec-review and verify [R19 and R20](REVIEW.md).
 - **Blocker:** None.
-- **Verification:** Release build, format and three fresh-process regressions passed locally. Linux suite in progress.
+- **Verification:** R19 and R20 fixes passed three fresh-process regressions. Linux restore, Release build, all 199 tests, format and package checks passed.
 
 ## Tracking
 
