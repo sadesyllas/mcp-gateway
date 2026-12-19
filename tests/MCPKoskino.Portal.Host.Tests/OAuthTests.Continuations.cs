@@ -27,8 +27,9 @@ public sealed partial class OAuthTests
     }
 
     private static Task<JsonNode> Call(HttpClient http, string bearer, JsonNode? previous = null,
-        int id = 1, Action<JsonObject>? edit = null, string credential = "seeded-relay", string name = "find__search", Func<string, string>? rewrite = null) =>
-        WireBackend.SendAsync(http, bearer, name, credential, id: id, rewrite: rewrite, edit: p =>
+        int id = 1, Action<JsonObject>? edit = null, string credential = "seeded-relay", string name = "find__search", Func<string, string>? rewrite = null,
+        System.Net.HttpStatusCode expected = System.Net.HttpStatusCode.OK) =>
+        WireBackend.SendAsync(http, bearer, name, credential, id: id, rewrite: rewrite, expected: expected, edit: p =>
         {
             p["_meta"]!["io.modelcontextprotocol/clientCapabilities"] = JsonNode.Parse(id == 1
                 ? """{"elicitation":{},"roots":{},"sampling":{}}""" : """{"elicitation":{"form":{},"url":{}}}""");

@@ -154,31 +154,37 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
     private async Task<Result> ExecuteAsync(Request request, BackendDefinition backend, ToolOperation? invocation,
         CancellationToken ct)
     {
-        using var slot = backends.AttemptAcquire(backend.Id);
         // Reference requests already hold a store permit from before authentication.
+        var grantLookup = backend.Auth is BackendAuthentication.OAuth && request.Portal.OAuth != null &&
+            request.Caller.InteractivePrincipal != null;
         using var database = request.Caller.OAuthClientId == null &&
-            (backend.Auth is BackendAuthentication.OAuth && request.Caller.InteractivePrincipal != null ||
-            invocation is { Forms: true } or { Resuming: true }) ? managed.AttemptAcquire() : null;
-        if (!slot.IsAcquired || database is { IsAcquired: false })
-        {
-            using var admission = PortalTelemetry.Begin(Operation.Admission, backend: backend);
-            admission?.Complete(Outcome.RateLimited);
-            if (invocation == null)
-                health.Failed(request.Portal);
-            return new(Limited: true);
-        }
+            (grantLookup || invocation is { Forms: true } or { Resuming: true }) ? managed.AttemptAcquire() : null;
+        if (grantLookup && database is { IsAcquired: false })
+            return Limited(request, backend, invocation);
+
+        using var slot = backends.AttemptAcquire(backend.Id);
+        var limited = !slot.IsAcquired || database is { IsAcquired: false };
         // Keep the reservation through immediate protocol continuations. A 429 must never
         // suggest retrying a request whose first round has already reached the backend.
         Result result;
         do
         {
-            result = await RoundAsync(request, backend, invocation, ct);
+            result = await RoundAsync(request, backend, invocation, limited, ct);
         } while (result.Continue);
         return result;
     }
 
+    private Result Limited(Request request, BackendDefinition backend, ToolOperation? invocation)
+    {
+        using var admission = PortalTelemetry.Begin(Operation.Admission, backend: backend);
+        admission?.Complete(Outcome.RateLimited);
+        if (invocation == null)
+            health.Failed(request.Portal);
+        return new(Limited: true);
+    }
+
     private async Task<Result> RoundAsync(Request request, BackendDefinition backend, ToolOperation? invocation,
-        CancellationToken ct)
+        bool limited, CancellationToken ct)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct, request.Aborted, request.ListLimit);
         var token = deadline.Token;
@@ -187,7 +193,10 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
         BackendClient.Session? session = null;
         try
         {
-            if (invocation == null)
+            // A busy source still has to be eligible for this caller. Selection validates
+            // headers or reads the approved grant, without refresh or any backend traffic.
+            // Do not consume a one-use form handle until the reservation succeeds.
+            if (invocation == null || limited)
                 deadline.CancelAfter(Timeout(backend));
             else
                 await invocation.BeginRoundAsync(deadline);
@@ -196,6 +205,11 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
             {
                 operation?.Complete(Outcome.Rejected);
                 return new(Reconnect: backend.Auth is BackendAuthentication.OAuth);
+            }
+            if (limited)
+            {
+                operation?.Complete(Outcome.RateLimited);
+                return Limited(request, backend, invocation);
             }
             var call = invocation == null ? null : await invocation.PrepareAsync(session, token);
             token.ThrowIfCancellationRequested();

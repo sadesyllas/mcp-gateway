@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M12 — Replica resilience and capacity
-- **Next action:** Fix R43 and rerun M12 verification and measurements.
+- **Next action:** Repeat M12 verification and publish the new measurements.
 - **Blocker:** None.
-- **Verification:** 17 Linux checks passed including R42 simultaneous stalls and R44 callback refusals. Full verification pending.
+- **Verification:** 19 focused Linux checks passed including R42–R44. Full verification running.
 
 ## Tracking
 

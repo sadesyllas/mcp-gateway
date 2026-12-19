@@ -35,8 +35,14 @@ early refusals on OAuth routes suppress caching and referrers.
 
 Admission never waits in a queue. HTTP 429 carries `Retry-After: 1`.
 Partial lists omit a saturated backend while retaining healthy members.
+A busy backend still skips callers without required relay headers,
+workloads on an interactive backend and clients without an approved
+grant. Eligibility checks may read a grant under a store reservation.
+They perform no provider exchange or refresh. If the store reservation
+itself is unavailable, the portal cannot establish grant eligibility.
 If all eligible discoveries are unavailable and at least one is saturated,
-the list returns 429. Immediate continuation rounds keep their reservation.
+the list returns 429. A refusal leaves a one-use form handle unconsumed.
+Immediate continuation rounds keep their reservation.
 Caller-assisted resumes enter admission again and keep the original logical
 [continuation budgets](configuration.md). A lost response or timeout can
 mean a call ran. Never automatically replay it.
