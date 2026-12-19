@@ -33,7 +33,7 @@ public interface IBackendGrant
     /// <summary>Read connection status for the signed-in owner without exposing unapproved credentials.</summary>
     Task<ConnectionStatus?> InspectAsync(CancellationToken ct);
 
-    /// <summary>Remove this client's access to the displayed generation, preserving the shared grant.</summary>
+    /// <summary>Remove this client's access and pending replacements while preserving the shared grant.</summary>
     Task<bool> WithdrawAsync(Guid generation, CancellationToken ct);
 
     /// <summary>Cancel all login attempts for this owner without changing the grant.</summary>

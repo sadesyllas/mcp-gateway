@@ -156,6 +156,7 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
             {
                 details += "<p>Reconnecting replaces the shared connection and removes all other clients’ permissions.</p>";
                 choices = current.Approved ? """
+                    <p>Removing access also cancels this client's pending sign-ins for this connection.</p>
                     <button name="action" value="keep">Keep this client's access</button>
                     <button name="action" value="withdraw">Remove access for this client across all its sessions</button>
                     """ : """<button name="action" value="approve">Allow this client to use the existing connection</button>""";
@@ -266,6 +267,7 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
                 case "withdraw" when selection.Approved:
                     if (!await grant.WithdrawAsync(selection.Generation!.Value, ct))
                         return;
+                    await interactions.CancelAsync(portal, pending.Direct ?? pending.Caller!, backend.Id, ct, clientOnly: true);
                     summary = "Access removed for this client.";
                     break;
                 case "disconnect":

@@ -28,6 +28,11 @@ internal sealed class InteractionStore(OAuthStore store, IDataProtectionProvider
     private static string Owner(PortalDefinition portal, CallerContext caller) =>
         "browser:" + DirectRequests.Prefix(portal, caller.Identity);
 
+    private static string Digest(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+
+    private static string Withdrawal(string target, CallerContext client) =>
+        "withdraw:" + Digest(target + "|" + client.ClientKey);
+
     internal async Task<bool> CurrentAsync(PortalDefinition portal, Pending pending, CancellationToken ct)
     {
         var owner = Owner(portal, pending.Caller!);
@@ -36,15 +41,19 @@ internal sealed class InteractionStore(OAuthStore store, IDataProtectionProvider
         var now = await NowAsync(ct);
         var cutoff = pending.Started + OAuthProxy.InteractionLifetime;
         var target = owner + pending.Selection?.Backend;
+        var withdrawal = pending.Selection == null || pending.Management
+            ? null : Withdrawal(target, pending.Direct ?? pending.Caller!);
         return pending.Started != default && now < pending.Deadline && now < cutoff &&
-            !await store.Interactions.AnyAsync(row => (row.Id == owner || row.Id == target) &&
+            !await store.Interactions.AnyAsync(row => (row.Id == owner || row.Id == target || row.Id == withdrawal) &&
                 row.ExpiresAt >= cutoff, ct);
     }
 
     // Only call inside the transaction that obtained the owner lock in CurrentAsync.
-    internal async Task CancelAsync(PortalDefinition portal, CallerContext caller, string? backend, CancellationToken ct)
+    internal async Task CancelAsync(PortalDefinition portal, CallerContext caller, string? backend, CancellationToken ct,
+        bool clientOnly = false)
     {
-        var id = Owner(portal, caller) + backend;
+        var target = Owner(portal, caller) + backend;
+        var id = clientOnly ? Withdrawal(target, caller) : target;
         var expires = await NowAsync(ct) + OAuthProxy.InteractionLifetime;
         await store.Database.ExecuteSqlAsync($"""
             INSERT INTO "Interactions" ("Id", "ExpiresAt", "Payload") VALUES ({id}, {expires}, '')
@@ -96,7 +105,7 @@ internal sealed class InteractionStore(OAuthStore store, IDataProtectionProvider
     // stages to the routed portal, its current proxy registration, the stage and the row ID.
     private (string Id, IDataProtector Protector) Binding(PortalDefinition portal, string stage, string key)
     {
-        var id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
+        var id = Digest(key);
         var config = portal.OAuth!;
         return (id, protection.CreateProtector("interactive-v1", portal.Id, portal.Resource.AbsoluteUri,
             config.ClientId.ToString(), config.Audience.ToString(), stage, id));

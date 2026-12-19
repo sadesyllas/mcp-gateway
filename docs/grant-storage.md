@@ -48,7 +48,10 @@ shorter remaining grant lifetime. A single-use receipt replaces its verifier
 during provider exchange. Denial and provider failure retire that receipt.
 
 A browser mutation can join one short PostgreSQL transaction spanning both
-schemas. Disconnect deletes the shared grant, approvals and pending logins
+schemas. Withdrawal removes one client's approval, cancels its earlier
+forms and deletes its pending replacements by an opaque prefix scoped to
+that connection and client. A late provider reply cannot restore access.
+Disconnect deletes the shared grant, approvals and pending logins
 before attempting provider revocation outside the transaction. Sign-out
 revokes the selected authorization and its tokens, cancels pending logins
 and direct requests, and preserves independent grants. The OAuth

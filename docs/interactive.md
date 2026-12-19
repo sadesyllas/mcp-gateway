@@ -188,7 +188,10 @@ client ID, backend ID, tool prefix, destination, issuer and scopes.
 - **Skip** grants no access. If another client already has a connection,
   you can explicitly let this client use it instead.
 - **Keep** preserves this client's existing access. To opt out, remove this
-  client's access across its sessions. Other clients keep their approvals.
+  client's access across its sessions. This cancels its earlier choices and
+  pending sign-ins for this connection, including in other tabs. Other clients
+  keep their approvals and pending sign-ins. Start a fresh login to grant
+  access again.
 - **Allow and replace** reconnects the shared account. Success removes
   every other client's approval for this backend. Declining consent or
   encountering a provider failure leaves existing permissions unchanged.

@@ -27,7 +27,11 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
         JsonSerializer.Deserialize<T>(protector.CreateProtector(field).Unprotect(value))
             ?? throw new CryptographicException();
 
-    private string Transaction(string browser, string state) => Digest(new { key, binding, client, browser, state });
+    // Withdrawal must retire both unused verifiers and claims already at the provider.
+    // Scope the opaque prefix to this owner so it cannot link clients across connections.
+    private string LoginPrefix => Digest(new { key, client }) + ".";
+    private string Transaction(string browser, string state) =>
+        LoginPrefix + Digest(new { key, binding, client, browser, state });
 
     public Task<string?> BeginAsync(string browser, string verifier, CancellationToken ct) =>
         BeginAsync(false, null, browser, verifier, ct);
@@ -139,6 +143,8 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
     {
         if (slot.Current is not { } current || current.Generation != generation || !slot.Clients.Remove(client))
             return false;
+        var prefix = LoginPrefix;
+        await slot.Db.Logins.Where(l => l.Owner == key && l.Id.StartsWith(prefix)).ExecuteDeleteAsync(ct);
         slot.Row!.Permissions = Protect(PermissionPurpose(current), slot.Clients);
         return await slot.SaveAsync(slot.Until);
     }, ct);
