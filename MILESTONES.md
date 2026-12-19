@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M8 — Redis grants and deadlines
-- **Next action:** Run Linux solution checks and verify Docker cleanup.
+- **Next action:** Reviewer: review M8 with spec-review.
 - **Blocker:** None.
-- **Verification:** Ten Redis and two Linux host tests passed, including TLS, restricted ACLs and key rotation.
+- **Verification:** Linux restore, Release build, all 272 tests, formatting and dependency checks passed. Docker image inventory unchanged.
 
 ## Tracking
 
@@ -23,7 +23,7 @@
 | M5 | Telemetry and credential protection | ✅ | ✅ | ✅ |
 | M6 | Single backend and explicit headers | ✅ | ✅ | ✅ |
 | M7 | Aggregation and tool policy | ✅ | ✅ | ✅ |
-| M8 | Redis grants and deadlines | ⬜ | ⬜ | ⬜ |
+| M8 | Redis grants and deadlines | ✅ | ✅ | ⬜ |
 | M9 | One interactive backend | ⬜ | ⬜ | ⬜ |
 | M10 | Refresh and recovery | ⬜ | ⬜ | ⬜ |
 | M11 | Sequential connections and logout | ⬜ | ⬜ | ⬜ |
