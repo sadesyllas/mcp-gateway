@@ -5,7 +5,7 @@
 ## Current work
 
 - **Milestone:** M8a — MCP tool call continuations
-- **Next action:** Have spec-exec implement bounded MCP tool call continuations.
+- **Next action:** Implement bounded dispatch, form elicitation and one-use resumption under D026 and D027.
 - **Blocker:** None.
 - **Verification:** M8 passed independent review. All 279 Linux tests, solution checks, [Colima smokes](docs/grant-storage.md#verification) and image checks passed. Review reran 20 grant tests, both expiry probes and 11 helper tests successfully.
 
