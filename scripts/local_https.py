@@ -237,6 +237,7 @@ def main():
     else:
         if args.action == "validate":
             check_return(CONFIG, TLS)
+            print("For each backend use only the return selected by its issuer metadata. See docs/interactive.md.", flush=True)
         deployment_project()
         if args.action == "prepare":
             private_directory(CLIENT)

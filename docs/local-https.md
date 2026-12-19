@@ -8,6 +8,12 @@ with no backends. Its canonical MCP resource is
 The operator confirmed this Web redirect was added to the proxy app.
 Live sign-in through the new address remains to be verified. The portal
 and callback host share a TLS listener and have separate browser cookies.
+Backend OAuth uses [separate paths](interactive.md#shared-backend-return)
+on `auth.mcpkoskino.test`. With backend assignments,
+`scripts/local_https.py validate` prints both candidate addresses per
+backend without registering a client or contacting the provider. Select
+the address matching the validated issuer metadata. Before upgrading
+an existing stack, read the [registration cutover](grant-storage.md#registration-cutover).
 The API requests use `api://<API-app-guid>/mcp.access`. Keep the HTTPS resource
 in both the MCP authorization and token requests.
 

@@ -21,8 +21,18 @@ public static class Program
         if (args is ["--validate", ..])
         {
             var builder = CreateBuilder(args[1..]);
-            if (Load(builder, out _, out _) is null)
+            if (Load(builder, out _, out _) is not { } graph)
                 return 1;
+            // Offline validation cannot infer the issuer's advertised response capability.
+            foreach (var (portal, backend) in graph.Portals.Values.Where(p => p.OAuth != null)
+                .SelectMany(p => p.Backends.Select(b => (Portal: p, Backend: b)))
+                .DistinctBy(pair => pair.Backend.Id).OrderBy(pair => pair.Backend.Id, StringComparer.Ordinal))
+            {
+                if (backend.Auth is not BackendAuthentication.OAuth auth)
+                    continue;
+                Console.WriteLine($"{backend.Id} with advertised response iss: {BackendReturn.Redirect(portal, auth.Issuer, true)}");
+                Console.WriteLine($"{backend.Id} otherwise: {BackendReturn.Redirect(portal, auth.Issuer, false)}");
+            }
             Console.WriteLine($"{Product.Name} configuration valid");
             return 0;
         }

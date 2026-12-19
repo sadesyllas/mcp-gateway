@@ -77,6 +77,10 @@ def check(folder):
                                                  "X-Forwarded-Proto": "http"})[1])
         assert data["resource"] == resource and data["authorization_servers"] == [ORIGIN + "/"]
         assert data["scopes_supported"] == ["mcp.access"]
+    for path in ("/signin-backend?state=bad", "/backend/setup?handoff=bad", "/backend/challenge?handoff=bad"):
+        request(path, 404)
+        headers, _ = request(path, 400, host=CALLBACK)
+        assert headers["Cache-Control"] == "no-store" and headers["Referrer-Policy"] == "no-referrer"
     issuer = json.loads(request("/.well-known/oauth-authorization-server")[1])
     assert issuer["issuer"] == ORIGIN + "/"
     assert issuer["authorization_endpoint"] == ORIGIN + "/authorize"

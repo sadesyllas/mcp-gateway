@@ -33,7 +33,12 @@ redirect is `https://auth.mcpkoskino.test/signin-entra`. Follow the
 [upgrade steps](docs/local-https.md#upgrade-a-single-name-installation)
 before reusing a single-name certificate. For multiple interactive portals,
 configure a [shared Entra return](docs/interactive.md#shared-entra-return)
-in `defaults.json`. Each portal keeps its own issuer, clients and sessions.
+in `defaults.json`. The same origin serves [backend OAuth returns](docs/interactive.md#shared-backend-return).
+Run `--validate` to see the two possible paths for each assigned provider.
+Portals share compatible provider registrations. Each portal keeps its own
+issuer, clients, sessions, grants and approvals. Before upgrading from
+portal-specific callbacks, follow the [registration cutover](docs/grant-storage.md#registration-cutover).
+This upgrade requires users to reconnect their backends.
 Follow the [offline cutover](docs/grant-storage.md#disable-the-last-interactive-portal)
 before disabling the last interactive portal.
 The [private environment](docs/local-https.md#private-local-environment) guide
@@ -58,8 +63,8 @@ In a portal file, use an ordered list of trusted backend IDs and optional
 East now offers only `library__read` from the sample search backend when
 the service returns it. West still uses `find__search` and `find__read`.
 A mapping can only narrow access. Follow the [rollout steps](docs/grant-storage.md#mapping-changes)
-before upgrading or changing a live portal. Existing OAuth grants can be
-approved again without a provider login while they remain usable.
+before upgrading or changing a live portal. Subsequent tool policy
+changes allow fresh approval of a still usable grant without provider login.
 
 ## Start with Docker Compose
 

@@ -9,13 +9,15 @@ uses backend ID `cloudflare` and tool prefix `cf`.
 | Browser step | Exact return address |
 | --- | --- |
 | Entra sign-in to the portal | `https://auth.mcpkoskino.test/signin-entra` |
-| Cloudflare to the portal | `https://atlassian-mcp.mcpkoskino.test/signin-backend/cloudflare` |
+| Cloudflare to the portal with advertised response `iss` | `https://auth.mcpkoskino.test/signin-backend` |
+| Cloudflare to the portal otherwise | `https://auth.mcpkoskino.test/signin-backend/87c63625eca58aae8dcdaed647b9f5f2dee9f27d0ae35f58901fa90953a85715` |
 | Portal to the local client after **Finish** | `http://127.0.0.1:38081/return` |
 
 The portal checks the [resource metadata](https://mcp.cloudflare.com/.well-known/oauth-protected-resource/mcp)
 for `https://mcp.cloudflare.com/mcp` and the [issuer metadata](https://mcp.cloudflare.com/.well-known/oauth-authorization-server)
 for `https://mcp.cloudflare.com`. It dynamically registers a public client
-with the exact backend return address and authentication method `none`.
+with the [one exact backend return](interactive.md#shared-backend-return)
+selected by issuer metadata and authentication method `none`.
 It requests S256 and binds the code exchange to the resource. Check the
 configured issuer and return address before authorizing a real client.
 
@@ -97,6 +99,9 @@ Local teardown leaves the public registration and any consent at Cloudflare.
 Manage them separately with the provider.
 
 ## Verification on 2026-12-19
+
+This run used the former portal-specific callback. Verification of the
+shared return with a live account remains outstanding.
 
 On Colima, the CPython 3.14.6 standard-library probe used an existing public
 portal registration and MCP 2026-07-28. Verified HTTPS, Entra sign-in, both

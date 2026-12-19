@@ -109,7 +109,7 @@
         "callbackOrigin": {
           "type": "string",
           "pattern": "^https://[a-z0-9.-]+\\.[a-z0-9-]+(:[1-9][0-9]{0,4})?$",
-          "description": "Canonical HTTPS DNS origin for provider callbacks, without a path, trailing slash or alias. Required for multiple interactive portals. Omit for the single portal's existing Web redirect."
+          "description": "Canonical HTTPS DNS origin for Entra and backend OAuth callbacks, without a path, trailing slash or alias. Required for multiple interactive portals. Omit to use the single portal origin. Run --validate for exact backend paths."
         },
         "trustedProxies": {
           "type": "array",
@@ -242,7 +242,7 @@
           "const": "interactiveOAuth",
           "description": "Obtain a separate grant for each connected user. Workloads cannot use this mode."
         },
-        "issuer": {"$ref": "#/$defs/url", "description": "Exact trusted HTTPS authorization server issuer."},
+        "issuer": {"$ref": "#/$defs/url", "description": "Exact trusted HTTPS authorization server issuer. Without advertised response issuer support, its exact text determines the unique return path."},
         "registration": {
           "enum": ["dynamic", "preRegistered", "clientMetadata"],
           "description": "Dynamic takes no credentials. Pre-registered requires a client ID and optionally a secret file. Metadata requires an HTTPS client ID only."

@@ -32,6 +32,7 @@ function fixture(t) {
         assert.equal(status, valid ? 0 : 1, label);
         if (valid) assert.match(stdout, /MCPKoskino configuration valid/);
         else assert.match(stderr, diagnostic, label);
+        return stdout;
     }
 
     function compare(file, value, valid, label = file) {
@@ -56,7 +57,12 @@ test('validate both graphs, each standalone backend and guide fragments in conte
         const value = { ...json(portal), backends: [id] };
         checkSchema('portals/atlassian-mcp.json', value);
         writeFileSync(portal, JSON.stringify(value));
-        validate(id, true, local);
+        const hash = id === 'cloudflare' ? '87c63625eca58aae8dcdaed647b9f5f2dee9f27d0ae35f58901fa90953a85715'
+            : '0cd98a7b927ac1d455c46a8be02ae09a4eaf2af3c76ea44abefef9b406fe2143';
+        const common = 'https://auth.mcpkoskino.test/signin-backend';
+        const output = validate(id, true, local);
+        assert(output.includes(id + ' with advertised response iss: ' + common + '\n'));
+        assert(output.includes(id + ' otherwise: ' + common + '/' + hash + '\n'));
         rmSync(backend);
     }
     for (const [file, value] of guideExamples()) compare(file, value, true);

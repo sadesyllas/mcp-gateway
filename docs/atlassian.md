@@ -3,7 +3,7 @@
 This supervised check uses a real provider. Start with a permitted test site,
 a different Atlassian account from the Entra user and approval to register a
 public backend client. Confirm that the organization permits the exact HTTPS
-origin `https://atlassian-mcp.mcpkoskino.test` and the callback below under
+origin `https://auth.mcpkoskino.test` and the applicable callback below under
 [Atlassian's domain rules](https://support.atlassian.com/security-and-access-policies/docs/available-atlassian-mcp-server-domains/).
 A local hostname is not automatically approved. Stop if registration or
 redirect policy refuses this address.
@@ -11,11 +11,13 @@ redirect policy refuses this address.
 | Purpose | Exact callback |
 | --- | --- |
 | Entra proxy web sign-in | `https://auth.mcpkoskino.test/signin-entra` |
-| Atlassian dynamic client | `https://atlassian-mcp.mcpkoskino.test/signin-backend/atlassian` |
+| Atlassian dynamic client with advertised response `iss` | `https://auth.mcpkoskino.test/signin-backend` |
+| Atlassian dynamic client otherwise | `https://auth.mcpkoskino.test/signin-backend/0cd98a7b927ac1d455c46a8be02ae09a4eaf2af3c76ea44abefef9b406fe2143` |
 | Existing public portal client | `http://127.0.0.1:38081/return` |
 
 The HTTPS backend callback returns the user from Atlassian to MCPKoskino.
-The portal derives it from its configured origin and backend ID. The
+Select the [one exact callback](interactive.md#shared-backend-return)
+for the configured issuer using its current metadata. The
 loopback address receives a separate portal code in the local client
 after **Finish**. Changing the client's loopback registration cannot
 resolve an Atlassian consent block. An organization administrator must
@@ -94,6 +96,9 @@ clear overrides. Local teardown leaves the provider registration and
 consent in place. Manage those separately at Atlassian.
 
 ## Verification status on 2026-12-19
+
+This run used the former portal-specific callback. Approval and verification
+of the shared return remain outstanding.
 
 A live Colima trial with the Python 3.14.6 client passed verified HTTPS,
 Entra sign-in, v2 metadata checks and dynamic public registration. The
