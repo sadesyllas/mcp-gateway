@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M9 — One interactive backend
-- **Next action:** Implementer: prepare the local read-only client and rerun checks including registration recovery.
-- **Blocker:** Live registration, site selection and sign-in need coordination after controlled tests.
-- **Verification:** 319 Linux tests passed including Chromium. Rerun after changes to registration recovery and summary text.
+- **Next action:** Implementer: complete the supervised [Atlassian v2 list and read-only call](docs/atlassian.md) after B002 clears.
+- **Blocker:** B002 — live profile and registration approval, callback permission, separate account sign-ins, site selection and consent.
+- **Verification:** Release, format, dependency checks, 323 Linux tests including Chromium, two Python checks and public v2 discovery passed. Live registration and use remain unverified.
 
 ## Tracking
 
@@ -25,7 +25,7 @@
 | M7 | Aggregation and tool policy | ✅ | ✅ | ✅ |
 | M8 | PostgreSQL grants and deadlines | ✅ | ✅ | ✅ |
 | M8a | MCP tool call continuations | ✅ | ✅ | ✅ |
-| M9 | One interactive backend | ⬜ | ⬜ | ⬜ |
+| M9 | One interactive backend | ✅ | ⬜ | ⬜ |
 | M10 | Refresh and recovery | ⬜ | ⬜ | ⬜ |
 | M11 | Sequential connections and logout | ⬜ | ⬜ | ⬜ |
 | M12 | Replica resilience and capacity | ⬜ | ⬜ | ⬜ |
