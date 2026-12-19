@@ -5,7 +5,7 @@
 ## Current work
 
 - **Milestone:** M7 — Aggregation and tool policy
-- **Next action:** Implement and test M7 with spec-exec.
+- **Next action:** Implement bounded discovery and protected catalog paging.
 - **Blocker:** None.
 - **Verification:** M6 passed independent review. Verified 240 Linux tests and package checks. Reran Release build, formatting, 116 focused tests and 10 additional wire checks successfully.
 
