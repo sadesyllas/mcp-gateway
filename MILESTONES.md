@@ -4,10 +4,10 @@
 
 ## Current work
 
-- **Milestone:** M7 — Aggregation and tool policy
-- **Next action:** Reviewer: review M7 with spec-review.
+- **Milestone:** M8 — Redis grants and deadlines
+- **Next action:** Use spec-exec to implement and test M8.
 - **Blocker:** None.
-- **Verification:** Linux restore, Release build, all 259 tests, formatting and transitive package checks passed. Docker image inventory restored.
+- **Verification:** M7 review confirmed all 259 Linux tests and solution checks. Independent Release build, formatting, 58 focused tests and four additional paging and timeout checks passed. Docker images unchanged.
 
 ## Tracking
 
@@ -22,7 +22,7 @@
 | M4 | Revocation and client compatibility | ✅ | ✅ | ✅ |
 | M5 | Telemetry and credential protection | ✅ | ✅ | ✅ |
 | M6 | Single backend and explicit headers | ✅ | ✅ | ✅ |
-| M7 | Aggregation and tool policy | ✅ | ✅ | ⬜ |
+| M7 | Aggregation and tool policy | ✅ | ✅ | ✅ |
 | M8 | Redis grants and deadlines | ⬜ | ⬜ | ⬜ |
 | M9 | One interactive backend | ⬜ | ⬜ | ⬜ |
 | M10 | Refresh and recovery | ⬜ | ⬜ | ⬜ |
