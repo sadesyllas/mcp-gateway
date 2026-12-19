@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M10 — Refresh and recovery
-- **Next action:** Run the full M10 solution checks for [R34](REVIEW.md) before independent review.
+- **Next action:** Reviewer: review M10 with `spec-review` and verify [R34](REVIEW.md) at `63b8227`.
 - **Blocker:** None.
-- **Verification:** Five new setup tests failed before the fix. All 56 focused Linux and eight Python tests passed, including a Kestrel token endpoint with a lost reply.
+- **Verification:** Release, format, dependencies, seeded log checks, 56 focused Linux and eight Python tests passed. One Entra telemetry test failed initially and passed alone and in the unchanged 390-test rerun. Kestrel verified the form and lost replies. [Supervised Cloudflare refresh](docs/cloudflare.md#refresh-on-2026-12-19) was not repeated.
 
 ## Tracking
 
@@ -26,7 +26,7 @@
 | M8 | PostgreSQL grants and deadlines | ✅ | ✅ | ✅ |
 | M8a | MCP tool call continuations | ✅ | ✅ | ✅ |
 | M9 | One interactive backend | ✅ | ✅ | ✅ |
-| M10 | Refresh and recovery | ✅ | ⬜ | ⬜ |
+| M10 | Refresh and recovery | ✅ | ✅ | ⬜ |
 | M11 | Sequential connections and logout | ⬜ | ⬜ | ⬜ |
 | M12 | Replica resilience and capacity | ⬜ | ⬜ | ⬜ |
 | M13 | Docker and OpenShift delivery | ⬜ | ⬜ | ⬜ |
