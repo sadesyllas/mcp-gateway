@@ -1,0 +1,23 @@
+observation	elapsed_ms
+collector down, probes and eight calls	246
+collector drop counter delivered	3714
+16 stalled, 32 refused, independent call and probes	115
+spike drained and next call	6
+downstream hang cancelled after one dispatch	5018
+next managed call	25
+two reference 503s	5
+reference table ready after 0 failed probes	4
+reference table first two calls complete	27
+two grant errors	8
+grant table ready after 0 failed probes	2
+grant table first two calls complete	18
+direct call during pool exhaustion	729
+pool exhaustion probes	2734
+two reference 503s	3009
+pool ready after 0 failed probes	7
+pool first two calls complete	53
+two reference 503s	4
+primary outage checks	14
+primary ready after 0 failed probes	8
+primary first two calls complete	22
+two cold starts and policy cutover checks	114
