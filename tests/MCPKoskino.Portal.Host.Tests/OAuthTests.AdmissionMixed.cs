@@ -41,6 +41,9 @@ public sealed partial class OAuthTests
             target.Attach(app, id);
         oauth.Attach(app);
         using var client = Http(app);
+        var portal = graph.Load().Portals[Host];
+        var registration = await app.Services.GetRequiredService<Backends.BackendOAuth>()
+            .DiscoverAsync(portal, portal.Backends.Single(b => b.Id == "search"), Ct);
         var users = new List<string>();
         var pages = new List<(string Cookies, string Csrf)>();
         for (var i = 0; i < 16; i++)
@@ -59,7 +62,7 @@ public sealed partial class OAuthTests
                 var state = await grant.BeginAsync("owner", "seeded-verifier", Ct);
                 var login = await grant.TakeAsync("owner", state!, Ct);
                 Assert.True(await login!.CommitAsync(new BackendTokens("seeded-access", clock.GetUtcNow().AddSeconds(60),
-                    "seeded-refresh-" + i), ["issues.read"], "test", Ct));
+                    "seeded-refresh-" + i, registration: registration.Registration), ["issues.read"], "test", Ct));
                 provider.UserId = Guid.NewGuid().ToString();
             }
             pages.Add(await Consent(client, client));

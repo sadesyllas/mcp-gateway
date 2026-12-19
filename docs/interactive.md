@@ -77,8 +77,9 @@ audience, delegated scopes and permitted tenants on each portal. Separate
 registrations can use the same return. MCP clients continue to discover,
 authorize and redeem only on their own portal.
 
-Provide trusted DNS and TLS on both origins. Forward only the exact sign-in
-paths and `/entra/setup` and `/entra/challenge` on a dedicated host. On the
+Provide trusted DNS and TLS on both origins. On a dedicated host, forward
+the exact sign-in paths, `/entra/setup`, `/entra/challenge` and the
+[backend routes](#shared-backend-return) when enabled. On the
 portal allow `/entra/confirm` and `/entra/resume` alongside the ordinary
 routes. Preserve the path and overwrite forwarding headers at the trusted
 ingress. Exclude query strings, cookies, redirect locations and form data
@@ -102,6 +103,44 @@ original portal, which verifies the initiating browser, expiry, cancellation
 and policy before showing the next page. Keep the same browser throughout.
 A missing binding or stale request requires restarting. A database outage
 returns a temporary error. No domain-wide sign-in cookie is issued.
+
+## Shared backend return
+
+Use the same `callbackOrigin` as Entra. With one interactive portal and no
+explicit origin, use its canonical origin. Run [validation](configuration.md#validate-a-deployment)
+to print the two possible exact URLs for each assigned OAuth backend.
+Validation works offline. Check the trusted issuer metadata before configuring
+an allowlist or pre-registered client. Select **only** the applicable URL.
+
+| Issuer metadata | Return path |
+| --- | --- |
+| `authorization_response_iss_parameter_supported` is true | `/signin-backend` |
+| False or omitted | `/signin-backend/<digest>` |
+
+The digest is lowercase SHA-256 hex of the exact UTF-8 issuer, with no added
+slash or newline. This gives one distinct path per issuer even when two
+issuers use the same host. Backends and portals using the same issuer can
+use the same path. Do not configure a wildcard. The portal uses the exact
+URL during registration, authorization and token exchange. On success
+**and** denial, an advertised `iss` is mandatory. Any supplied `iss` must
+match the exact configured issuer once. A missing required value, duplicate,
+wrong issuer or wrong path ends the attempt without a fallback.
+
+On the callback host allow the selected paths, `/backend/setup` and
+`/backend/challenge`. On each portal allow `/backend/confirm`,
+`/backend/resume` and `/connections/complete/<receipt>`. Apply the same
+ingress and log protections as for Entra. Keep the provider's registration
+separate from the Entra application and the MCP client's own redirect.
+
+Across origins, the browser proves possession of a separate secure host-only
+cookie at each host before leaving for the provider. After the provider
+redirect, the callback host checks the route and response and hands the
+original portal a one-use opaque handle valid for at most a minute. Only
+protected server-side storage carries the code. The originating portal
+checks the browser and current login again before the PKCE exchange.
+Use one browser throughout. Incompatible or lost registrations require a
+fresh connection. Follow the [cutover](grant-storage.md#registration-cutover)
+before replacing an installation with portal-specific redirects.
 
 ## MCP client contract
 
@@ -267,9 +306,8 @@ that attempt. Check the client and account again before granting access.
 Configure the exact HTTPS issuer and explicit OAuth scope names in the
 backend file. No extra scopes are added. Providers must support path-specific
 resource and authorization server metadata, code with S256, public HTTPS
-discovery and endpoints on the issuer origin. Keep the approved browser
-callback exactly `https://<portal>/signin-backend/<backend-id>`. A supplied
-response issuer must match and becomes mandatory when advertised.
+discovery and endpoints on the issuer origin. Configure the exact
+[shared backend return](#shared-backend-return) for this issuer.
 When the issuer advertises protected resources, the exact configured endpoint
 must be one of them. A returned scope outside the requested set fails the
 exchange. For refresh, explicitly configure `offline_access` only when needed.

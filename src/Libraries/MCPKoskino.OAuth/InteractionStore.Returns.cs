@@ -10,9 +10,11 @@ internal sealed partial class InteractionStore
 {
     // The host cannot select a portal on a shared return. Authenticate the route,
     // lifetime and content together before selecting any portal-specific handler.
+    internal sealed record BackendStep(string Login, string Browser, string? Verifier, string? Code = null);
+
     internal sealed record Return(string Authority, string Revision, string Stage, DateTimeOffset Expires,
         Pending Pending, string Transaction, string? PortalCookie = null, string? CallbackCookie = null,
-        string? Oidc = null, Dictionary<string, string>? Correlation = null);
+        string? Oidc = null, Dictionary<string, string>? Correlation = null, BackendStep? Backend = null);
 
     internal Return Start(PortalDefinition portal, Pending pending) =>
         new(portal.Origin.Authority, revisions.Portal(portal.Id), "", pending.Deadline, pending, RandomValue());
@@ -29,6 +31,8 @@ internal sealed partial class InteractionStore
             expires = now.AddMinutes(1);
         if (flow.Pending.Caller is { } caller && expires > caller.ExpiresAt)
             expires = caller.ExpiresAt;
+        if (flow.Pending.Direct is { } direct && expires > direct.ExpiresAt)
+            expires = direct.ExpiresAt;
         var payload = flow with { Stage = stage, Expires = expires };
         await InsertAsync(id, expires, ReturnProtector(id).Protect(JsonSerializer.Serialize(payload)), ct);
         return handle;

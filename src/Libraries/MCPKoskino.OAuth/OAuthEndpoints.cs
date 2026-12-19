@@ -47,7 +47,7 @@ public static class OAuthEndpoints
     }
 
     internal static bool IsBackendReturn(HttpRequest request) =>
-        request.Path.StartsWithSegments("/signin-backend") || request.Path.StartsWithSegments("/connections/complete");
+        ProviderHandoff.IsBackend(request) || request.Path.StartsWithSegments("/connections/complete");
 
     private static Operation? Classify(HttpRequest request) =>
         request.Path.Value!.TrimEnd('/').ToLowerInvariant() switch
@@ -59,7 +59,7 @@ public static class OAuthEndpoints
             "/connections" => Operation.Connections,
             "/connections/backend" => Operation.Link,
             _ when IsBackendReturn(request) => Operation.Callback,
-            _ when EntraHandoff.IsRoute(request) => Operation.Callback,
+            _ when ProviderHandoff.IsRoute(request) => Operation.Callback,
             _ when request.Path.StartsWithSegments("/.well-known") => Operation.Discovery,
             _ => (Operation?)null
         };
@@ -100,9 +100,9 @@ public static class OAuthEndpoints
                     http.Response.StatusCode = 404;
                     return;
                 }
-                if (http.Features.Get<EntraHandoff.Resolved>() is { } resolved)
+                if (http.Features.Get<ProviderHandoff.Resolved>() is { } resolved)
                 {
-                    await http.RequestServices.GetRequiredService<EntraHandoff>().HandleAsync(http, portal, resolved);
+                    await http.RequestServices.GetRequiredService<ProviderHandoff>().HandleAsync(http, portal, resolved);
                     return;
                 }
                 if (HttpMethods.IsGet(request.Method) && Metadata(path, portal) is { } metadata)
@@ -113,7 +113,7 @@ public static class OAuthEndpoints
                 if (BackendWizard.Enabled(portal) && !request.Headers.ContainsKey("Authorization"))
                 {
                     var choice = path == "/connections/backend" ? await FormAsync(http) : null;
-                    if (choice != null || HttpMethods.IsGet(request.Method) && IsBackendReturn(request))
+                    if (choice != null || HttpMethods.IsGet(request.Method) && request.Path.StartsWithSegments("/connections/complete"))
                     {
                         await http.RequestServices.GetRequiredService<BackendWizard>().HandleAsync(http, portal, choice);
                         return;
@@ -123,7 +123,7 @@ public static class OAuthEndpoints
                 {
                     if (HttpMethods.IsGet(request.Method))
                     {
-                        await http.RequestServices.GetRequiredService<EntraHandoff>().StartAsync(http, portal, null);
+                        await http.RequestServices.GetRequiredService<ProviderHandoff>().StartEntraAsync(http, portal, null);
                         return;
                     }
                     if (await FormAsync(http) is { } selection)
@@ -310,7 +310,7 @@ public static class OAuthEndpoints
         {
             if (http.Features.Get<InteractionStore.Pending>() is not { } pending)
             {
-                await http.RequestServices.GetRequiredService<EntraHandoff>().StartAsync(http, portal, request.ClientId!);
+                await http.RequestServices.GetRequiredService<ProviderHandoff>().StartEntraAsync(http, portal, request.ClientId!);
                 return;
             }
             var owner = pending.Caller!;

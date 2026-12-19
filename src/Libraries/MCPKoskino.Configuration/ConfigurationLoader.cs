@@ -86,7 +86,12 @@ public static partial class ConfigurationLoader
         if (lookup.Count == 0)
             throw new ConfigurationException("portals", "at least one portal is required");
         BindReturns(defaults["callbackOrigin"], lookup);
-        return new(proxies.ToFrozenSet(), lookup.ToFrozenDictionary(lookup.Comparer), warnings.ToImmutable());
+        var interactive = lookup.Values.FirstOrDefault(p => p.EntraReturn != null);
+        return new(proxies.ToFrozenSet(), lookup.ToFrozenDictionary(lookup.Comparer), warnings.ToImmutable())
+        {
+            RegistrationKeys = interactive == null ? [] : backends.Values.Where(b => b.Auth is BackendAuthentication.OAuth)
+                .Select(b => BackendReturn.Key(interactive, b)).ToImmutableArray()
+        };
     }
 
     private static void BindReturns(Field field, Dictionary<string, PortalDefinition> lookup)

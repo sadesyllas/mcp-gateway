@@ -95,8 +95,7 @@ if the old graph is restored quickly.
 The script refuses remaining assignments and removes only portal revisions.
 Running it again while drained is safe. Old returns, handoffs, forms and
 cursors lose their binding even if unexpired. Fresh revisions are allocated
-on reattachment. Sessions and protected keys are preserved. Removing the last assignment
-for a backend retires its registration and requires reconnecting. Revoke
+on reattachment. Sessions, protected keys and compatible grants are preserved. Revoke
 sessions separately if needed.
 
 For direct-only deployments with shared cursor keys, allow two minutes
@@ -113,8 +112,9 @@ Separate backend IDs always use independent records. One stale discovery
 cannot overwrite a newer generation. Replacing or losing a registration
 invalidates pending logins and grants derived from it, even if a new client
 has the same public ID. No refresh or revocation registers a new client.
-On startup, removing the last interactive assignment or changing provider
-trust retires the obsolete registration. Keep the mounted secret consistent
+Removing an assignment alone preserves a compatible registration. On
+startup, removing the backend definition or changing provider trust retires
+the obsolete registration. Keep the mounted secret consistent
 across replicas. Rotate it during a drained cutover and reconnect. A concurrent
 first login may need to restart after registration completes. A failed
 registration claim expires after one minute. No database lock spans the

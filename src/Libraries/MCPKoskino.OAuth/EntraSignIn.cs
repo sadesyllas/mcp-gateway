@@ -110,7 +110,7 @@ internal static class EntraSignIn
                 OnTicketReceived = context =>
                 {
                     context.HandleResponse();
-                    return context.HttpContext.RequestServices.GetRequiredService<EntraHandoff>().CompleteAsync(context.HttpContext, portal);
+                    return context.HttpContext.RequestServices.GetRequiredService<ProviderHandoff>().CompleteAsync(context.HttpContext, portal);
                 },
                 OnRemoteFailure = async context =>
                 {

@@ -9,7 +9,7 @@ internal static class PortalRouting
 {
     internal static Task InvokeAsync(HttpContext context, PortalConfiguration? graph, RequestDelegate next)
     {
-        if (EntraHandoff.IsRoute(context.Request))
+        if (ProviderHandoff.IsRoute(context.Request) || OAuthEndpoints.IsBackendReturn(context.Request))
             OAuthEndpoints.PrepareRoute(context);
         using (var decision = PortalTelemetry.Begin(Operation.Routing))
         {
@@ -57,13 +57,14 @@ internal static class PortalRouting
         if (probe)
             return portal == null && authority.Equals(graph.CallbackAuthority, StringComparison.OrdinalIgnoreCase)
                 ? StatusCodes.Status404NotFound : StatusCodes.Status200OK;
-        var handoff = EntraHandoff.IsRoute(request);
+        var handoff = ProviderHandoff.IsRoute(request);
         var path = request.Path.Value!;
-        if (handoff && context.Features.Get<IHttpRequestFeature>()?.RawTarget?.Split('?', 2)[0] != path)
+        var exact = handoff || OAuthEndpoints.IsBackendReturn(request);
+        if (exact && context.Features.Get<IHttpRequestFeature>()?.RawTarget?.Split('?', 2)[0] != path)
             return StatusCodes.Status400BadRequest;
-        var callback = handoff && EntraHandoff.OnCallbackHost(path);
+        var callback = handoff && ProviderHandoff.OnCallbackHost(path);
         if (callback ? !authority.Equals(graph.CallbackAuthority, StringComparison.OrdinalIgnoreCase) :
-            portal == null || handoff && !authority.Equals(portal.Origin.Authority, StringComparison.OrdinalIgnoreCase))
+            portal == null || exact && !authority.Equals(portal.Origin.Authority, StringComparison.OrdinalIgnoreCase))
             return StatusCodes.Status404NotFound;
         if (!https)
             return StatusCodes.Status400BadRequest;

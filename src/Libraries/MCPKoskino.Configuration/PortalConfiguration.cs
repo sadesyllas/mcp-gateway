@@ -9,6 +9,9 @@ public sealed record PortalConfiguration(
     FrozenDictionary<string, PortalDefinition> Portals,
     ImmutableArray<string> Warnings)
 {
+    /// <summary>Configured OAuth provider slots, including backends temporarily absent from all portals.</summary>
+    public ImmutableArray<string> RegistrationKeys { get; internal init; } = [];
+
     /// <summary>Authority allowed to receive provider returns. Never grants portal access.</summary>
     public string? CallbackAuthority { get; } = Portals.Values.FirstOrDefault(p => p.EntraReturn != null)?.EntraReturn?.Authority;
 }

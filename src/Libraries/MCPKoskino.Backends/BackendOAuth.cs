@@ -74,6 +74,7 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
     }
 
     private enum Purpose { Connect, Refresh, Revoke }
+    private sealed class RegistrationChanged : InvalidOperationException;
 
     /// <summary>Verify resource and issuer before registering or redirecting. Never fall back to origin metadata.</summary>
     public Task<Provider> DiscoverAsync(PortalDefinition portal, BackendDefinition backend, CancellationToken ct) =>
@@ -138,7 +139,7 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
         });
         var actual = purpose == Purpose.Connect
             ? await registrations.GetOrRegisterAsync(key, binding, observed?.Generation, RegisterAsync, ct)
-            : expected?.Binding == binding ? expected : throw new InvalidDataException();
+            : expected?.Binding == binding ? expected : throw new RegistrationChanged();
 
         async Task<string> RegisterAsync(CancellationToken cancellation)
         {
@@ -332,6 +333,12 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
             using var validation = PortalTelemetry.Begin(Operation.BackendOAuth, backend: backend);
             var (tokens, _) = ParseTokens(backend, provider.Registration, current.Scopes, result, started, refresh, validation);
             return (RefreshStatus.Success, tokens);
+        }
+        catch (RegistrationChanged)
+        {
+            // Validated metadata now describes another registration. No refresh
+            // was sent. Only the owner of the affected generation may retire it.
+            return (RefreshStatus.InvalidGrant, null);
         }
         catch (Exception)
         {

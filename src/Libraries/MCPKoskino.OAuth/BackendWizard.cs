@@ -16,7 +16,7 @@ using static MCPKoskino.OAuth.InteractionStore;
 namespace MCPKoskino.OAuth;
 
 internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth provider, IGrantStore grants,
-    IDataProtectionProvider protection, TimeProvider time, OAuthStore database)
+    IDataProtectionProvider protection, TimeProvider time, OAuthStore database, ProviderHandoff handoff)
 {
     internal sealed record Selection(string Backend, string Binding, Guid? Generation, bool Approved,
         BackendOAuth.Provider? Provider = null, string? Summary = null);
@@ -214,11 +214,13 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
         !ct.IsCancellationRequested && ex is HttpRequestException or OperationCanceledException or IOException
             or InvalidOperationException or JsonException or InvalidDataException or FormatException;
 
-    internal async Task HandleAsync(HttpContext http, PortalDefinition portal, IFormCollection? choice)
+    internal async Task HandleAsync(HttpContext http, PortalDefinition portal, IFormCollection? choice, Return? flow = null)
     {
         http.Response.StatusCode = StatusCodes.Status400BadRequest;
-        if (choice == null)
-            await ReturnAsync(http, portal);
+        if (flow != null)
+            await ProcessReturnAsync(http, portal, flow);
+        else if (choice == null)
+            await ReceiptAsync(http, portal);
         else
             await ChooseAsync(http, portal, choice);
 
@@ -299,13 +301,11 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
                 case "connect":
                     var browser = RandomValue();
                     var verifier = RandomValue();
-                    if (await grant.BeginIfCurrentAsync(selection.Generation, browser, verifier, ct) is not { } state)
+                    if (await grant.BeginIfCurrentAsync(selection.Generation, discovered!.Registration, browser, verifier, ct) is not { } state)
                         return;
-                    await interactions.SaveAsync(portal, "backend-callback", state + browser,
-                        pending with { Selection = selection with { Provider = discovered } }, ct);
+                    var flow = interactions.Start(portal, pending with { Selection = selection with { Provider = discovered } });
+                    await handoff.StartAsync(http, portal, flow with { Backend = new(state, browser, verifier) });
                     await tx.CommitAsync(ct);
-                    http.Response.Cookies.Append("__Host-backend." + state, browser, Cookie(pending.Deadline));
-                    http.Response.Redirect(BackendOAuth.Authorize(backend, discovered!, state, verifier));
                     return;
                 default:
                     return;
@@ -325,7 +325,7 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
         await AdvanceAsync(http, portal, pending, summary);
     }
 
-    private async Task ReturnAsync(HttpContext http, PortalDefinition portal)
+    private async Task ReceiptAsync(HttpContext http, PortalDefinition portal)
     {
         var request = http.Request;
         var path = request.Path.Value!;
@@ -342,30 +342,58 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
                 http.Response.Cookies.Delete("__Host-result." + handle, Cookie(finished.Deadline));
                 await AdvanceAsync(http, portal, finished, result);
             }
+        }
+    }
+
+    internal async Task ChallengeAsync(HttpContext http, PortalDefinition portal, Return flow)
+    {
+        if (flow.Backend is not { Verifier: { } verifier } step || flow.Pending.Selection?.Provider is not { } discovered ||
+            Selected(portal, flow.Pending) is not { } backend || Open(portal, backend, flow.Pending) == null)
+        {
+            await ConnectionsPage.RestartAsync(http);
             return;
         }
 
+        // After the challenge only the one-use grant login contains the verifier.
+        var state = await interactions.IssueReturnAsync(flow with { Backend = step with { Verifier = null } },
+            discovered.Redirect.AbsolutePath, true, http.RequestAborted);
+        http.Response.Redirect(BackendOAuth.Authorize(backend, discovered, state, verifier));
+    }
+
+    private static bool ValidResponse(HttpRequest request, BackendOAuth.Provider discovered, Uri issuer)
+    {
         var query = request.Query;
-        if (query["state"] is not [string state] || state.Length != 43 ||
-            request.Cookies["__Host-backend." + state] is not { Length: 43 } browser ||
-            await interactions.TakeAsync(portal, "backend-callback", state + browser, ct)
-                is not { Selection: { Provider: { } discovered } selection } pending ||
-            Selected(portal, pending) is not { } backend || Open(portal, backend, pending) is not { } grant ||
-            await grant.TakeAsync(browser, state, ct) is not { } transaction)
+        return request.Path.Value == discovered.Redirect.AbsolutePath &&
+            ProviderHandoff.ValidFields(query, entra: false) &&
+            (query.TryGetValue("iss", out var returned) ? returned == issuer.OriginalString : !discovered.RequiresIssuer);
+    }
+
+    private async Task ProcessReturnAsync(HttpContext http, PortalDefinition portal, Return flow)
+    {
+        var pending = flow.Pending;
+        var ct = http.RequestAborted;
+        if (pending.Selection is not { Provider: { } discovered } selection || flow.Backend is not { } step ||
+            Selected(portal, pending) is not { } backend || Open(portal, backend, pending) is not { } grant)
             return;
 
-        http.Response.Cookies.Delete("__Host-backend." + state, Cookie(pending.Deadline));
         var auth = (BackendAuthentication.OAuth)backend.Auth;
         using var link = PortalTelemetry.Begin(Operation.Link, backend: backend);
-        // The bound state and browser nonce have been consumed. Any terminal rejection
-        // must retire this receipt, including a tab whose active identity has changed.
-        var code = query["code"].FirstOrDefault();
-        if (path != discovered.Redirect.AbsolutePath || !Matches(http, portal, pending.Caller!) ||
-            !await provider.IsCurrentAsync(discovered, ct) ||
-            query.Any(pair => pair.Value.Count != 1) ||
-            (discovered.RequiresIssuer || query.ContainsKey("iss")) && query["iss"] != auth.Issuer.OriginalString ||
-            query.ContainsKey("code") == query.ContainsKey("error") ||
-            query.ContainsKey("code") && (string.IsNullOrWhiteSpace(code) || code.Any(char.IsControl)))
+        var resuming = flow.Stage == ProviderHandoff.BackendResume;
+        var valid = resuming || ValidResponse(http.Request, discovered, auth.Issuer);
+        var code = resuming ? step.Code : http.Request.Query["code"].FirstOrDefault();
+        if (valid && !resuming && flow.PortalCookie != null)
+        {
+            if (!await provider.IsCurrentAsync(discovered, ct))
+                return;
+            // Carry no response fields through the browser. Defer exchange and all
+            // permission changes until the originating portal also proves correlation.
+            await handoff.NavigateAsync(http, portal, flow with { Backend = step with { Code = code } },
+                ProviderHandoff.BackendResume);
+            return;
+        }
+        if (await grant.TakeAsync(step.Browser, step.Login, ct) is not { } transaction)
+            return;
+        if (!valid || !Matches(http, portal, pending.Caller!) || !await provider.IsCurrentAsync(discovered, ct))
         {
             await transaction.AbandonAsync(ct);
             link?.Complete(Outcome.Rejected);

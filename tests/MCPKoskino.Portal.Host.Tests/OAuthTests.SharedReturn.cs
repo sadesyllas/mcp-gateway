@@ -154,9 +154,9 @@ public sealed partial class OAuthTests
         return response;
     }
 
-    private async Task<(string Callback, string Auth, string Portal)> SharedStart(HttpClient a, HttpClient b)
+    private async Task<(string Callback, string Auth, string Portal)> SharedStart(HttpClient a, HttpClient b, string entryPath = "connections")
     {
-        using var entry = await Hop(a, Origin + "connections", "");
+        using var entry = await Hop(a, Origin + entryPath, "");
         var setup = entry.Headers.Location!.AbsoluteUri;
         Assert.StartsWith(SharedOrigin + "/entra/setup?handoff=", setup);
         using var start = await Hop(b, setup, "");

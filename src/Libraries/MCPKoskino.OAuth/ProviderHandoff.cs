@@ -11,31 +11,50 @@ using static MCPKoskino.OAuth.InteractionStore;
 namespace MCPKoskino.OAuth;
 
 // Only top-level HTTPS navigation carries a handle. Correlate both hosts before
-// visiting Entra so a copied first hop cannot initiate sign-in in another browser.
-internal sealed class EntraHandoff(InteractionStore store)
+// visiting either provider so a copied first hop cannot initiate sign-in in another browser.
+internal sealed class ProviderHandoff(InteractionStore store)
 {
     internal const string Prefix = "/signin-entra";
     private const string Setup = "/entra/setup";
     private const string Confirm = "/entra/confirm";
     private const string Challenge = "/entra/challenge";
     private const string Resume = "/entra/resume";
+    private const string BackendSetup = "/backend/setup";
+    private const string BackendConfirm = "/backend/confirm";
+    private const string BackendChallenge = "/backend/challenge";
+    internal const string BackendResume = "/backend/resume";
     private const string PortalCookie = "__Host-portal.return.";
     private const string CallbackCookie = "__Host-callback.return.";
 
     internal static bool IsRoute(HttpRequest request) =>
-        request.Path.StartsWithSegments(Prefix) || request.Path.StartsWithSegments("/entra");
+        request.Path.StartsWithSegments(Prefix) || request.Path.StartsWithSegments("/entra") || IsBackend(request);
 
-    internal static bool OnCallbackHost(string path) => path is Setup or Challenge || path.StartsWith(Prefix, StringComparison.Ordinal);
+    internal static bool IsBackend(HttpRequest request) =>
+        request.Path.StartsWithSegments(BackendReturn.Prefix) || request.Path.StartsWithSegments("/backend");
 
-    internal async Task StartAsync(HttpContext http, PortalDefinition portal, string? clientId)
+    internal static bool OnCallbackHost(string path) =>
+        path is Setup or Challenge or BackendSetup or BackendChallenge ||
+        path.StartsWith(Prefix, StringComparison.Ordinal) || path.StartsWith(BackendReturn.Prefix, StringComparison.Ordinal);
+
+    internal async Task StartEntraAsync(HttpContext http, PortalDefinition portal, string? clientId)
     {
         var now = await store.NowAsync(http.RequestAborted);
         var flow = store.Start(portal, new(http.Request.QueryString.Value!, clientId,
             now + OAuthProxy.InteractionLifetime, Started: now));
+        await StartAsync(http, portal, flow);
+    }
+
+    internal async Task StartAsync(HttpContext http, PortalDefinition portal, Return flow)
+    {
         if (portal.EntraReturn!.Authority == portal.Origin.Authority)
+        {
+            if (flow.Backend != null)
+                flow = flow with { CallbackCookie = Bind(http, flow, CallbackCookie) };
             await ChallengeAsync(http, portal, flow);
+        }
         else
-            await NavigateAsync(http, portal, flow with { PortalCookie = Bind(http, flow, PortalCookie) }, Setup);
+            await NavigateAsync(http, portal, flow with { PortalCookie = Bind(http, flow, PortalCookie) },
+                flow.Backend == null ? Setup : BackendSetup);
     }
 
     private static string Bind(HttpContext http, Return flow, string prefix)
@@ -52,7 +71,7 @@ internal sealed class EntraHandoff(InteractionStore store)
         return value;
     }
 
-    private async Task NavigateAsync(HttpContext http, PortalDefinition portal, Return flow, string stage)
+    internal async Task NavigateAsync(HttpContext http, PortalDefinition portal, Return flow, string stage)
     {
         var origin = OnCallbackHost(stage) ? portal.EntraReturn! : portal.Origin;
         var handle = await store.IssueReturnAsync(flow, stage, false, http.RequestAborted);
@@ -63,6 +82,11 @@ internal sealed class EntraHandoff(InteractionStore store)
     // properties. Keep those properties server-side behind the one-use state.
     private async Task ChallengeAsync(HttpContext http, PortalDefinition portal, Return flow)
     {
+        if (flow.Backend != null)
+        {
+            await http.RequestServices.GetRequiredService<BackendWizard>().ChallengeAsync(http, portal, flow);
+            return;
+        }
         await http.ChallengeAsync(EntraSignIn.Scheme(portal), new AuthenticationProperties
         {
             RedirectUri = flow.Pending.ClientId is null ? "/connections" : "/finish"
@@ -88,21 +112,28 @@ internal sealed class EntraHandoff(InteractionStore store)
         var request = http.Request;
         var path = request.Path.Value!;
         var query = request.Query;
-        var provider = path.StartsWith(Prefix, StringComparison.Ordinal);
+        var backendReturn = request.Path.StartsWithSegments(BackendReturn.Prefix, StringComparison.Ordinal);
+        var provider = backendReturn || path.StartsWith(Prefix, StringComparison.Ordinal);
         if (!HttpMethods.IsGet(request.Method) || request.Headers.ContainsKey("Authorization") ||
             query[provider ? "state" : "handoff"] is not [string handle] || handle.Length != 43 ||
             !handle.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') ||
             (!provider && query.Count != 1))
             return false;
         var flow = await store.ResolveAsync(handle, http.RequestAborted);
-        if (flow == null || flow.Stage != path || !graph.Portals.TryGetValue(flow.Authority, out var portal) ||
-            portal.EntraReturn == null || portal.Origin.Authority != flow.Authority ||
+        // A wrong backend callback path in a correlated browser must retire that
+        // login, so defer its exact path check to the wizard after admission.
+        if (flow == null || IsBackend(request) != (flow.Backend != null) ||
+            (backendReturn ? !flow.Stage.StartsWith(BackendReturn.Prefix, StringComparison.Ordinal) : flow.Stage != path) ||
+            !graph.Portals.TryGetValue(flow.Authority, out var portal) ||
+            portal.EntraReturn == null || flow.Backend != null && !BackendWizard.Enabled(portal) || portal.Origin.Authority != flow.Authority ||
             (OnCallbackHost(path) ? portal.EntraReturn : portal.Origin).Authority != request.Host.Value)
             return false;
         var cookies = request.Cookies;
-        if (path is Confirm or Resume && cookies[PortalCookie + flow.Transaction] != flow.PortalCookie ||
-            path == Challenge && cookies[CallbackCookie + flow.Transaction] != flow.CallbackCookie ||
-            provider && (path != portal.EntraReturn.AbsolutePath || !ValidResponse(query, portal) ||
+        if (path is Confirm or Resume or BackendConfirm or BackendResume &&
+                (flow.PortalCookie == null || cookies[PortalCookie + flow.Transaction] != flow.PortalCookie) ||
+            (path is Challenge or BackendChallenge || backendReturn) &&
+                (flow.CallbackCookie == null || cookies[CallbackCookie + flow.Transaction] != flow.CallbackCookie) ||
+            provider && !backendReturn && (path != portal.EntraReturn.AbsolutePath || !ValidResponse(query, portal) ||
                 flow.Correlation == null || flow.Correlation.Any(pair => cookies[pair.Key] != pair.Value)))
             return false;
         http.Features.Set(portal);
@@ -110,11 +141,15 @@ internal sealed class EntraHandoff(InteractionStore store)
         return true;
     }
 
-    private static bool ValidResponse(IQueryCollection query, PortalDefinition portal) =>
+    internal static bool ValidFields(IQueryCollection query, bool entra) =>
         query.All(pair => pair.Value is [string value] && !string.IsNullOrWhiteSpace(value) && !value.Any(char.IsControl) &&
-            pair.Key is "state" or "code" or "error" or "error_description" or "error_uri" or "session_state" or "iss" or "client_info") &&
+            (pair.Key is "state" or "code" or "error" or "error_description" or "error_uri" or "iss" ||
+                entra && pair.Key is "session_state" or "client_info")) &&
         query.ContainsKey("code") != query.ContainsKey("error") &&
-        (query.ContainsKey("error") || !query.ContainsKey("error_description") && !query.ContainsKey("error_uri")) &&
+        (query.ContainsKey("error") || !query.ContainsKey("error_description") && !query.ContainsKey("error_uri"));
+
+    private static bool ValidResponse(IQueryCollection query, PortalDefinition portal) =>
+        ValidFields(query, entra: true) &&
         (!query.TryGetValue("iss", out var issuer) || portal.Policy.AnyOf.Where(rule => !rule.IsApplication)
             .SelectMany(rule => rule.Tenants).Any(tenant => issuer == $"https://{EntraClaims.Environment}/{tenant}/v2.0"));
 
@@ -130,10 +165,16 @@ internal sealed class EntraHandoff(InteractionStore store)
         switch (flow.Stage)
         {
             case Setup:
-                await NavigateAsync(http, portal, flow with { CallbackCookie = Bind(http, flow, CallbackCookie) }, Confirm);
+            case BackendSetup:
+                await NavigateAsync(http, portal, flow with { CallbackCookie = Bind(http, flow, CallbackCookie) },
+                    flow.Backend == null ? Confirm : BackendConfirm);
                 break;
             case Confirm:
-                await NavigateAsync(http, portal, flow, Challenge);
+            case BackendConfirm:
+                await NavigateAsync(http, portal, flow, flow.Backend == null ? Challenge : BackendChallenge);
+                break;
+            case BackendChallenge:
+                await ChallengeAsync(http, portal, flow);
                 break;
             case Challenge:
                 http.Response.Cookies.Delete(CallbackCookie + flow.Transaction, clear);
@@ -142,6 +183,11 @@ internal sealed class EntraHandoff(InteractionStore store)
             case Resume:
                 http.Response.Cookies.Delete(PortalCookie + flow.Transaction, clear);
                 await EntraSignIn.ShowWizardAsync(http, portal, flow.Pending);
+                break;
+            case var _ when flow.Backend != null:
+                var prefix = flow.Stage == BackendResume ? PortalCookie : CallbackCookie;
+                http.Response.Cookies.Delete(prefix + flow.Transaction, clear);
+                await http.RequestServices.GetRequiredService<BackendWizard>().HandleAsync(http, portal, null, flow);
                 break;
             default:
                 // Multiple OIDC schemes can have the same path. Invoke only the

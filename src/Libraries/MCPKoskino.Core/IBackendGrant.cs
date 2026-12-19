@@ -12,8 +12,8 @@ public interface IBackendGrant
     /// </summary>
     Task<string?> BeginAsync(string browser, string verifier, CancellationToken ct);
 
-    /// <summary>Start only if the user still sees the same generation, including no prior grant.</summary>
-    Task<string?> BeginIfCurrentAsync(Guid? displayed, string browser, string verifier, CancellationToken ct);
+    /// <summary>Start only if the user still sees the same generation, including no prior grant, and the same registration.</summary>
+    Task<string?> BeginIfCurrentAsync(Guid? displayed, BackendRegistration registration, string browser, string verifier, CancellationToken ct);
 
     /// <summary>Consume state once before exchanging the authorization code, even across replicas.</summary>
     Task<IGrantTransaction?> TakeAsync(string browser, string state, CancellationToken ct);

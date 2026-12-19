@@ -53,6 +53,7 @@ public sealed partial class OAuthTests
         internal HttpMessageInvoker? TokenTransport { get; set; }
         internal Func<CancellationToken, Task<HttpResponseMessage>>? Refresh { get; set; }
         internal System.Collections.Concurrent.ConcurrentQueue<string> Submitted { get; } = new();
+        internal Func<CancellationToken, Task>? OnRegistration { get; set; }
         internal int Registrations;
         internal int Exchanges;
         internal string? Challenge;
@@ -141,11 +142,13 @@ public sealed partial class OAuthTests
                     }
                     return Reply(server);
                 case var path when path == Registration:
-                    Registrations++;
+                    Interlocked.Increment(ref Registrations);
                     Assert.Equal(HttpMethod.Post, request.Method);
                     var registration = JsonNode.Parse(await request.Content!.ReadAsStringAsync(ct))!;
                     Assert.Equal("none", (string?)registration["token_endpoint_auth_method"]);
                     Assert.Equal(CallbackUri, (string?)Assert.Single(registration["redirect_uris"]!.AsArray()));
+                    if (OnRegistration != null)
+                        await OnRegistration(ct);
                     var registered = new JsonObject
                     {
                         ["client_id"] = Registered,

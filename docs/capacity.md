@@ -19,11 +19,11 @@ for a fleet-wide quota. Size PostgreSQL and the backend services separately.
 | Applied in order | Limit per replica |
 | --- | --- |
 | Valid routed request | 1 MiB request body. Each portal admits up to 2,400 starts per one-second fixed window, including attempts later refused. |
-| Entra return and handoff routing | Eight concurrent lookups before portal selection. No handle is consumed until the originating portal also admits the request. |
+| Entra and backend return and handoff routing | Eight concurrent lookups before portal selection. No handle is consumed until the originating portal also admits the request. |
 | Concurrent requests | 64 per configured portal, 128 total |
 | Interactive routes and reference validation | 32 per portal and 64 total before authentication, reserving room for direct traffic |
 | Interactive OAuth routes | Within the preceding limit, 16 per portal and 32 total across authorization, connection, callback, token and revocation routes |
-| Browser routes on portals with managed backends | Within interactive routes, four per portal and eight total for backend decisions, backend callbacks and receipts combined. A separate four per portal and eight total cover connection management and Entra callbacks. |
+| Browser routes on portals with managed backends | Within interactive routes, four per portal and eight total for backend decisions, backend callbacks, handoffs and receipts combined. A separate four per portal and eight total cover connection management and Entra callbacks. |
 | Direct MCP authentication | 32 per portal and 64 total until authorization completes. Tool processing releases this reservation. |
 | Authorized MCP principal | 200 starts per one-second fixed window and 8 concurrent per portal, shared across clients of the same identity |
 | Optional direct browser handoff | 16 concurrent writes. Skip immediately when full. |

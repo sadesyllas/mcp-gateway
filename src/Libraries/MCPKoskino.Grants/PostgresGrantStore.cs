@@ -41,7 +41,7 @@ internal sealed class PostgresGrantStore(DbContextOptions<GrantDatabase> options
         var binding = TrustBinding(graph, portal, backend, oauth);
         var protector = protection.CreateProtector("backend-grants-v1", key, binding);
         return new PostgresGrant(options, time, backend, key, binding, protector, protection, caller, transaction,
-            revisions.Assignment(portalId, backendId), revisions.Portal(portalId));
+            BackendReturn.Key(portal, backend), revisions.Assignment(portalId, backendId), revisions.Portal(portalId));
     }
 
     // Keep this contract stable for existing grant payloads. Permissions additionally

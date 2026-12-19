@@ -58,7 +58,7 @@ internal sealed class Admission(IHostApplicationLifetime lifetime) : IDisposable
 
     internal async Task AdmitAsync(HttpContext http, RequestDelegate next)
     {
-        var shared = http.Features.Get<PortalDefinition>() == null && EntraHandoff.IsRoute(http.Request);
+        var shared = http.Features.Get<PortalDefinition>() == null && ProviderHandoff.IsRoute(http.Request);
         if (!shared && http.Features.Get<PortalDefinition>() == null)
         {
             await next(http);
@@ -91,7 +91,7 @@ internal sealed class Admission(IHostApplicationLifetime lifetime) : IDisposable
                 using var decision = PortalTelemetry.Begin(Operation.Routing);
                 var graph = http.RequestServices.GetRequiredService<PortalConfiguration>();
                 if (graph.CallbackAuthority == null ||
-                    !await http.RequestServices.GetRequiredService<EntraHandoff>().ResolveAsync(http, graph))
+                    !await http.RequestServices.GetRequiredService<ProviderHandoff>().ResolveAsync(http, graph))
                 {
                     http.Response.StatusCode = StatusCodes.Status400BadRequest;
                     decision?.Complete(http.Response.StatusCode);

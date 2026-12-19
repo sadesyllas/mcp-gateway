@@ -15,12 +15,12 @@ namespace MCPKoskino.Grants;
 
 internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, TimeProvider time,
     BackendDefinition backend, string key, string binding, IDataProtector protector, IDataProtectionProvider protection, CallerContext caller,
-    DbTransaction? transaction, Guid revision, string portalRevision) : IBackendGrant
+    DbTransaction? transaction, string registrationKey, Guid revision, string portalRevision) : IBackendGrant
 {
     // Legacy permissions contain only the client digest. Preserve the protected
     // grant but require consent for this exact revision before exposing tokens.
     private readonly string client = Digest(new { caller.ClientKey, revision });
-    private sealed record Login(Guid? Expected, DateTimeOffset End, string? Verifier, Guid? Claim);
+    private sealed record Login(Guid? Expected, DateTimeOffset End, string? Verifier, Guid? Claim, Guid? Registration);
 
     private byte[] Protect<T>(string field, T value) =>
         protector.CreateProtector(field).Protect(JsonSerializer.SerializeToUtf8Bytes(value));
@@ -32,32 +32,32 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
     // Withdrawal must retire both unused verifiers and claims already at the provider.
     // Scope the opaque prefix to this owner so it cannot link clients across connections.
     // Only logins from the current ordered wizard can still complete.
-    private string WizardPrefix => Digest(new { key, portalRevision }) + ".";
-    private string LoginPrefix => WizardPrefix + Digest(new { key, client }) + ".";
-    private string Transaction(string browser, string state) =>
-        LoginPrefix + Digest(new { key, binding, client, browser, state });
+    private string WizardPrefix(Slot slot) => Digest(new { key, portalRevision, Registration = slot.Registration?.Generation }) + ".";
+    private string LoginPrefix(Slot slot) => WizardPrefix(slot) + Digest(new { key, client }) + ".";
+    private string Transaction(Slot slot, string browser, string state) =>
+        LoginPrefix(slot) + Digest(new { key, binding, client, browser, state });
 
     public Task<string?> BeginAsync(string browser, string verifier, CancellationToken ct) =>
-        BeginAsync(false, null, browser, verifier, ct);
+        BeginAsync(null, null, browser, verifier, ct);
 
-    public Task<string?> BeginIfCurrentAsync(Guid? displayed, string browser, string verifier, CancellationToken ct) =>
-        BeginAsync(true, displayed, browser, verifier, ct);
+    public Task<string?> BeginIfCurrentAsync(Guid? displayed, BackendRegistration registration, string browser, string verifier, CancellationToken ct) =>
+        BeginAsync(registration, displayed, browser, verifier, ct);
 
-    private Task<string?> BeginAsync(bool conditional, Guid? displayed, string browser, string verifier, CancellationToken ct) =>
+    private Task<string?> BeginAsync(BackendRegistration? registration, Guid? displayed, string browser, string verifier, CancellationToken ct) =>
         Run(async slot =>
     {
-        if (conditional && displayed != slot.Current?.Generation)
+        if (registration != null && (registration != slot.Registration || displayed != slot.Current?.Generation))
             return null;
         ArgumentException.ThrowIfNullOrWhiteSpace(browser);
         ArgumentException.ThrowIfNullOrWhiteSpace(verifier);
         var end = Truncate(Min(slot.Now.AddMinutes(10), slot.Until));
         var state = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
-        var id = Transaction(browser, state);
+        var id = Transaction(slot, browser, state);
         slot.Db.Logins.Add(new()
         {
             Owner = key,
             Id = id,
-            Payload = Protect(id, new Login(slot.Current?.Generation, end, verifier, null)),
+            Payload = Protect(id, new Login(slot.Current?.Generation, end, verifier, null, registration?.Generation)),
             ExpiresAt = end
         });
         return await slot.SaveAsync(end) ? state : null;
@@ -77,7 +77,7 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
     public Task<IGrantTransaction?> TakeAsync(string browser, string state, CancellationToken ct) =>
         Run<IGrantTransaction?>(async slot =>
         {
-            var id = Transaction(browser, state);
+            var id = Transaction(slot, browser, state);
             if (await FindAsync(slot, id, ct) is not { } found || found.Login.Verifier is not { } verifier)
                 return null;
             // Keep a single-use receipt through the provider exchange, never a reusable verifier.
@@ -102,14 +102,12 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
             CancellationToken ct) => owner.CommitAsync(id, claim, tokens, grantedScopes, account, ct);
     }
 
-    private async Task<bool> CurrentRegistrationAsync(GrantDatabase db, BackendRegistration? registration, CancellationToken ct) =>
-        registration == null || await PostgresRegistrations.ReadAsync(db, protection, registration.Key, ct) == registration;
-
     private Task<bool> CommitAsync(string id, Guid claim, BackendTokens tokens, ImmutableArray<string> scopes,
         string? account, CancellationToken ct) => Run(async slot =>
     {
         if (await FindAsync(slot, id, ct) is not { } found || found.Login.Claim != claim ||
-            !await CurrentRegistrationAsync(slot.Db, tokens.Registration, ct) ||
+            found.Login.Registration != null && found.Login.Registration != tokens.Registration?.Generation ||
+            tokens.Registration != null && tokens.Registration != slot.Registration ||
             Write(slot.Now, backend.Options, tokens, scopes, account) is not { } record)
             return false;
         await CancelLoginsAsync(slot, ct);
@@ -141,7 +139,7 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
 
     public Task<ConnectionStatus?> InspectAsync(CancellationToken ct) => Run<ConnectionStatus?>(async slot =>
     {
-        var prefix = WizardPrefix;
+        var prefix = WizardPrefix(slot);
         var pending = await slot.Db.Logins.AnyAsync(item => item.Owner == key && item.Id.StartsWith(prefix) && item.ExpiresAt > slot.Now, ct);
         var now = await slot.Db.NowAsync(time, ct);
         return new(now < slot.Until ? slot.Current?.Snapshot(slot.Clients.Contains(client), now) : null,
@@ -152,7 +150,7 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
     {
         if (slot.Current is not { } current || current.Generation != generation || !slot.Clients.Remove(client))
             return false;
-        var prefix = LoginPrefix;
+        var prefix = LoginPrefix(slot);
         await slot.Db.Logins.Where(l => l.Owner == key && l.Id.StartsWith(prefix)).ExecuteDeleteAsync(ct);
         slot.Row!.Permissions = Protect(PermissionPurpose(current), slot.Clients);
         return await slot.SaveAsync(slot.Until);
@@ -281,6 +279,7 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
         internal required DateTimeOffset Now { get; init; }
         internal required DateTimeOffset Until { get; init; }
         internal GrantDatabase.Grant? Row { get; init; }
+        internal BackendRegistration? Registration { get; init; }
         internal GrantRecord? Current { get; init; }
         internal HashSet<string> Clients { get; init; } = [];
 
@@ -312,6 +311,9 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
             var row = loginsOnly ? null : await db.Grants.FromSql($"""
                 SELECT * FROM backend_auth.grants WHERE "Owner" = {key} FOR UPDATE
                 """).SingleOrDefaultAsync(ct);
+            // Keep the generation stable until this short transaction commits, including
+            // first logins where there is no grant row to fence a registration change.
+            var registration = loginsOnly ? null : await PostgresRegistrations.ReadAsync(db, protection, registrationKey, ct);
             var now = await db.NowAsync(time, ct);
             if (caller.ExpiresAt <= now)
             {
@@ -324,13 +326,14 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
                 current = Unprotect<GrantRecord>("grant", row.Payload);
                 if (current.StoredUntil != row.ExpiresAt)
                     throw new CryptographicException();
-                if (!await CurrentRegistrationAsync(db, current.Registration, ct))
+                if (current.Registration != null && current.Registration != registration)
                     current = null;
             }
             var result = await action(new Slot(db, time, transaction != null, ct)
             {
                 Now = now,
                 Row = row,
+                Registration = registration,
                 Current = current,
                 Until = current == null ? caller.ExpiresAt : Min(caller.ExpiresAt, current.StoredUntil),
                 Clients = current == null ? [] : Unprotect<HashSet<string>>(PermissionPurpose(current), row!.Permissions)

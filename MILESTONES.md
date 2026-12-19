@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11d — Shared backend returns and registration binding
-- **Next action:** Implement shared backend browser handoffs and verify registration binding and cutover.
+- **Next action:** Finish M11d Release, schema and controlled HTTPS verification, then pause before review.
 - **Blocker:** None for M11d. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
-- **Verification:** Registration changes build in Release. Focused tests in progress. Full M11d verification pending.
+- **Verification:** Focused issuer, browser and registration checks passed. Rerunning the suite after preserving compatible registrations across mapping removals.
 
 ## Tracking
 

@@ -28,22 +28,24 @@ public sealed partial class OAuthTests
         await using var b = await StartAsync(graph, provider);
         var left = a.Services.GetRequiredService<IBackendRegistrationStore>();
         var right = b.Services.GetRequiredService<IBackendRegistrationStore>();
-        var id = await left.GetOrRegisterAsync("binding", "metadata", null, async ct =>
+        var portal = graph.Load().Portals[Host];
+        var key = Configuration.BackendReturn.Key(portal, portal.Backends.Single());
+        var id = await left.GetOrRegisterAsync(key, "metadata", null, async ct =>
         {
             await Assert.ThrowsAsync<GrantStoreException>(() =>
-                right.GetOrRegisterAsync("binding", "metadata", null, _ => throw new InvalidOperationException(), ct));
+                right.GetOrRegisterAsync(key, "metadata", null, _ => throw new InvalidOperationException(), ct));
             return "seeded-client-id";
         }, Ct);
         Assert.Equal("seeded-client-id", id.ClientId);
-        Assert.Equal(id, await right.GetOrRegisterAsync("binding", "metadata", null, _ => throw new InvalidOperationException(), Ct));
+        Assert.Equal(id, await right.GetOrRegisterAsync(key, "metadata", null, _ => throw new InvalidOperationException(), Ct));
         Assert.DoesNotContain("seeded", (string)(await Sql("""SELECT "Payload" FROM backend_auth.registrations"""))!);
-        var state = await Grant(a).BeginIfCurrentAsync(null, "browser", "seeded-verifier", Ct);
+        var state = await Grant(a).BeginIfCurrentAsync(null, id, "browser", "seeded-verifier", Ct);
         Assert.NotNull(state);
         var login = await Grant(b).TakeAsync("browser", state, Ct);
         Assert.NotNull(login);
-        Assert.True(await login.CommitAsync(new BackendTokens("seeded-access", DateTimeOffset.UtcNow.AddMinutes(2)),
+        Assert.True(await login.CommitAsync(new BackendTokens("seeded-access", DateTimeOffset.UtcNow.AddMinutes(2), registration: id),
             ["issues.read"], null, Ct));
-        Assert.Null(await Grant(a).BeginIfCurrentAsync(null, "browser", "seeded-verifier", Ct));
+        Assert.Null(await Grant(a).BeginIfCurrentAsync(null, id, "browser", "seeded-verifier", Ct));
     }
 
     [Fact]
