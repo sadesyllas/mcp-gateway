@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11c — Common Entra return and browser handoff
-- **Next action:** Verify offline retirement of pending Entra returns and enforce matching local TLS bundles for R48 and R49.
-- **Blocker:** M11c findings remain. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
-- **Verification:** R48 targeted PostgreSQL detach and immediate reattach passed. Full checks and R49 validation in progress.
+- **Next action:** Reviewer: review M11c with spec-review.
+- **Blocker:** None for M11c. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
+- **Verification:** R48 and R49 fixes through 8392528 passed 459 Linux Release tests, eight repeat Chromium runs, format, package audits, seven schema tests, 18 Python tests and all three Colima profiles. Live sign-in remains in M14.
 
 ## Tracking
 
@@ -30,7 +30,7 @@
 | M11 | Sequential connections and logout | ✅ | ✅ | ✅ |
 | M11a | JSON Schemas and configuration examples | ✅ | ✅ | ✅ |
 | M11b | Portal mappings and tool policy | ✅ | ✅ | ✅ |
-| M11c | Common Entra return and browser handoff | ⬜ | ⬜ | ⬜ |
+| M11c | Common Entra return and browser handoff | ✅ | ✅ | ⬜ |
 | M11d | Shared backend returns and registration binding | ⬜ | ⬜ | ⬜ |
 | M11e | Named connections and portal permissions | ⬜ | ⬜ | ⬜ |
 | M11f | Browser transaction isolation | ⬜ | ⬜ | ⬜ |
