@@ -4,10 +4,10 @@
 
 ## Current work
 
-- **Milestone:** M4 — Revocation and client compatibility
-- **Next action:** Wait for the user’s ping before resuming M4 with spec-exec.
-- **Blocker:** [Live client checks](docs/client-verification.md) require approved test tenant configuration and credentials per [B001](DECISIONS.md).
-- **Verification:** M3a passed independent review, including R12–R14, 181 .NET tests, six Python tests, schema checks and both Compose suites. M4 live checks remain pending.
+- **Milestone:** M3b — Private local environment and configurable mounts
+- **Next action:** Implementer to migrate the private profile and verify mount handling with spec-exec. Keep M4 paused until the user’s ping.
+- **Blocker:** None for M3b. M4 [live client checks](docs/client-verification.md) still depend on [B001](DECISIONS.md).
+- **Verification:** M3a passed independent review. M3b checks have not run.
 
 ## Tracking
 
@@ -18,6 +18,7 @@
 | M2 | Direct Entra authentication and policy | ✅ | ✅ | ✅ |
 | M3 | OAuth proxy and reference tokens | ✅ | ✅ | ✅ |
 | M3a | Entra Application ID URI and local HTTPS | ✅ | ✅ | ✅ |
+| M3b | Private local environment and configurable mounts | ⬜ | ⬜ | ⬜ |
 | M4 | Revocation and client compatibility | ✅ | ⬜ | ⬜ |
 | M5 | Telemetry and credential protection | ⬜ | ⬜ | ⬜ |
 | M6 | Single backend and explicit headers | ⬜ | ⬜ | ⬜ |
@@ -81,6 +82,22 @@ Each milestone runs the applicable [solution checks](SPEC.md#verification) and t
 - Exercise validation and startup with an omitted, valid and malformed identifier. Capture the delegated scopes and callback for sign-in and `/connections` with a controlled provider. Complete the flow and reject an incorrect audience, insufficient permission and substitution of the Entra identifier for the MCP resource.
 - Start the local stack on Colima with synthetic settings and mounted secrets. Validate the graph and make real HTTPS requests to the named host with certificate chain and hostname verification enabled. Check readiness, the MCP 401 challenge, both protected resource metadata paths, issuer discovery and the initial authorization redirect. Verify host, Origin and forwarding protections and loopback-only exposure.
 - Repeat setup and teardown, checking for unintended changes and leaked fixture credentials in logs or tracked files. Confirm the original Compose smoke test still passes.
+
+## M3b — Private local environment and configurable mounts
+
+**Scope.** Migrate the existing [private local environment](SPEC.md#private-local-environment), update scripts, Compose and operator and client guidance, and verify [path selection](SPEC.md#configuration-and-routing) in the normal image. Include a worked OpenShift mount example. Use synthetic credentials for testing. Live Entra checks stay in M4. Full OpenShift delivery stays in M13. No live Vault or cluster access is required.
+
+**Acceptance criteria.**
+
+- The private deployment uses `~/.mcpkoskino/environments/local/` by default. The actual upgrade preserves the existing graph and any secrets, updating only the required proxy filename and references. Reruns and conflicts leave existing data recoverable. Additional portals and backends need no change of environment root. Empty backend lists and directories remain valid.
+- Document and provide commands to prepare the local database and OAuth files, save the two Entra secrets privately, validate, start, stop and recover the deployment. Never seed the private profile with synthetic Entra credentials. The normal image works without the workload secret and cannot access it. Controlled tests and teardown cannot modify the private deployment.
+- Explain and honor host-side path overrides in scripts and Compose. Startup and `--validate` use the same path precedence and read-only files, including on non-home mounts. Show a ConfigMap and Vault-backed `ExternalSecret` to Secret mapping with matching filenames, volume mounts, environment settings and restart instructions. Keep real secret values out of the environment, output and repository.
+
+**Required tests.**
+
+- Exercise a disposable migration with multiple portals, shared policies, populated and empty backend assignments, present and absent credentials, reruns, conflicts and recovery. Check permissions and both secret-saving commands with distinct markers. Verify the actual local migration separately by comparing configuration and file presence privately, reporting only the outcome. Leave any missing Entra credentials for the user to supply.
+- Test defaults, independent environment overrides and explicit command-line precedence for startup and `--validate`. Use arbitrary read-only paths outside home, including projected volume symlinks for JSON, referenced secrets and OAuth files. Verify missing required inputs fail validation and readiness safely, and changes apply on restart. Check the documented mount example against the tested layout.
+- On Colima run the existing Compose and controlled HTTPS smoke suites and exercise the normal image with an isolated synthetic deployment and overridden paths. Check validation, readiness, trusted HTTPS, project separation and teardown. Inspect effective mounts and environment for service isolation, including exclusion of client credentials. Scan command output, logs and tracked files for seeded values.
 
 ## M4 — Revocation and client compatibility
 
