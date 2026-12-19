@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M8a — MCP tool call continuations
-- **Next action:** Finish the complete M8a solution checks and hand off to independent review.
+- **Next action:** Reviewer: review M8a with spec-review.
 - **Blocker:** None.
-- **Verification:** 22 focused Linux continuation checks passed. Full checks running after final authorization and formatting edits.
+- **Verification:** All 299 Linux tests passed, including replica and wire checks. Restore, Release build, format, package checks, telemetry scan and image inventory passed.
 
 ## Tracking
 
@@ -24,7 +24,7 @@
 | M6 | Single backend and explicit headers | ✅ | ✅ | ✅ |
 | M7 | Aggregation and tool policy | ✅ | ✅ | ✅ |
 | M8 | PostgreSQL grants and deadlines | ✅ | ✅ | ✅ |
-| M8a | MCP tool call continuations | ⬜ | ⬜ | ⬜ |
+| M8a | MCP tool call continuations | ✅ | ✅ | ⬜ |
 | M9 | One interactive backend | ⬜ | ⬜ | ⬜ |
 | M10 | Refresh and recovery | ⬜ | ⬜ | ⬜ |
 | M11 | Sequential connections and logout | ⬜ | ⬜ | ⬜ |
