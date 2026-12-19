@@ -91,6 +91,7 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
     private static async Task<IGrantTransaction> Pending(IBackendGrant grant)
     {
         var state = await grant.BeginAsync("seeded-browser", "seeded-verifier", Ct);
+        Assert.NotNull(state);
         return (await grant.TakeAsync("seeded-browser", state, Ct))!;
     }
 
@@ -220,6 +221,7 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
         var one = Open();
         var two = Open();
         var state = await one.BeginAsync("browser", "seeded-pkce", Ct);
+        Assert.NotNull(state);
         Assert.Null(await one.TakeAsync("foreign", state, Ct));
         Assert.Null(await Open(OtherClient).TakeAsync("browser", state, Ct));
         Assert.Null(await Open(backend: "beta").TakeAsync("browser", state, Ct));
@@ -232,6 +234,7 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
         var original = await Connect(one);
         var late = await Pending(two);
         var another = await two.BeginAsync("browser", "seeded-pkce", Ct);
+        Assert.NotNull(another);
         Assert.True(await one.RemoveAsync(original.Generation, Ct));
         Assert.False(await db.Grants.AnyAsync(Ct));
         Assert.False(await db.Logins.AnyAsync(Ct));
@@ -264,7 +267,9 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
         var grant = Open();
         var pending = await Pending(grant);
         var state = await grant.BeginAsync("browser", "verifier", Ct);
+        Assert.NotNull(state);
         var direct = await Open(user with { ExpiresAt = Now.AddMinutes(2) }).BeginAsync("browser", "v", Ct);
+        Assert.NotNull(direct);
         clock.Advance(TimeSpan.FromMinutes(2));
         Assert.Null(await grant.TakeAsync("browser", direct, Ct));
         clock.Advance(TimeSpan.FromMinutes(8));
@@ -311,6 +316,7 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
     {
         await Connect(Open());
         var state = await Open().BeginAsync("browser", "seeded-pkce", Ct);
+        Assert.NotNull(state);
         await Assert.ThrowsAsync<GrantStoreException>(() => Open(protection: new EphemeralDataProtectionProvider()).ReadAsync(Ct));
         foreach (var (field, replacement) in new (string, JsonNode)[]
         {
@@ -339,7 +345,7 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
         await receiver.StartAsync();
         var output = Console.Out;
         using var capture = new StringWriter();
-        string state;
+        string? state;
         var grant = Open();
         try
         {
@@ -349,6 +355,7 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
             request.Routed(graph.Load().Portals["east.example.org"]);
             await Connect(grant);
             state = await grant.BeginAsync("seeded-browser", "seeded-verifier", Ct);
+            Assert.NotNull(state);
             var row = await Row();
             var login = await db.Logins.SingleAsync(Ct);
             var stored = row.Owner + row.Binding + login.Owner + login.Id +
@@ -507,6 +514,7 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
         await Connect(Open(other), "foreign");
         Assert.Equal(current.Version, (await Open().ReadAsync(Ct))!.Version);
         var pending = await Open().BeginAsync("browser", "seeded-verifier", Ct);
+        Assert.NotNull(pending);
         graph.Edit("policies/engineering", p => p["anyOf"]![0]!["anyRole"] = new JsonArray("Engineer"));
         Assert.Null(await Open().ReadAsync(Ct));
         Assert.Null(await Open().TakeAsync("browser", pending, Ct));
@@ -555,5 +563,45 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
             Assert.Null(expired.Access(slow));
             Assert.Equal("seeded-refresh", expired.Refresh(slow));
         }
+    }
+
+    [Fact]
+    public async Task ExpiredCallerCannotUseAnExistingHandleOrCommitAConsumedClaim()
+    {
+        var caller = Open(user with { ExpiresAt = Now.AddMinutes(1) });
+        var current = await Connect(caller);
+        var claim = await Pending(caller);
+        var state = await caller.BeginAsync("browser", "seeded-pkce", Ct);
+        Assert.NotNull(state);
+        var lease = await caller.TryLeaseAsync(current.Version, TimeSpan.FromMinutes(2), Ct);
+        Assert.NotNull(lease);
+        var before = await Row();
+        clock.Advance(TimeSpan.FromMinutes(1));
+
+        await using var receiver = new OtlpReceiver();
+        await receiver.StartAsync();
+        using (var telemetry = new PortalTelemetry(receiver.Endpoint))
+        using (var request = telemetry.Request(null))
+        {
+            Assert.False(await claim.CommitAsync(Tokens("late"), [], null, Ct));
+            Assert.Null(await caller.ReadAsync(Ct));
+            Assert.Null(await caller.BeginAsync("browser", "seeded-verifier", Ct));
+            Assert.Null(await caller.TakeAsync("browser", state, Ct));
+            Assert.False(await caller.ApproveAsync(current.Generation, Ct));
+            Assert.Null(await caller.TryLeaseAsync(current.Version, TimeSpan.FromMinutes(1), Ct));
+            Assert.False(await lease.CommitAsync(Tokens("late"), Ct));
+            Assert.False(await lease.ReleaseAsync(Ct));
+            Assert.False(await lease.RevokeAsync(Ct));
+            Assert.False(await caller.RemoveAsync(current.Generation, Ct));
+            request.Complete(Outcome.Success);
+        }
+        Assert.Contains("Expired", receiver.Raw);
+        Assert.DoesNotContain("Unavailable", receiver.Raw);
+        Assert.DoesNotContain("seeded-", receiver.Raw);
+        var after = await Row();
+        Assert.Equal(before.Payload, after.Payload);
+        Assert.Equal(before.Permissions, after.Permissions);
+        Assert.Equal(2, await db.Logins.CountAsync(Ct));
+        Assert.Equal(current.Version, (await Open().ReadAsync(Ct))!.Version);
     }
 }

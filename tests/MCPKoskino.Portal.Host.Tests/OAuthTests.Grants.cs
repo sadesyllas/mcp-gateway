@@ -52,6 +52,7 @@ public sealed partial class OAuthTests
         var keys = a.Services.GetRequiredService<IKeyManager>();
         Assert.All(previousKeys, old => Assert.Contains(keys.GetAllKeys(), k => k.KeyId == old.KeyId));
         var state = await Grant(a).BeginAsync("browser", "seeded-pkce", Ct);
+        Assert.NotNull(state);
         var pending = await Grant(b).TakeAsync("browser", state, Ct);
         Assert.NotNull(pending);
         Assert.True(await pending.CommitAsync(new BackendTokens("seeded-access", DateTimeOffset.UtcNow.AddHours(1), "seeded-refresh"),
@@ -82,6 +83,7 @@ public sealed partial class OAuthTests
         await using var a = await StartAsync(graph, provider);
         var grant = Grant(a);
         var login = await grant.BeginAsync("browser", "seeded-verifier", Ct);
+        Assert.NotNull(login);
         var claim = await grant.TakeAsync("browser", login, Ct);
         Assert.NotNull(claim);
         Assert.True(await claim.CommitAsync(new BackendTokens("seeded-access", DateTimeOffset.UtcNow.AddHours(1), "seeded-refresh"),
@@ -89,6 +91,7 @@ public sealed partial class OAuthTests
         var record = (await grant.ReadAsync(Ct))!;
         Assert.NotNull(await grant.TryLeaseAsync(record.Version, TimeSpan.FromMinutes(1), Ct));
         var state = await grant.BeginAsync("browser", "seeded-verifier", Ct);
+        Assert.NotNull(state);
         await database.BackupAsync(db.Database, Ct);
 
         using var revoked = await Revoke(first, token);

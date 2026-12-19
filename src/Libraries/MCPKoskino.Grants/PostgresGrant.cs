@@ -28,7 +28,7 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
 
     private string Transaction(string browser, string state) => Digest(new { key, binding, client, browser, state });
 
-    public Task<string> BeginAsync(string browser, string verifier, CancellationToken ct) => Run(async slot =>
+    public Task<string?> BeginAsync(string browser, string verifier, CancellationToken ct) => Run(async slot =>
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(browser);
         ArgumentException.ThrowIfNullOrWhiteSpace(verifier);
@@ -42,9 +42,7 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
             Payload = Protect(id, new Login(slot.Current?.Generation, end, verifier, null)),
             ExpiresAt = end
         });
-        if (!await slot.SaveAsync(end))
-            throw new GrantStoreException();
-        return state;
+        return await slot.SaveAsync(end) ? state : null;
     }, ct);
 
     private async Task<(GrantDatabase.Login Row, Login Login)?> FindAsync(Slot slot, string id, CancellationToken ct)
@@ -205,7 +203,7 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
         }
     }
 
-    private async Task<T> Run<T>(Func<Slot, Task<T>> action, CancellationToken ct)
+    private async Task<T?> Run<T>(Func<Slot, Task<T>> action, CancellationToken ct)
     {
         using var scope = PortalTelemetry.Begin(Operation.Grants, backend: backend);
         try
@@ -220,7 +218,10 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
                 """).SingleOrDefaultAsync(ct);
             var now = await db.NowAsync(time, ct);
             if (caller.ExpiresAt <= now)
-                throw new GrantStoreException();
+            {
+                scope?.Complete(Outcome.Expired);
+                return default;
+            }
             GrantRecord? current = null;
             if (row != null && row.Binding == binding && row.ExpiresAt > now)
             {
@@ -245,7 +246,7 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
             throw;
         }
         catch (Exception ex) when (ex is DbException or DbUpdateException or TimeoutException or CryptographicException
-            or JsonException or InvalidOperationException or GrantStoreException)
+            or JsonException or InvalidOperationException)
         {
             scope?.Complete(Outcome.Unavailable);
             throw new GrantStoreException();

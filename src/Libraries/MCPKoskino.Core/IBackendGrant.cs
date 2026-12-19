@@ -1,13 +1,16 @@
 namespace MCPKoskino.Core;
 
 /// <summary>
-/// A single principal's connection. A failed precondition returns false or null.
+/// A single principal's connection. A failed precondition, including expired caller authority, returns false or null.
 /// Storage or protection failures throw GrantStoreException and never authorize a fallback.
 /// </summary>
 public interface IBackendGrant
 {
-    /// <summary>Start a consented login with a browser-session binding and PKCE verifier. Return opaque state.</summary>
-    Task<string> BeginAsync(string browser, string verifier, CancellationToken ct);
+    /// <summary>
+    /// Start a consented login with a browser-session binding and PKCE verifier. Return opaque
+    /// state, or null if caller authority or the login deadline expires before the write.
+    /// </summary>
+    Task<string?> BeginAsync(string browser, string verifier, CancellationToken ct);
 
     /// <summary>Consume state once before exchanging the authorization code, even across replicas.</summary>
     Task<IGrantTransaction?> TakeAsync(string browser, string state, CancellationToken ct);
