@@ -407,4 +407,45 @@ public sealed partial class OAuthTests
         Assert.Equal("red", (string?)content["color"]);
         Assert.Equal("sky", (string?)content["tags"]![0]);
     }
+
+    [Fact]
+    public async Task ContinuationBindsUnorderedObjectsButPreservesTypesKeysAndArrayOrder()
+    {
+        await Code();
+        var token = provider.AccessToken!;
+        EnableForms();
+        await using var target = new WireBackend { Reply = AskOnce };
+        await target.StartAsync();
+        await using var a = await StartAsync(graph, provider);
+        await using var b = await StartAsync(graph, provider);
+        target.Attach(a);
+        target.Attach(b);
+        using var left = Http(a);
+        using var right = Http(b);
+        var step = (await Call(left, token, edit: p => p["arguments"] = JsonNode.Parse("""
+            {"site":"north","q":{"limit":5,"items":[{"x":true,"y":null},1,2]}}
+            """)))["result"];
+        Assert.NotNull(step);
+
+        const string reordered = """{"q":{"items":[{"y":null,"x":true},1,2],"limit":5},"site":"north"}""";
+        foreach (var changed in new[]
+        {
+            reordered.Replace("true", "false"),
+            reordered.Replace("limit", "Limit"),
+            reordered.Replace("5", "\"5\""),
+            reordered.Replace("1,2", "2,1"),
+            reordered.Replace("5", "5.000000000000000001")
+        })
+            Assert.NotNull((await Call(right, token, step, 2, p => p["arguments"] = JsonNode.Parse(changed)))["error"]);
+        void Reorder(JsonObject p) => p["arguments"] = JsonNode.Parse(reordered);
+        var duplicate = await Call(right, token, step, 2, Reorder, rewrite: text =>
+            text.Replace("\"limit\":5", "\"limit\":4,\"limit\":5", StringComparison.Ordinal));
+        Assert.NotNull(duplicate["error"]);
+        Assert.Single(target.Calls);
+        Assert.NotNull((await Call(right, token, step, 2, Reorder))["result"]);
+        Assert.NotNull((await Call(left, token, step, 3, Reorder))["error"]);
+        Assert.Equal(2, target.Calls.Count());
+        Assert.True(JsonNode.DeepEquals(target.Calls.First().Body["params"]!["arguments"],
+            target.Calls.Last().Body["params"]!["arguments"]));
+    }
 }

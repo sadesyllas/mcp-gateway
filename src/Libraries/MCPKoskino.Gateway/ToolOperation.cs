@@ -45,8 +45,22 @@ internal sealed class ToolOperation(HttpContext http, PortalDefinition portal, B
         caller.ClientKey,
         Backend = new { backend.Id, backend.Code, backend.Endpoint, backend.AllowPrivate, backend.Options, Auth = (object)backend.Auth },
         name,
-        original.Arguments
+        Arguments = Ordered(JsonSerializer.SerializeToElement(original.Arguments))
     })));
+
+    // Object member order is not part of an argument's value. Keep array
+    // positions, scalar types and numbers intact without a floating-point conversion.
+    private static object Ordered(JsonElement value)
+    {
+        if (value.ValueKind == JsonValueKind.Array)
+            return value.EnumerateArray().Select(Ordered).ToArray();
+        if (value.ValueKind != JsonValueKind.Object)
+            return value;
+        var members = new SortedDictionary<string, object>(StringComparer.Ordinal);
+        foreach (var member in value.EnumerateObject())
+            members.Add(member.Name, Ordered(member.Value));
+        return members;
+    }
 
     internal async Task<CallToolRequestParams> PrepareAsync(BackendClient.Session session, CancellationTokenSource timer)
     {
