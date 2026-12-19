@@ -165,7 +165,18 @@ opaque values. Fixed headers can contain commas.
 A backend refusing discovery with 401 or 403 contributes no tools. Check
 the backend credentials and list again. If every eligible discovery fails
 operationally, retry the list later. A failed or timed-out call may already
-have executed. Check its effect before considering another call.
+have executed. Check its effect before considering another call. Each portal
+call permits one backend tool invocation. If the backend requests another
+round of input, the portal returns an unsupported interaction error and
+does not send a continuation.
+
+For MCP 2026-07-28 tool calls, send the matching `Mcp-Param-*` header for
+each annotated argument with a non-null value. Use the
+[Streamable HTTP encoding rules](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http#value-encoding)
+for values that cannot be represented directly. The portal returns HTTP
+400 and JSON-RPC code `-32020` for header mismatches before tool execution.
+List tools again to check the current schema. A tool with header annotations
+outside a chain of `properties` entries is excluded.
 
 ## OpenShift file mounts
 

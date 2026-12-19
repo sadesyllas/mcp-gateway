@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M6 — Single backend and explicit headers
-- **Next action:** Run Linux solution checks after R21–R23.
+- **Next action:** Reviewer: review M6 with spec-review
 - **Blocker:** None.
-- **Verification:** All 30 focused backend checks and formatting passed. Full Linux checks pending.
+- **Verification:** R21–R23 fixes passed 30 focused tests, Linux restore, Release build, all 232 tests, format and package checks.
 
 ## Tracking
 
@@ -21,7 +21,7 @@
 | M3b | Private local environment and configurable mounts | ✅ | ✅ | ✅ |
 | M4 | Revocation and client compatibility | ✅ | ✅ | ✅ |
 | M5 | Telemetry and credential protection | ✅ | ✅ | ✅ |
-| M6 | Single backend and explicit headers | ✅ | ⬜ | ⬜ |
+| M6 | Single backend and explicit headers | ✅ | ✅ | ⬜ |
 | M7 | Aggregation and tool policy | ⬜ | ⬜ | ⬜ |
 | M8 | Redis grants and deadlines | ⬜ | ⬜ | ⬜ |
 | M9 | One interactive backend | ⬜ | ⬜ | ⬜ |
