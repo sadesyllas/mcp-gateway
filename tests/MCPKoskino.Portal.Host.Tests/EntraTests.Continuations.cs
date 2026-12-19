@@ -200,7 +200,9 @@ public sealed partial class EntraTests
                     return false;
                 var terminal = "data: " + new JsonObject
                 {
-                    ["jsonrpc"] = "2.0", ["id"] = m.Body["id"]!.DeepClone(), ["result"] = JsonNode.Parse(More)
+                    ["jsonrpc"] = "2.0",
+                    ["id"] = m.Body["id"]!.DeepClone(),
+                    ["result"] = JsonNode.Parse(More)
                 }.ToJsonString() + "\r\n\r\n";
                 var notification = JsonNode.Parse("""
                     {"jsonrpc":"2.0","method":"notifications/progress","params":{"progressToken":"step","progress":10}}

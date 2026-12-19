@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M8a — MCP tool call continuations
-- **Next action:** Fix [R26–R30](REVIEW.md) and run wire regressions and full solution checks.
+- **Next action:** Complete Linux verification for [R26–R30](REVIEW.md) and hand off to independent re-review.
 - **Blocker:** None.
-- **Verification:** Review reproduced five continuation issues. Rerun verification after fixes.
+- **Verification:** All 29 focused Linux continuation checks passed. Full verification running.
 
 ## Tracking
 
