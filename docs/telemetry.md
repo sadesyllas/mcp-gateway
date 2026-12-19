@@ -51,12 +51,15 @@ caller-supplied IDs as untrusted. They confer no permissions.
 | `Policy` with `Forbidden` | Verify the current portal policy and assigned permissions. |
 | `Store` with `Unavailable` | Check PostgreSQL health. A direct JWT request may still succeed if its optional browser handoff could not be recorded. |
 | `Entra` or `ClientMetadata` with `Unavailable` or `Timeout` | Check the relevant HTTP dependency, DNS and TLS. |
+| `BackendDiscovery` with `Rejected` or `Forbidden` | Check required request fields and the configured credential. A backend can refuse discovery independently of portal login. |
+| `BackendDiscovery` or `BackendCall` with `Unavailable` or `Timeout` | Use the configured backend ID to check the service and timeout budget. A timed-out call may already have executed. |
+| `ToolPolicy` with `Rejected` or `Forbidden` | Check original tool names, schema validity, credential eligibility and allowed tools. |
 | `List`, `Call` or `Discovery` with `Rejected` | The MCP exchange returned a protocol error. HTTP can still report success. |
 
 The operation counters include OAuth requests and committed portal logouts.
 Use `portal.operations` for throughput and `portal.operation.duration` for the
 latency histogram in seconds. Filter by operation, outcome and configured
-portal ID. Filter for `Http` alone when counting HTTP requests. Nested operations
+portal ID. Backend operations also carry a configured backend ID. Filter for `Http` alone when counting HTTP requests. Nested operations
 have their own measurements. `portal.active` reports in-flight work by operation.
 
 Console, OTLP logs and trace export have independent queues of 512 entries
@@ -76,7 +79,7 @@ providers and automatic HTTP and database collection disabled. Do not enable
 auto-instrumentation, payload dumps, SDK debug logging or sensitive SQL
 logging alongside it. They run outside the allowlist. The portal excludes
 baggage and tracestate from its spans and disables implicit context injection
-into authentication backchannels.
+into authentication backchannels and backend MCP requests.
 
 Configure the ingress, TLS terminator, service mesh and error pages with
 the same care. Use fixed route identifiers, status codes and timings only.

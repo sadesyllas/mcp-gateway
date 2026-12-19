@@ -120,6 +120,16 @@ Credential files contain printable ASCII with at most one final line ending.
 For pre-registered OAuth clients, `clientSecret` is also a mounted filename.
 Dynamic registration takes no client credentials.
 
+A fixed credential gives every authorized caller access as the same service
+account. Restrict its permissions at the service and set an explicit `allow`
+list of original names. For example, [search.json](../config/examples/backends/search.json)
+permits `search` and `read` with public names `find__search` and `find__read`.
+Replace the sample endpoint with the trusted service before using any real
+credential. The portal discovers tools again on each call and sends the
+original name only when both the current catalog and policy permit it.
+Workloads use fixed or explicitly mapped fields only. The portal does not
+acquire backend tokens for them.
+
 Prefer interactive OAuth. The optional `opaqueHeaderRelay` mode is a deliberate
 exception to MCP authorization security requirements. It sends a caller-supplied
 credential to the configured backend. It cannot detect a caller copying the portal
@@ -131,11 +141,31 @@ mappings must use distinct destinations.
 ```json
 {
   "mode": "opaqueHeaderRelay",
+  "headers": [{ "name": "X-Client", "value": "portal" }],
   "mappings": [
-    { "from": "X-Backend-Token", "to": "Authorization", "prefix": "Bearer ", "required": true }
+    { "from": "X-Backend-Token", "to": "Authorization", "prefix": "Bearer ", "required": true },
+    { "from": "X-Workspace", "to": "X-Site", "required": false }
   ]
 }
 ```
+
+For this mapping, send a separate backend token in `X-Backend-Token`
+alongside the portal bearer on every list and call. Omit the Bearer prefix
+in that custom header. The portal adds it for the target. An optional
+`X-Workspace` is copied unchanged to `X-Site` when present. The client
+obtains and renews the token. The portal neither stores nor refreshes it.
+
+Supply a single nonblank printable ASCII value per field, at most 8192
+characters including any prefix. Missing required values or malformed
+supplied fields (even optional ones) exclude this backend. Commas in
+client-supplied values are rejected because a proxy can combine duplicate
+header lines with a comma. This also excludes legitimate comma-containing
+opaque values. Fixed headers can contain commas.
+
+A backend refusing discovery with 401 or 403 contributes no tools. Check
+the backend credentials and list again. If every eligible discovery fails
+operationally, retry the list later. A failed or timed-out call may already
+have executed. Check its effect before considering another call.
 
 ## OpenShift file mounts
 

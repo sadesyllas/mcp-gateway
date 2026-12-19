@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M6 — Single backend and explicit headers
-- **Next action:** Wire the guarded MCP backend transport and verify single-backend list and dispatch.
+- **Next action:** Reviewer: review M6 with spec-review
 - **Blocker:** None.
-- **Verification:** M5 passed independent review. Verified 199 passing Linux tests and reran all six telemetry cases, authentication checks, Release build, format and package checks.
+- **Verification:** Linux restore, Release build, all 218 tests, format and package checks passed. Relay and revocation also passed in a fresh container.
 
 ## Tracking
 
@@ -21,7 +21,7 @@
 | M3b | Private local environment and configurable mounts | ✅ | ✅ | ✅ |
 | M4 | Revocation and client compatibility | ✅ | ✅ | ✅ |
 | M5 | Telemetry and credential protection | ✅ | ✅ | ✅ |
-| M6 | Single backend and explicit headers | ⬜ | ⬜ | ⬜ |
+| M6 | Single backend and explicit headers | ✅ | ✅ | ⬜ |
 | M7 | Aggregation and tool policy | ⬜ | ⬜ | ⬜ |
 | M8 | Redis grants and deadlines | ⬜ | ⬜ | ⬜ |
 | M9 | One interactive backend | ⬜ | ⬜ | ⬜ |
