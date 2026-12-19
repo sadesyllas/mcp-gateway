@@ -21,6 +21,8 @@ public sealed class PortalTelemetry : IDisposable
     private readonly TracerProvider? traces;
     private readonly MeterProvider? metrics;
     private readonly Histogram<double> duration;
+    private readonly Histogram<long> cleanupBatch;
+    private readonly Gauge<long> cleanupBacklog;
     private readonly Counter<long> operations;
     private readonly UpDownCounter<long> active;
 
@@ -31,6 +33,8 @@ public sealed class PortalTelemetry : IDisposable
         var disabled = bool.TryParse(Environment.GetEnvironmentVariable("OTEL_SDK_DISABLED"), out var value) && value;
         var dropped = meter.CreateCounter<long>("portal.telemetry.dropped");
         duration = meter.CreateHistogram<double>("portal.operation.duration", "s");
+        cleanupBatch = meter.CreateHistogram<long>("portal.grants.removed");
+        cleanupBacklog = meter.CreateGauge<long>("portal.grants.backlog");
         operations = meter.CreateCounter<long>("portal.operations");
         active = meter.CreateUpDownCounter<long>("portal.active");
         string status;
@@ -78,9 +82,19 @@ public sealed class PortalTelemetry : IDisposable
     {
         if (Current.Value is not { } parent)
             return null;
-        var kind = operation is Operation.Entra or Operation.ClientMetadata or Operation.Store or Operation.Redis or Operation.BackendDiscovery or Operation.BackendCall
+        var kind = operation is Operation.Entra or Operation.ClientMetadata or Operation.Store or Operation.Grants or Operation.BackendDiscovery or Operation.BackendCall
             ? ActivityKind.Client : ActivityKind.Internal;
         return new Scope(parent.Owner, operation, kind, parent.Span.Context, elapsed) { Backend = backend?.Id };
+    }
+
+    /// <summary>Start a background retention pass outside a portal request.</summary>
+    public Scope Cleanup() => new(this, Operation.GrantCleanup, ActivityKind.Internal, default, null);
+
+    /// <summary>Report rows deleted and whether any expired rows remain, without scanning the full backlog.</summary>
+    public void CleanupResult(int removed, bool backlog)
+    {
+        cleanupBatch.Record(removed);
+        cleanupBacklog.Record(backlog ? 1 : 0);
     }
 
     /// <summary>Use the JSON-RPC envelope to distinguish errors delivered with an HTTP 200.</summary>

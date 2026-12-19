@@ -31,6 +31,26 @@ public static class OAuthProxy
             data.EventId == RelationalEventId.CommandCanceled ? Outcome.Cancelled : Outcome.Unavailable);
     }
 
+    /// <summary>Probe the writable OAuth database only when interactive authentication is configured.</summary>
+    public static async Task<bool> ReadyAsync(IServiceProvider services, CancellationToken ct)
+    {
+        await using var scope = services.CreateAsyncScope();
+        if (scope.ServiceProvider.GetService<OAuthStore>() is not { } store)
+            return true;
+        try
+        {
+            await store.Database.ExecuteSqlRawAsync("""
+                SELECT 1 FROM "OpenIddictTokens", "OpenIddictAuthorizations", "Interactions",
+                    "OpenIddictApplications", "DataProtectionKeys" WHERE false FOR UPDATE
+                """, ct);
+            return true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
     internal const string Scope = DirectEntra.PortalScope;
     internal static readonly TimeSpan InteractionLifetime = TimeSpan.FromMinutes(10);
 

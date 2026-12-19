@@ -5,7 +5,7 @@ using MCPKoskino.Configuration;
 using MCPKoskino.Core;
 using MCPKoskino.Identity;
 using MCPKoskino.OAuth;
-using MCPKoskino.Redis;
+using MCPKoskino.Grants;
 using ModelContextProtocol.AspNetCore;
 using ModelContextProtocol.Protocol;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -52,10 +52,7 @@ public static class Program
             var directory = configuration["SecretDirectory"] ?? "/run/secrets";
             var graph = ConfigurationLoader.Load(configuration["ConfigDirectory"] ?? "config", directory);
             if (graph.Portals.Values.Any(p => p.OAuth is not null))
-            {
                 credentials = OAuthCredentials.Load(directory);
-                builder.Services.AddRedisGrants(graph, directory);
-            }
             foreach (var warning in graph.Warnings)
                 Console.Error.WriteLine(warning);
             failure = null;
@@ -79,6 +76,8 @@ public static class Program
         {
             builder.Services.AddSingleton(graph);
             builder.Services.AddPortalAuthentication(graph, credentials);
+            if (credentials != null)
+                builder.Services.AddGrants(graph, credentials.ConnectionString);
             BackendClient.Register(builder.Services, graph);
             builder.Services.AddHttpContextAccessor();
             builder.Services.AddSingleton<CatalogHealth>();
@@ -148,7 +147,7 @@ public static class Program
         app.MapGet("/health/live", () => Results.Text($"{Product.Name} live")).WithMetadata(new Probe());
         app.MapGet("/health/ready", async (IHostApplicationLifetime lifetime, CancellationToken ct) =>
             failure is not null || lifetime.ApplicationStopping.IsCancellationRequested ||
-                !await GrantStorage.ReadyAsync(app.Services, ct)
+                !await OAuthProxy.ReadyAsync(app.Services, ct) || !await GrantStorage.ReadyAsync(app.Services, ct)
                 ? Results.Text(failure, statusCode: StatusCodes.Status503ServiceUnavailable)
                 : Results.Text($"{Product.Name} ready")).WithMetadata(new Probe());
 

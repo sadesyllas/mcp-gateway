@@ -29,5 +29,21 @@ public sealed class OAuthDatabase : IAsyncLifetime
         await command.ExecuteNonQueryAsync(ct);
     }
 
+    internal async Task BackupAsync(string name, CancellationToken ct)
+    {
+        var result = await container.ExecAsync(["pg_dump", "-U", "postgres", "-Fc", "-f", "/tmp/" + name, name], ct);
+        Assert.Equal(0, result.ExitCode);
+    }
+
+    internal async Task<string> RestoreAsync(string name, CancellationToken ct)
+    {
+        var target = await CreateAsync(ct);
+        var database = new NpgsqlConnectionStringBuilder(target).Database!;
+        var result = await container.ExecAsync(["pg_restore", "-U", "postgres", "--exit-on-error", "-d", database,
+            "/tmp/" + name], ct);
+        Assert.Equal(0, result.ExitCode);
+        return target;
+    }
+
     public ValueTask DisposeAsync() => container.DisposeAsync();
 }

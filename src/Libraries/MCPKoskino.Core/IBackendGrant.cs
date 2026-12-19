@@ -18,8 +18,8 @@ public interface IBackendGrant
     /// <summary>After explicit consent, approve this client for the displayed account and scopes only.</summary>
     Task<bool> ApproveAsync(Guid generation, CancellationToken ct);
 
-    /// <summary>Conditionally rotate credentials for the same account and scopes. Cannot extend the session.</summary>
-    Task<bool> UpdateAsync(Guid version, BackendTokens tokens, CancellationToken ct);
+    /// <summary>Claim a single refresh for an approved, refreshable version. Re-read after contention.</summary>
+    Task<IRefreshLease?> TryLeaseAsync(Guid version, TimeSpan duration, CancellationToken ct);
 
     /// <summary>Delete the specified generation and all pending actions. Use null to cancel a first login.</summary>
     Task<bool> RemoveAsync(Guid? generation, CancellationToken ct);

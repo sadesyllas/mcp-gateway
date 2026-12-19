@@ -1,0 +1,251 @@
+using System.Collections.Immutable;
+using System.Data.Common;
+using System.Security.Cryptography;
+using System.Text.Json;
+using MCPKoskino.Configuration;
+using MCPKoskino.Core;
+using MCPKoskino.Observability;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.EntityFrameworkCore;
+using static MCPKoskino.Grants.GrantRecord;
+using static MCPKoskino.Grants.PostgresGrantStore;
+
+namespace MCPKoskino.Grants;
+
+internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, TimeProvider time,
+    BackendDefinition backend, string key, string binding, IDataProtector protector, CallerContext caller) : IBackendGrant
+{
+    private readonly string client = Digest(caller.ClientKey);
+    private sealed record Login(Guid? Expected, DateTimeOffset End, string? Verifier, Guid? Claim);
+
+    private byte[] Protect<T>(string field, T value) =>
+        protector.CreateProtector(field).Protect(JsonSerializer.SerializeToUtf8Bytes(value));
+
+    private T Unprotect<T>(string field, byte[] value) =>
+        JsonSerializer.Deserialize<T>(protector.CreateProtector(field).Unprotect(value))
+            ?? throw new CryptographicException();
+
+    private string Transaction(string browser, string state) => Digest(new { key, binding, client, browser, state });
+
+    public Task<string> BeginAsync(string browser, string verifier, CancellationToken ct) => Run(async slot =>
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(browser);
+        ArgumentException.ThrowIfNullOrWhiteSpace(verifier);
+        var end = Truncate(Min(slot.Now.AddMinutes(10), slot.Until));
+        var state = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+        var id = Transaction(browser, state);
+        slot.Db.Logins.Add(new()
+        {
+            Owner = key,
+            Id = id,
+            Payload = Protect(id, new Login(slot.Current?.Generation, end, verifier, null)),
+            ExpiresAt = end
+        });
+        if (!await slot.SaveAsync(end))
+            throw new GrantStoreException();
+        return state;
+    }, ct);
+
+    private async Task<(GrantDatabase.Login Row, Login Login)?> FindAsync(Slot slot, string id, CancellationToken ct)
+    {
+        var row = await slot.Db.Logins.FromSql($"""
+            SELECT * FROM backend_auth.logins WHERE "Id" = {id} AND "Owner" = {key} FOR UPDATE
+            """).SingleOrDefaultAsync(ct);
+        if (row == null || row.ExpiresAt <= slot.Now)
+            return null;
+        var login = Unprotect<Login>(id, row.Payload);
+        return login.End == row.ExpiresAt && login.Expected == slot.Current?.Generation ? (row, login) : null;
+    }
+
+    public Task<IGrantTransaction?> TakeAsync(string browser, string state, CancellationToken ct) =>
+        Run<IGrantTransaction?>(async slot =>
+        {
+            var id = Transaction(browser, state);
+            if (await FindAsync(slot, id, ct) is not { } found || found.Login.Verifier is not { } verifier)
+                return null;
+            // Keep a single-use receipt through the provider exchange, never a reusable verifier.
+            var claim = Guid.NewGuid();
+            found.Row.Payload = Protect(id, found.Login with { Verifier = null, Claim = claim });
+            return await slot.SaveAsync(found.Login.End) ? new TransactionClaim(this, id, verifier, claim) : null;
+        }, ct);
+
+    private sealed class TransactionClaim(PostgresGrant owner, string id, string verifier, Guid claim) : IGrantTransaction
+    {
+        public string Verifier() => verifier;
+
+        public Task<bool> CommitAsync(BackendTokens tokens, ImmutableArray<string> grantedScopes, string? account,
+            CancellationToken ct) => owner.CommitAsync(id, claim, tokens, grantedScopes, account, ct);
+    }
+
+    private Task<bool> CommitAsync(string id, Guid claim, BackendTokens tokens, ImmutableArray<string> scopes,
+        string? account, CancellationToken ct) => Run(async slot =>
+    {
+        if (await FindAsync(slot, id, ct) is not { } found || found.Login.Claim != claim ||
+            Write(slot.Now, backend.Options, tokens, scopes, account) is not { } record)
+            return false;
+        await CancelLoginsAsync(slot, ct);
+        var row = new GrantDatabase.Grant
+        {
+            Owner = key,
+            Binding = binding,
+            ExpiresAt = record.StoredUntil,
+            Payload = Protect("grant", record),
+            Permissions = Protect(PermissionPurpose(record), new HashSet<string> { client })
+        };
+        if (slot.Row == null)
+            slot.Db.Grants.Add(row);
+        else
+            slot.Db.Entry(slot.Row).CurrentValues.SetValues(row);
+        return await slot.SaveAsync(Min(found.Login.End, Min(record.StoredUntil, record.AccessExpiresAt)));
+    }, ct);
+
+    private static string PermissionPurpose(GrantRecord record) =>
+        "permissions:" + Digest(new { record.Generation, record.Account, record.Scopes });
+
+    public Task<GrantSnapshot?> ReadAsync(CancellationToken ct) => Run<GrantSnapshot?>(async slot =>
+        slot.Current is { } current && await slot.LiveAsync() ? current.Snapshot(slot.Clients.Contains(client)) : null, ct);
+
+    public Task<bool> ApproveAsync(Guid generation, CancellationToken ct) => Run(async slot =>
+    {
+        if (slot.Current is not { } current || current.Generation != generation)
+            return false;
+        slot.Clients.Add(client);
+        slot.Row!.Permissions = Protect(PermissionPurpose(current), slot.Clients);
+        return await slot.SaveAsync(slot.Until);
+    }, ct);
+
+    public Task<IRefreshLease?> TryLeaseAsync(Guid version, TimeSpan duration, CancellationToken ct) =>
+        Run<IRefreshLease?>(async slot =>
+        {
+            if (slot.Current is not { Refresh: not null } current || current.Version != version ||
+                !slot.Clients.Contains(client) || duration <= TimeSpan.Zero)
+                return null;
+            if (current.RefreshLease?.End > slot.Now)
+            {
+                using var contention = PortalTelemetry.Begin(Operation.LeaseContention, backend: backend);
+                contention?.Complete(Outcome.Rejected);
+                return null;
+            }
+            var end = duration >= slot.Until - slot.Now ? slot.Until : slot.Now + duration;
+            var lease = new Lease(Guid.NewGuid(), client, end);
+            slot.Row!.Payload = Protect("grant", current with { RefreshLease = lease });
+            return await slot.SaveAsync(end)
+                ? new RefreshLease(this, current.Generation, version, lease, current.RefreshLease != null) : null;
+        }, ct);
+
+    private sealed class RefreshLease(PostgresGrant owner, Guid generation, Guid version, Lease lease,
+        bool takeover) : IRefreshLease
+    {
+        public bool IsTakeover => takeover;
+
+        public Task<bool> CommitAsync(BackendTokens tokens, CancellationToken ct) => FinishAsync(tokens, false, ct);
+        public Task<bool> RevokeAsync(CancellationToken ct) => FinishAsync(null, true, ct);
+        public Task<bool> ReleaseAsync(CancellationToken ct) => FinishAsync(null, false, ct);
+
+        private Task<bool> FinishAsync(BackendTokens? tokens, bool revoke, CancellationToken ct) =>
+            owner.Run(async slot =>
+            {
+                if (slot.Current is not { } current || current.Generation != generation || current.Version != version ||
+                    current.RefreshLease != lease || lease.End <= slot.Now || !slot.Clients.Contains(lease.Client))
+                    return false;
+                if (revoke)
+                    return await owner.DeleteAsync(slot, lease.End, ct);
+
+                var next = tokens == null ? current with { RefreshLease = null }
+                    : Write(slot.Now, owner.Settings, tokens, current.Scopes, current.Account, current);
+                if (next == null)
+                    return false;
+                slot.Row!.Payload = owner.Protect("grant", next);
+                slot.Row.ExpiresAt = next.StoredUntil;
+                return await slot.SaveAsync(tokens == null ? lease.End :
+                    Min(lease.End, Min(next.StoredUntil, next.AccessExpiresAt)));
+            }, ct);
+    }
+
+    private BackendDefinition.Settings Settings => backend.Options;
+
+    private Task<int> CancelLoginsAsync(Slot slot, CancellationToken ct) =>
+        slot.Db.Logins.Where(l => l.Owner == key).ExecuteDeleteAsync(ct);
+
+    private async Task<bool> DeleteAsync(Slot slot, DateTimeOffset end, CancellationToken ct)
+    {
+        await CancelLoginsAsync(slot, ct);
+        if (slot.Row != null)
+            slot.Db.Remove(slot.Row);
+        return await slot.SaveAsync(end);
+    }
+
+    public Task<bool> RemoveAsync(Guid? generation, CancellationToken ct) => Run(async slot =>
+        slot.Current?.Generation == generation && await DeleteAsync(slot, slot.Until, ct), ct);
+
+    // Check again after any waits for locks or writes. A failed fence rolls the entire transaction
+    // back, including deletes. A successful replacement must still beat the old storage deadline.
+    private sealed class Slot(GrantDatabase db, TimeProvider clock, CancellationToken ct)
+    {
+        internal GrantDatabase Db => db;
+        internal required DateTimeOffset Now { get; init; }
+        internal required DateTimeOffset Until { get; init; }
+        internal GrantDatabase.Grant? Row { get; init; }
+        internal GrantRecord? Current { get; init; }
+        internal HashSet<string> Clients { get; init; } = [];
+
+        internal async Task<bool> LiveAsync() => await db.NowAsync(clock, ct) < Until;
+
+        internal async Task<bool> SaveAsync(DateTimeOffset limit)
+        {
+            await db.SaveChangesAsync(ct);
+            if (await db.NowAsync(clock, ct) >= Min(Until, limit))
+                return false;
+            await db.Database.CommitTransactionAsync(ct);
+            return true;
+        }
+    }
+
+    private async Task<T> Run<T>(Func<Slot, Task<T>> action, CancellationToken ct)
+    {
+        using var scope = PortalTelemetry.Begin(Operation.Grants, backend: backend);
+        try
+        {
+            await using var db = new GrantDatabase(options);
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            // The advisory lock also serializes first logins where no row exists. Hash collisions
+            // only serialize unrelated operations. Row locks coordinate with SKIP LOCKED cleanup.
+            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
+            var row = await db.Grants.FromSql($"""
+                SELECT * FROM backend_auth.grants WHERE "Owner" = {key} FOR UPDATE
+                """).SingleOrDefaultAsync(ct);
+            var now = await db.NowAsync(time, ct);
+            if (caller.ExpiresAt <= now)
+                throw new GrantStoreException();
+            GrantRecord? current = null;
+            if (row != null && row.Binding == binding && row.ExpiresAt > now)
+            {
+                current = Unprotect<GrantRecord>("grant", row.Payload);
+                if (current.StoredUntil != row.ExpiresAt)
+                    throw new CryptographicException();
+            }
+            var result = await action(new Slot(db, time, ct)
+            {
+                Now = now,
+                Row = row,
+                Current = current,
+                Until = current == null ? caller.ExpiresAt : Min(caller.ExpiresAt, current.StoredUntil),
+                Clients = current == null ? [] : Unprotect<HashSet<string>>(PermissionPurpose(current), row!.Permissions)
+            });
+            scope?.Complete(result is false or null ? Outcome.Rejected : Outcome.Success);
+            return result;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            scope?.Complete(Outcome.Cancelled);
+            throw;
+        }
+        catch (Exception ex) when (ex is DbException or DbUpdateException or TimeoutException or CryptographicException
+            or JsonException or InvalidOperationException or GrantStoreException)
+        {
+            scope?.Complete(Outcome.Unavailable);
+            throw new GrantStoreException();
+        }
+    }
+}

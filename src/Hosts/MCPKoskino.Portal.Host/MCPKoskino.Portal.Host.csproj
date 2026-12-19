@@ -5,7 +5,7 @@
     <ProjectReference Include="../../Libraries/MCPKoskino.Identity/MCPKoskino.Identity.csproj" />
     <ProjectReference Include="../../Libraries/MCPKoskino.Core/MCPKoskino.Core.csproj" />
     <ProjectReference Include="../../Libraries/MCPKoskino.Configuration/MCPKoskino.Configuration.csproj" />
-    <ProjectReference Include="../../Libraries/MCPKoskino.Redis/MCPKoskino.Redis.csproj" />
+    <ProjectReference Include="../../Libraries/MCPKoskino.Grants/MCPKoskino.Grants.csproj" />
     <ProjectReference Include="../../Libraries/MCPKoskino.OAuth/MCPKoskino.OAuth.csproj" />
     <ProjectReference Include="../../Libraries/MCPKoskino.Observability/MCPKoskino.Observability.csproj" />
   </ItemGroup>

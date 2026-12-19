@@ -3,12 +3,13 @@ using System.Text.Json;
 using MCPKoskino.Configuration;
 using MCPKoskino.Core;
 using Microsoft.AspNetCore.DataProtection;
-using StackExchange.Redis;
+using MCPKoskino.Identity;
+using Microsoft.EntityFrameworkCore;
 
-namespace MCPKoskino.Redis;
+namespace MCPKoskino.Grants;
 
-/// <summary>Uses the authoritative Redis primary and the host's shared, separately protected key ring.</summary>
-internal sealed class RedisGrantStore(IConnectionMultiplexer connection, IDataProtectionProvider protection,
+/// <summary>Uses the authoritative PostgreSQL primary and the host's shared, separately protected key ring.</summary>
+internal sealed class PostgresGrantStore(DbContextOptions<GrantDatabase> options, IDataProtectionProvider protection,
     PortalConfiguration graph, TimeProvider time) : IGrantStore
 {
     private readonly Dictionary<string, PortalDefinition> portals = graph.Portals.Values
@@ -17,13 +18,16 @@ internal sealed class RedisGrantStore(IConnectionMultiplexer connection, IDataPr
     public IBackendGrant Open(string portalId, string backendId, CallerContext caller)
     {
         if (caller.InteractivePrincipal is not { } principal || !portals.TryGetValue(portalId, out var portal) ||
+            !PortalAccess.Evaluate(portal, caller).Allowed ||
+            caller.OAuthClientId is { } client && (!portal.OAuth!.Clients.ContainsKey(client) ||
+                caller.EntraApplicationId != portal.OAuth.ClientId || caller.ApiAudience != portal.OAuth.Audience) ||
             portal.Backends.SingleOrDefault(b => b.Id == backendId) is not { Auth: BackendAuthentication.OAuth oauth } backend)
             throw new InvalidOperationException("Interactive backend unavailable.");
 
         // One slot per stable owner, independent of client, account, and endpoint changes.
         // Changes to the trust boundary make old records unreadable without creating a
         // second live key that could shadow a disconnect or account replacement.
-        var key = "grants:v1:" + Digest(new { principal, portalId, backendId });
+        var key = Digest(new { principal, portalId, backendId });
         var binding = Digest(new
         {
             portal.Origin,
@@ -43,7 +47,7 @@ internal sealed class RedisGrantStore(IConnectionMultiplexer connection, IDataPr
             OAuth = oauth
         });
         var protector = protection.CreateProtector("backend-grants-v1", key, binding);
-        return new RedisGrant(connection.GetDatabase(), time, backend, key, protector, caller);
+        return new PostgresGrant(options, time, backend, key, binding, protector, caller);
     }
 
     internal static string Digest<T>(T value) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));

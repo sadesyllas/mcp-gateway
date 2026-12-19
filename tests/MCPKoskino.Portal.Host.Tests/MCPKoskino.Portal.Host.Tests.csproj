@@ -3,9 +3,8 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
+    <None Include="../../scripts/invalidate-restored-state.sql" Link="invalidate-restored-state.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../config/examples/**/*.json" Link="examples/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <PackageReference Include="StackExchange.Redis" />
-    <PackageReference Include="Testcontainers.Redis" />
     <PackageReference Include="xunit.v3" />
     <ProjectReference Include="../../src/Hosts/MCPKoskino.Portal.Host/MCPKoskino.Portal.Host.csproj" />
     <PackageReference Include="Testcontainers.PostgreSql" />

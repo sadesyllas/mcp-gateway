@@ -2,14 +2,16 @@ using System.Collections.Immutable;
 using MCPKoskino.Configuration;
 using MCPKoskino.Core;
 
-namespace MCPKoskino.Redis;
+namespace MCPKoskino.Grants;
 
 // Serialized only inside the protected payload. Keep both deadlines so even a restored key
-// with an incorrect Redis expiry cannot outlive the last successful credential write.
+// with an incorrect database expiry cannot outlive the last successful credential write.
 internal sealed record GrantRecord(Guid Generation, Guid Version, DateTimeOffset AuthorizedAt,
     DateTimeOffset Deadline, DateTimeOffset StoredUntil, ImmutableArray<string> Scopes, string? Account,
-    string Access, DateTimeOffset AccessExpiresAt, string? Refresh, DateTimeOffset? GrantExpiresAt)
+    string Access, DateTimeOffset AccessExpiresAt, string? Refresh, DateTimeOffset? GrantExpiresAt, GrantRecord.Lease? RefreshLease = null)
 {
+    internal sealed record Lease(Guid Fence, string Client, DateTimeOffset End);
+
     internal static GrantRecord? Write(DateTimeOffset now, BackendDefinition.Settings settings, BackendTokens tokens,
         ImmutableArray<string> scopes, string? account, GrantRecord? previous = null)
     {
@@ -24,13 +26,16 @@ internal sealed record GrantRecord(Guid Generation, Guid Version, DateTimeOffset
             end = Min(end, provider);
         if (tokens.Refresh() is null)
             end = Min(end, tokens.ExpiresAt);
-        // Redis rounds absolute expirations to milliseconds. Never round a short lifetime up.
-        end = DateTimeOffset.FromUnixTimeMilliseconds(end.ToUnixTimeMilliseconds());
+        // Store the same microsecond boundary in the payload and PostgreSQL.
+        end = Truncate(end);
         if (end <= now)
             return null;
         return new(previous?.Generation ?? Guid.NewGuid(), Guid.NewGuid(), previous?.AuthorizedAt ?? now,
             deadline, end, scopes, account, tokens.Access(), tokens.ExpiresAt, tokens.Refresh(), expires);
     }
+
+    internal static DateTimeOffset Truncate(DateTimeOffset value) =>
+        new(value.UtcTicks - value.UtcTicks % TimeSpan.TicksPerMicrosecond, TimeSpan.Zero);
 
     private static DateTimeOffset Until(DateTimeOffset start, TimeSpan span) =>
         span > DateTimeOffset.MaxValue - start ? DateTimeOffset.MaxValue : start + span;

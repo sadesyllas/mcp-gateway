@@ -2,41 +2,41 @@ using System.Text;
 using System.Text.Json.Nodes;
 using MCPKoskino.Core;
 using MCPKoskino.Observability;
-using MCPKoskino.Redis;
+using MCPKoskino.Grants;
 using Microsoft.AspNetCore.DataProtection;
-using StackExchange.Redis;
-using Testcontainers.Redis;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Xunit;
 
 namespace MCPKoskino.Portal.Host.Tests;
 
-public sealed class RedisGrantTests : IAsyncLifetime
+public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthDatabase>, IAsyncLifetime
 {
-    private readonly RedisContainer redis = new RedisBuilder("redis:8.8-alpine").Build();
+    private DbContextOptions<GrantDatabase> options = null!;
+    private GrantDatabase db = null!;
     private readonly ExampleGraph graph = new();
     private readonly Clock clock = new();
     private readonly IDataProtectionProvider ring = new EphemeralDataProtectionProvider();
-    private readonly CallerContext user = new(new("public", false, Guid.NewGuid(), Guid.NewGuid()),
-        Guid.NewGuid(), Guid.NewGuid(), null, DateTimeOffset.UtcNow.AddDays(2), ["mcp.access"], [], []);
-    private ConnectionMultiplexer first = null!;
-    private ConnectionMultiplexer second = null!;
+    private readonly CallerContext user = new(new("public", false,
+        Guid.Parse("11111111-1111-4111-8111-111111111111"), Guid.NewGuid()),
+        Guid.Parse("55555555-5555-4555-8555-555555555555"), Guid.Parse("44444444-4444-4444-8444-444444444444"),
+        null, DateTimeOffset.UtcNow.AddDays(2), ["mcp.access"], ["Engineer"], [Guid.Parse("22222222-2222-4222-8222-222222222222")]);
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
-    private IDatabase Db => first.GetDatabase();
-    private CallerContext OtherClient => user with { OAuthClientId = user.EntraApplicationId.ToString() };
+    private CallerContext OtherClient => user with { OAuthClientId = "cli" };
     private DateTimeOffset Now => clock.GetUtcNow();
 
     private sealed class Clock : TimeProvider
     {
-        private DateTimeOffset now = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        private DateTimeOffset now = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds());
         public override DateTimeOffset GetUtcNow() => now;
         internal void Advance(TimeSpan by) => now += by;
     }
 
     public async ValueTask InitializeAsync()
     {
-        await redis.StartAsync(Ct);
-        first = await ConnectionMultiplexer.ConnectAsync(redis.GetConnectionString());
-        second = await ConnectionMultiplexer.ConnectAsync(redis.GetConnectionString());
+        options = GrantDatabase.Options(await database.CreateAsync(Ct));
+        db = new GrantDatabase(options);
+        await db.Database.MigrateAsync(Ct);
         File.WriteAllText(Path.Combine(graph.Secrets, "proxy_secret"), "seeded-proxy");
         var local = JsonNode.Parse(File.ReadAllText(Path.Combine(graph.Root, "local/portals/atlassian-mcp.json")))!;
         foreach (var portal in new[] { "east", "west" })
@@ -63,18 +63,27 @@ public sealed class RedisGrantTests : IAsyncLifetime
 
     public async ValueTask DisposeAsync()
     {
-        await first.DisposeAsync();
-        await second.DisposeAsync();
-        await redis.DisposeAsync();
+        NpgsqlConnection.ClearPool((NpgsqlConnection)db.Database.GetDbConnection());
+        await db.DisposeAsync();
         graph.Dispose();
     }
 
     private IBackendGrant Open(CallerContext? caller = null, string portal = "east", string backend = "alpha",
-        bool replica = false, IDataProtectionProvider? protection = null) =>
-        new RedisGrantStore(replica ? second : first, protection ?? ring, graph.Load(), clock)
+        IDataProtectionProvider? protection = null) =>
+        new PostgresGrantStore(options, protection ?? ring, graph.Load(), clock)
             .Open(portal, backend, caller ?? user);
 
-    private RedisKey[] Keys() => first.GetServer(first.GetEndPoints()[0]).Keys(pattern: "grants:*").ToArray();
+    private Task<GrantDatabase.Grant> Row() => db.Grants.AsNoTracking().SingleAsync(Ct);
+
+    private static async Task<bool> Rotate(IBackendGrant grant, Guid version, BackendTokens tokens)
+    {
+        if (await grant.TryLeaseAsync(version, TimeSpan.FromMinutes(1), Ct) is not { } lease)
+            return false;
+        if (await lease.CommitAsync(tokens, Ct))
+            return true;
+        await lease.ReleaseAsync(Ct);
+        return false;
+    }
 
     private BackendTokens Tokens(string name = "first") =>
         new("seeded-access-" + name, Now.AddMinutes(30), "seeded-refresh-" + name);
@@ -118,7 +127,7 @@ public sealed class RedisGrantTests : IAsyncLifetime
         {
             foreach (var (caller, portal, backend, name, _) in connections)
             {
-                var record = (await Open(caller, portal, backend, replica: true).ReadAsync(Ct))!;
+                var record = (await Open(caller, portal, backend).ReadAsync(Ct))!;
                 Assert.Equal(before[name].Version, record.Version);
                 Assert.Equal(before[name].Deadline, record.Deadline);
                 Assert.Equal(before[name].Account, record.Account);
@@ -138,10 +147,12 @@ public sealed class RedisGrantTests : IAsyncLifetime
         Assert.False(await Open(OtherClient).ApproveAsync(stale.Generation, Ct));
         Assert.False(await Open().RemoveAsync(stale.Generation, Ct));
         await Verify();
-        Assert.Equal(4, Keys().Length);
+        Assert.Equal(4, await db.Grants.CountAsync(Ct));
         Assert.Throws<InvalidOperationException>(() => Open(portal: "west", backend: "beta"));
         Assert.Throws<InvalidOperationException>(() => Open(user with { Identity = user.Identity with { IsApplication = true } }));
-        Assert.Null(await Open(user with { Identity = user.Identity with { TenantId = Guid.NewGuid() } }).ReadAsync(Ct));
+        Assert.Throws<InvalidOperationException>(() => Open(user with { Identity = user.Identity with { TenantId = Guid.NewGuid() } }));
+        Assert.Throws<InvalidOperationException>(() => Open(user with { Roles = [] }));
+        Assert.Throws<InvalidOperationException>(() => Open(user with { OAuthClientId = "not-registered" }));
         Assert.Null(await Open(user with { Identity = user.Identity with { Environment = "other" } }).ReadAsync(Ct));
     }
 
@@ -155,29 +166,28 @@ public sealed class RedisGrantTests : IAsyncLifetime
         });
         var grant = Open();
         var original = await Connect(grant);
-        var key = Assert.Single(Keys());
         var start = Now;
         async Task Expires(DateTimeOffset at)
         {
-            Assert.Equal(at.UtcDateTime, await Db.KeyExpireTimeAsync(key));
+            Assert.Equal(at, (await Row()).ExpiresAt);
             Assert.Equal(at, (await grant.ReadAsync(Ct))!.StoredUntil);
         }
         await Expires(start.AddHours(1));
         clock.Advance(TimeSpan.FromMinutes(30));
-        var restarted = Open(replica: true);
+        var restarted = Open();
         var current = (await restarted.ReadAsync(Ct))!;
         Assert.Null(current.Access(Now));
         Assert.NotNull(current.Refresh(Now));
-        Assert.False(await Open(OtherClient).UpdateAsync(current.Version, Tokens(), Ct));
+        Assert.False(await Rotate(Open(OtherClient), current.Version, Tokens()));
         Assert.True(await Open(OtherClient).ApproveAsync(current.Generation, Ct));
-        Assert.False(await grant.UpdateAsync(Guid.NewGuid(), Tokens(), Ct));
-        Assert.False(await grant.UpdateAsync(current.Version, new BackendTokens("seeded-expired", Now), Ct));
+        Assert.False(await Rotate(grant, Guid.NewGuid(), Tokens()));
+        Assert.False(await Rotate(grant, current.Version, new BackendTokens("seeded-expired", Now)));
         await Expires(start.AddHours(1));
-        Assert.True(await restarted.UpdateAsync(current.Version, Tokens("next"), Ct));
+        Assert.True(await Rotate(restarted, current.Version, Tokens("next")));
         await Expires(start.AddMinutes(90));
         clock.Advance(TimeSpan.FromMinutes(50));
         current = (await grant.ReadAsync(Ct))!;
-        Assert.True(await restarted.UpdateAsync(current.Version, Tokens("last"), Ct));
+        Assert.True(await Rotate(restarted, current.Version, Tokens("last")));
         await Expires(start.AddHours(2));
         current = (await Open(OtherClient).ReadAsync(Ct))!;
         Assert.Equal(original.AuthorizedAt, current.AuthorizedAt);
@@ -185,7 +195,7 @@ public sealed class RedisGrantTests : IAsyncLifetime
         Assert.Equal("seeded-access-last", current.Access(Now));
         clock.Advance(TimeSpan.FromMinutes(40));
         Assert.Null(await restarted.ReadAsync(Ct));
-        Assert.False(await grant.UpdateAsync(current.Version, Tokens(), Ct));
+        Assert.False(await Rotate(grant, current.Version, Tokens()));
         Assert.Null(current.Refresh(Now));
     }
 
@@ -197,18 +207,18 @@ public sealed class RedisGrantTests : IAsyncLifetime
         var end = Now.AddMinutes(1);
         var tokens = refresh ? new BackendTokens("a", Now.AddMinutes(5), "r", end) : new BackendTokens("b", end);
         var record = await Connect(Open(), tokens: tokens);
-        Assert.Equal(end.UtcDateTime, await Db.KeyExpireTimeAsync(Assert.Single(Keys())));
+        Assert.Equal(end, (await Row()).ExpiresAt);
         clock.Advance(TimeSpan.FromMinutes(1));
         Assert.Null(record.Access(Now));
         Assert.Null(await Open().ReadAsync(Ct));
-        Assert.False(await Open().UpdateAsync(record.Version, Tokens(), Ct));
+        Assert.False(await Rotate(Open(), record.Version, Tokens()));
     }
 
     [Fact]
     public async Task SingleUseClaimBindsBrowserClientAndOwnerAndCannotResurrectDeletedCredentials()
     {
         var one = Open();
-        var two = Open(replica: true);
+        var two = Open();
         var state = await one.BeginAsync("browser", "seeded-pkce", Ct);
         Assert.Null(await one.TakeAsync("foreign", state, Ct));
         Assert.Null(await Open(OtherClient).TakeAsync("browser", state, Ct));
@@ -223,9 +233,10 @@ public sealed class RedisGrantTests : IAsyncLifetime
         var late = await Pending(two);
         var another = await two.BeginAsync("browser", "seeded-pkce", Ct);
         Assert.True(await one.RemoveAsync(original.Generation, Ct));
-        Assert.Empty(Keys());
+        Assert.False(await db.Grants.AnyAsync(Ct));
+        Assert.False(await db.Logins.AnyAsync(Ct));
         Assert.Null(await two.TakeAsync("browser", another, Ct));
-        Assert.False(await two.UpdateAsync(original.Version, Tokens(), Ct));
+        Assert.False(await Rotate(two, original.Version, Tokens()));
         var fresh = await Connect(one, "new");
         Assert.False(await late.CommitAsync(Tokens(), [], null, Ct));
         Assert.Equal(fresh.Version, (await one.ReadAsync(Ct))!.Version);
@@ -235,14 +246,14 @@ public sealed class RedisGrantTests : IAsyncLifetime
     public async Task OnlyOneConcurrentReplacementAndCredentialUpdateCanWin()
     {
         var one = Open();
-        var two = Open(replica: true);
+        var two = Open();
         var a = await Pending(one);
         var b = await Pending(two);
         var commits = await Task.WhenAll(a.CommitAsync(Tokens("a"), [], null, Ct), b.CommitAsync(Tokens("b"), [], null, Ct));
         Assert.Single(commits, success => success);
         Assert.False(await a.CommitAsync(Tokens(), [], null, Ct));
         var version = (await one.ReadAsync(Ct))!.Version;
-        var writes = await Task.WhenAll(one.UpdateAsync(version, Tokens("1"), Ct), two.UpdateAsync(version, Tokens("2"), Ct));
+        var writes = await Task.WhenAll(Rotate(one, version, Tokens("1")), Rotate(two, version, Tokens("2")));
         Assert.Single(writes, success => success);
         Assert.Equal(writes[0] ? "seeded-access-1" : "seeded-access-2", (await two.ReadAsync(Ct))!.Access(Now));
     }
@@ -262,12 +273,10 @@ public sealed class RedisGrantTests : IAsyncLifetime
         Assert.False(await (await Pending(grant)).CommitAsync(new BackendTokens("missing", default), [], null, Ct));
         var original = await Connect(grant);
         var claim = await Pending(grant);
-        var key = Assert.Single(Keys());
-        Assert.True(await Db.KeyExpireAsync(key, TimeSpan.FromMilliseconds(10)));
-        await Task.Delay(TimeSpan.FromMilliseconds(100), Ct);
+        clock.Advance(TimeSpan.FromHours(24));
         Assert.Null(await grant.ReadAsync(Ct));
         Assert.False(await claim.CommitAsync(Tokens(), [], null, Ct));
-        Assert.False(await grant.UpdateAsync(original.Version, Tokens(), Ct));
+        Assert.False(await Rotate(grant, original.Version, Tokens()));
     }
 
     [Fact]
@@ -276,25 +285,24 @@ public sealed class RedisGrantTests : IAsyncLifetime
         var alpha = Open();
         var beta = Open(backend: "beta");
         var before = await Connect(alpha);
-        var key = Assert.Single(Keys());
+        var original = await Row();
         await Connect(beta, "beta");
-        var other = Assert.Single(Keys(), k => k != key);
-        var original = await Db.HashGetAsync(key, "grant");
-        await Db.HashSetAsync(key, "grant", await Db.HashGetAsync(other, "grant"));
+        var other = await db.Grants.AsNoTracking().SingleAsync(g => g.Owner != original.Owner, Ct);
+        var target = db.Grants.Where(g => g.Owner == original.Owner);
+        await target.ExecuteUpdateAsync(s => s.SetProperty(g => g.Payload, other.Payload), Ct);
         await Assert.ThrowsAsync<GrantStoreException>(() => alpha.ReadAsync(Ct));
-        await Db.HashSetAsync(key, "grant", "seeded-corrupt");
+        byte[] corrupt = "seeded-corrupt"u8.ToArray();
+        await target.ExecuteUpdateAsync(s => s.SetProperty(g => g.Payload, corrupt), Ct);
         await Assert.ThrowsAsync<GrantStoreException>(() => alpha.ReadAsync(Ct));
-        await Db.HashSetAsync(key, "grant", original);
-        var ownerField = Assert.Single(await Db.HashKeysAsync(key), f => f != "grant");
-        Assert.True(await Open(OtherClient).ApproveAsync(before.Generation, Ct));
-        var target = Assert.Single(await Db.HashKeysAsync(key), f => f != "grant" && f != ownerField);
-        await Db.HashSetAsync(key, target, await Db.HashGetAsync(key, ownerField));
-        await Assert.ThrowsAsync<GrantStoreException>(() => Open(OtherClient).ReadAsync(Ct));
+        await target.ExecuteUpdateAsync(s => s.SetProperty(g => g.Payload, original.Payload)
+            .SetProperty(g => g.Permissions, other.Permissions), Ct);
+        await Assert.ThrowsAsync<GrantStoreException>(() => alpha.ReadAsync(Ct));
+        await target.ExecuteUpdateAsync(s => s.SetProperty(g => g.Permissions, original.Permissions), Ct);
         var pending = await Pending(alpha);
-        Assert.True(await Db.KeyDeleteAsync(key));
+        await target.ExecuteDeleteAsync(Ct);
         Assert.Null(await alpha.ReadAsync(Ct));
         Assert.False(await pending.CommitAsync(Tokens(), [], null, Ct));
-        Assert.False(await alpha.UpdateAsync(before.Version, Tokens(), Ct));
+        Assert.False(await Rotate(alpha, before.Version, Tokens()));
         Assert.Equal("seeded-access-beta", (await beta.ReadAsync(Ct))!.Access(Now));
     }
 
@@ -318,8 +326,8 @@ public sealed class RedisGrantTests : IAsyncLifetime
                 parent[field] = replacement;
             });
             var changed = Open();
-            await Assert.ThrowsAsync<GrantStoreException>(() => changed.ReadAsync(Ct));
-            await Assert.ThrowsAsync<GrantStoreException>(() => changed.TakeAsync("browser", state, Ct));
+            Assert.Null(await changed.ReadAsync(Ct));
+            Assert.Null(await changed.TakeAsync("browser", state, Ct));
             File.WriteAllText(file, original);
         }
     }
@@ -341,14 +349,16 @@ public sealed class RedisGrantTests : IAsyncLifetime
             request.Routed(graph.Load().Portals["east.example.org"]);
             await Connect(grant);
             state = await grant.BeginAsync("seeded-browser", "seeded-verifier", Ct);
-            var key = Assert.Single(Keys());
-            var fields = await Db.HashGetAllAsync(key);
-            Assert.Equal(3, fields.Length);
-            var stored = key.ToString() + string.Join("", fields.Select(f => f.Name.ToString() + Encoding.UTF8.GetString((byte[])f.Value!)));
+            var row = await Row();
+            var login = await db.Logins.SingleAsync(Ct);
+            var stored = row.Owner + row.Binding + login.Owner + login.Id +
+                Encoding.UTF8.GetString(row.Payload) + Encoding.UTF8.GetString(row.Permissions) +
+                Encoding.UTF8.GetString(login.Payload);
             foreach (var secret in new[] { state, "seeded-", "issues.read", user.Identity.ObjectId.ToString(), user.ClientKey })
                 Assert.DoesNotContain(secret, stored);
 
-            await redis.StopAsync(Ct);
+            await database.AllowConnectionsAsync(db.Database.GetDbConnection().Database, false, Ct);
+            NpgsqlConnection.ClearPool((NpgsqlConnection)db.Database.GetDbConnection());
             var error = await Assert.ThrowsAsync<GrantStoreException>(() => grant.ReadAsync(Ct));
             Assert.Null(error.InnerException);
             request.Complete(Outcome.Unavailable);
@@ -358,9 +368,169 @@ public sealed class RedisGrantTests : IAsyncLifetime
             Console.SetOut(output);
         }
 
-        Assert.Contains("Redis", receiver.Raw);
+        Assert.Contains("Grants", receiver.Raw);
         Assert.Contains("Unavailable", receiver.Raw);
-        foreach (var secret in new[] { state, "seeded-", user.Identity.ObjectId.ToString(), user.ClientKey, "grants:v1:" })
+        foreach (var secret in new[] { state, "seeded-", user.Identity.ObjectId.ToString(), user.ClientKey, "backend_auth" })
             Assert.DoesNotContain(secret, capture + receiver.Raw);
+    }
+
+    [Fact]
+    public async Task ExpiringLeaseFencesLateSuccessAndRevocationAcrossTakeoverReplacementAndDisconnect()
+    {
+        var a = Open();
+        var b = Open();
+        var lifetime = TimeSpan.FromMinutes(1);
+        var original = await Connect(a);
+        var attempts = await Task.WhenAll(a.TryLeaseAsync(original.Version, lifetime, Ct),
+            b.TryLeaseAsync(original.Version, lifetime, Ct));
+        var first = Assert.Single(attempts.OfType<IRefreshLease>());
+        Assert.False(first.IsTakeover);
+        clock.Advance(lifetime);
+        Assert.False(await first.CommitAsync(Tokens(), Ct));
+        var winner = await b.TryLeaseAsync(original.Version, lifetime, Ct);
+        Assert.NotNull(winner);
+        Assert.True(winner.IsTakeover);
+        Assert.False(await first.RevokeAsync(Ct));
+        Assert.False(await first.ReleaseAsync(Ct));
+        Assert.Equal(original.StoredUntil, (await a.ReadAsync(Ct))!.StoredUntil);
+        Assert.True(await winner.CommitAsync(Tokens("rotated"), Ct));
+        Assert.False(await winner.RevokeAsync(Ct));
+        var rotated = (await a.ReadAsync(Ct))!;
+        Assert.Equal("seeded-refresh-rotated", rotated.Refresh(Now));
+        var stale = await b.TryLeaseAsync(rotated.Version, lifetime, Ct);
+        Assert.NotNull(stale);
+        var replacement = await Connect(a, "new");
+        Assert.False(await stale.RevokeAsync(Ct));
+        Assert.False(await stale.CommitAsync(Tokens(), Ct));
+        var lost = await b.TryLeaseAsync(replacement.Version, lifetime, Ct);
+        Assert.NotNull(lost);
+        Assert.True(await a.RemoveAsync(replacement.Generation, Ct));
+        var fresh = await Connect(a, "fresh");
+        Assert.False(await lost.RevokeAsync(Ct));
+        Assert.False(await lost.CommitAsync(Tokens(), Ct));
+        var pending = await Pending(b);
+        var revoke = await b.TryLeaseAsync(fresh.Version, lifetime, Ct);
+        Assert.NotNull(revoke);
+        Assert.True(await revoke.RevokeAsync(Ct));
+        Assert.False(await pending.CommitAsync(Tokens(), [], null, Ct));
+        Assert.Null(await a.ReadAsync(Ct));
+    }
+
+    [Fact]
+    public async Task ConcurrentApprovalsCannotEscapeTheirGenerationOrResetExpiry()
+    {
+        var original = await Connect(Open());
+        clock.Advance(TimeSpan.FromMinutes(2));
+        var another = Open(user with { EntraApplicationId = Guid.NewGuid() });
+        var approved = await Task.WhenAll(another.ApproveAsync(original.Generation, Ct),
+            Open(OtherClient).ApproveAsync(original.Generation, Ct));
+        Assert.All(approved, Assert.True);
+        Assert.True((await another.ReadAsync(Ct))!.Approved);
+        Assert.True((await Open(OtherClient).ReadAsync(Ct))!.Approved);
+        Assert.Equal(original.StoredUntil, (await Row()).ExpiresAt);
+        var claim = await Pending(Open());
+        var race = await Task.WhenAll(another.ApproveAsync(original.Generation, Ct),
+            claim.CommitAsync(Tokens("new"), ["expanded"], "different", Ct));
+        Assert.True(race[1]);
+        Assert.False((await another.ReadAsync(Ct))!.Approved);
+        Assert.False((await Open(OtherClient).ReadAsync(Ct))!.Approved);
+        Assert.Equal(["expanded"], (await Open().ReadAsync(Ct))!.Scopes);
+    }
+
+    [Fact]
+    public async Task IndexedCleanupIsBoundedCancellableAndSafeDuringRenewal()
+    {
+        var indexes = await db.Database.SqlQueryRaw<string>("""
+            SELECT indexdef AS "Value" FROM pg_indexes WHERE schemaname = 'backend_auth'
+            """).ToListAsync(Ct);
+        Assert.Equal(2, indexes.Count(i => i.Contains("\"ExpiresAt\"")));
+        await using var receiver = new OtlpReceiver();
+        await receiver.StartAsync();
+        using (var telemetry = new PortalTelemetry(receiver.Endpoint))
+        {
+            var a = new GrantCleanup(options, clock, telemetry);
+            var b = new GrantCleanup(options, clock, telemetry);
+            var count = GrantCleanup.BatchSize * 2 + 5;
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO backend_auth.grants
+                SELECT i::text, 'old', 'old'::bytea, 'old'::bytea, now()
+                FROM generate_series(1, {count}) AS i;
+                """, Ct);
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO backend_auth.logins
+                SELECT i::text, 'old', 'old'::bytea, now()
+                FROM generate_series(1, {count}) AS i;
+                """, Ct);
+            using var cancelled = new CancellationTokenSource();
+            cancelled.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => a.SweepAsync(cancelled.Token));
+            Assert.True(await a.SweepAsync(Ct));
+            Assert.Equal(count - GrantCleanup.BatchSize, await db.Grants.CountAsync(Ct));
+            Assert.Equal(count - GrantCleanup.BatchSize, await db.Logins.CountAsync(Ct));
+
+            graph.Edit("backends/alpha", g => g["settings"]!["storageTtl"] = "00:05:00");
+            var grant = Open();
+            var first = await Connect(grant);
+            clock.Advance(TimeSpan.FromMinutes(4));
+            var write = Rotate(grant, first.Version, Tokens("renewal"));
+            await Task.WhenAll(a.SweepAsync(Ct), b.SweepAsync(Ct), write);
+            Assert.True(await write);
+            clock.Advance(TimeSpan.FromMinutes(1));
+            Assert.False(await a.SweepAsync(Ct));
+            Assert.Equal("seeded-access-renewal", (await grant.ReadAsync(Ct))!.Access(Now));
+            var renewed = await Row();
+            var pending = await Pending(grant);
+            clock.Advance(TimeSpan.FromMinutes(4));
+            Assert.Null(await grant.ReadAsync(Ct));
+            Assert.False(await grant.ApproveAsync(first.Generation, Ct));
+            Assert.Equal(Now, renewed.ExpiresAt);
+            await Task.WhenAll(a.SweepAsync(Ct), b.SweepAsync(Ct));
+            Assert.False(await db.Logins.AnyAsync(Ct));
+            Assert.False(await db.Grants.AnyAsync(Ct));
+            await Connect(grant);
+            Assert.False(await pending.CommitAsync(Tokens(), [], null, Ct));
+        }
+        Assert.Contains("GrantCleanup", receiver.Raw);
+        Assert.Contains("portal.grants.removed", receiver.Raw);
+        Assert.Contains("portal.grants.backlog", receiver.Raw);
+        Assert.DoesNotContain("seeded-", receiver.Raw);
+    }
+
+    [Fact]
+    public async Task AllowedTenantsWithTheSameObjectIdAndPolicyCutoversCannotShareCredentials()
+    {
+        var tenant = Guid.NewGuid();
+        graph.Edit("policies/engineering", p => p["anyOf"]![0]!["tenants"]!.AsArray().Add(tenant.ToString()));
+        var other = user with { Identity = user.Identity with { TenantId = tenant } };
+        var current = await Connect(Open());
+        Assert.Null(await Open(other).ReadAsync(Ct));
+        await Connect(Open(other), "foreign");
+        Assert.Equal(current.Version, (await Open().ReadAsync(Ct))!.Version);
+        var pending = await Open().BeginAsync("browser", "seeded-verifier", Ct);
+        graph.Edit("policies/engineering", p => p["anyOf"]![0]!["anyRole"] = new JsonArray("Engineer"));
+        Assert.Null(await Open().ReadAsync(Ct));
+        Assert.Null(await Open().TakeAsync("browser", pending, Ct));
+        var fresh = await Connect(Open(), "replacement");
+        Assert.Equal("seeded-access-replacement", fresh.Access(Now));
+    }
+
+    [Fact]
+    public async Task ShortStorageDeadlineFencesConcurrentLoginAndLeaseEvenBeforeCleanup()
+    {
+        graph.Edit("backends/alpha", b => b["settings"]!["storageTtl"] = "00:02:00");
+        var grant = Open();
+        var original = await Connect(grant);
+        var claim = await Pending(grant);
+        var lease = await grant.TryLeaseAsync(original.Version, TimeSpan.FromMinutes(5), Ct);
+        Assert.NotNull(lease);
+        clock.Advance(TimeSpan.FromMinutes(2));
+        Assert.False(await claim.CommitAsync(Tokens(), [], null, Ct));
+        Assert.False(await lease.CommitAsync(Tokens(), Ct));
+        Assert.False(await lease.RevokeAsync(Ct));
+        Assert.Equal(Now, (await Row()).ExpiresAt);
+        var next = await Connect(grant, "next");
+        Assert.NotEqual(original.Generation, next.Generation);
+        Assert.False(await claim.CommitAsync(Tokens(), [], null, Ct));
+        Assert.False(await lease.RevokeAsync(Ct));
     }
 }
