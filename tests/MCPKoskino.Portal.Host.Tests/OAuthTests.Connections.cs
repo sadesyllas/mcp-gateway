@@ -23,19 +23,59 @@ public sealed partial class OAuthTests
             Regex.Match(html, "name=\"csrf\" value=\"([^\"]+)\"").Groups[1].Value);
     }
 
-    [Fact]
-    public async Task ConnectionsCallbackDuringStoreOutageReturnsTemporaryFailureAndRecovers()
+    private async Task AssertCallbackUnavailable(HttpClient target, (string Path, string Cookies) callback)
     {
-        var callback = await Begin(first, provider, null);
-        await Sql("""ALTER TABLE "Interactions" RENAME TO unavailable""");
-        using var failed = await Send(second, callback.Path, callback.Cookies);
+        var exchanges = provider.Exchanges;
+        using var failed = await Send(target, callback.Path, callback.Cookies);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, failed.StatusCode);
         Assert.True(failed.Headers.CacheControl!.NoStore);
+        Assert.Equal("no-referrer", Assert.Single(failed.Headers.GetValues("Referrer-Policy")));
         Assert.Null(failed.Headers.Location);
         Assert.Empty(failed.Headers.WwwAuthenticate);
         Assert.Empty(await failed.Content.ReadAsByteArrayAsync(Ct));
-        Assert.Equal(0, provider.Exchanges);
+        Assert.Equal(exchanges, provider.Exchanges);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ConnectionsCallbackReturns503DuringDatabaseLossAndRecovers(bool warm, bool reverse)
+    {
+        if (warm)
+            await Connections();
+        var (source, target) = reverse ? (second, first) : (first, second);
+        var callback = await Begin(source, provider, null);
+        await DisableDatabaseAsync();
+        await AssertCallbackUnavailable(target, callback);
+        await database.AllowConnectionsAsync(db.Database, true, Ct);
+        var fresh = await Begin(source, provider, null);
+        using var recovered = await Send(target, fresh.Path, fresh.Cookies);
+        Assert.Equal(HttpStatusCode.OK, recovered.StatusCode);
+        Assert.Contains("No backends are connected", await recovered.Content.ReadAsStringAsync(Ct));
+    }
+
+    [Fact]
+    public async Task ConnectionsCallbackDuringInteractionStoreOutageReturnsTemporaryFailureAndRecovers()
+    {
+        var callback = await Begin(first, provider, null);
+        await Sql("""ALTER TABLE "Interactions" RENAME TO unavailable""");
+        await AssertCallbackUnavailable(second, callback);
         await Sql("""ALTER TABLE unavailable RENAME TO "Interactions" """);
+        await Connections();
+        Assert.Equal(1, provider.Exchanges);
+    }
+
+    [Fact]
+    public async Task ConnectionsCallbackNeedsSharedKeysOnFirstUse()
+    {
+        // The first host starts on an empty database. Let the second host issue state
+        // before the first has read the newly provisioned Data Protection keys.
+        var callback = await Begin(second, provider, null);
+        await Sql("""ALTER TABLE "DataProtectionKeys" RENAME TO unavailable""");
+        await AssertCallbackUnavailable(first, callback);
+        await Sql("""ALTER TABLE unavailable RENAME TO "DataProtectionKeys" """);
         await Connections();
         Assert.Equal(1, provider.Exchanges);
     }

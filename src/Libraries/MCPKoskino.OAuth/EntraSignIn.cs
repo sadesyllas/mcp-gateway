@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
@@ -114,14 +115,25 @@ internal static class EntraSignIn
                     context.HandleResponse();
                     return ShowWizardAsync(context.HttpContext, portal);
                 },
-                OnRemoteFailure = context =>
+                OnRemoteFailure = async context =>
                 {
                     context.HandleResponse();
                     if (OAuthStore.IsUnavailable(context.Failure))
+                    {
                         OAuthEndpoints.Unavailable(context.Response);
-                    else
-                        context.Response.StatusCode = StatusCodes.Status400BadRequest;
-                    return Task.CompletedTask;
+                        return;
+                    }
+
+                    // OIDC can discard the exception when a cold replica cannot unprotect
+                    // state. Check key storage without loading key material. PrepareAsync
+                    // maps a failed read to 503. Bad state with a reachable store stays 400.
+                    if (context.Properties is null)
+                    {
+                        var http = context.HttpContext;
+                        var store = http.RequestServices.GetRequiredService<OAuthStore>();
+                        _ = await store.DataProtectionKeys.AnyAsync(http.RequestAborted);
+                    }
+                    context.Response.StatusCode = StatusCodes.Status400BadRequest;
                 }
             };
         });

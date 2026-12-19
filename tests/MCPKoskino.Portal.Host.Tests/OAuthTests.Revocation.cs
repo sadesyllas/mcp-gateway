@@ -45,14 +45,19 @@ public sealed partial class OAuthTests
         await Both(token, HttpStatusCode.Unauthorized);
     }
 
+    private async Task DisableDatabaseAsync()
+    {
+        // Keep only the test control connection. Even a reconnect must fail until recovery.
+        await database.AllowConnectionsAsync(db.Database, false, Ct);
+        await Sql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid()");
+    }
+
     [Fact]
     public async Task DatabaseLossFailsClosedWithoutAnInteractiveChallengeOrJwtFallback()
     {
         var token = await Redeem(first, await Code());
         await Both(token, HttpStatusCode.OK);
-        // Keep only the test control connection. Even a reconnect must fail until recovery.
-        await database.AllowConnectionsAsync(db.Database, false, Ct);
-        await Sql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid()");
+        await DisableDatabaseAsync();
         await Both(token, HttpStatusCode.ServiceUnavailable);
         using var revoke = await Revoke(second, token);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, revoke.StatusCode);
