@@ -42,7 +42,8 @@ internal static class ToolCatalog
 
                 var name = tool.Name;
                 if (string.IsNullOrEmpty(name) || !names.Add(name) || !Allowed(backend, name) ||
-                    !ValidSchema(tool.InputSchema) || (tool.OutputSchema is { } output && !ValidSchema(output)))
+                    !ValidSchema(tool.InputSchema) || !ParameterHeaders.ValidLocations(tool.InputSchema) ||
+                    (tool.OutputSchema is { } output && !ValidSchema(output)))
                 {
                     if (name != null)
                         tools.Remove(name);
