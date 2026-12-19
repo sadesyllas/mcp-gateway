@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using MCPKoskino.Configuration;
 using MCPKoskino.Core;
+using MCPKoskino.Connections;
 using MCPKoskino.Observability;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
@@ -80,7 +81,7 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
         if (Text(resource, "resource") != backend.Endpoint.AbsoluteUri ||
             !Includes(resource, "authorization_servers", auth.Issuer.OriginalString) ||
             !Includes(resource, "bearer_methods_supported", "header", true) ||
-            auth.Scopes.Any(s => !Includes(resource, "scopes_supported", s, true)))
+            auth.Scopes.Any(s => s != "offline_access" && !Includes(resource, "scopes_supported", s, true)))
             throw new InvalidDataException();
 
         var server = await SendAsync(client, new(HttpMethod.Get,
@@ -89,7 +90,11 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
             !Includes(server, "response_types_supported", "code") ||
             !Includes(server, "grant_types_supported", "authorization_code", true) ||
             !Includes(server, "code_challenge_methods_supported", "S256") ||
-            auth.Scopes.Any(s => !Includes(server, "scopes_supported", s, true)) ||
+            !Includes(server, "protected_resources", backend.Endpoint.AbsoluteUri, true) ||
+            // Refresh permission may be advertised solely by the issuer. If the issuer omits
+            // scope metadata, retain only previously declared resource permission for this scope.
+            auth.Scopes.Any(s => !Includes(server, "scopes_supported", s,
+                s != "offline_access" || Includes(resource, "scopes_supported", s))) ||
             auth.Registration == "clientMetadata" &&
                 !(server.TryGetProperty("client_id_metadata_document_supported", out var supported) && supported.GetBoolean()))
             throw new InvalidDataException();
@@ -195,15 +200,24 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
         var access = Text(result, "access_token");
         if (!Text(result, "token_type").Equals("Bearer", StringComparison.OrdinalIgnoreCase) ||
             !result.TryGetProperty("expires_in", out var lifetime) || !lifetime.TryGetInt32(out var seconds) || seconds <= 0 ||
-            !BackendAuthentication.IsHeaderValue("Bearer " + access) ||
-            access.TrimEnd('=').Length == 0 || !access.TrimEnd('=').All(c => char.IsAsciiLetterOrDigit(c) || "-._~+/".Contains(c)) ||
-            result.TryGetProperty("resource", out var resource) && resource.GetString() != backend.Endpoint.AbsoluteUri ||
-            result.TryGetProperty("iss", out var issuer) && issuer.GetString() != auth.Issuer.OriginalString)
+            !BackendAccess.ValidBearer(access))
+        {
+            operation?.Complete(Outcome.InvalidBearer);
             throw new InvalidDataException();
+        }
+        if (result.TryGetProperty("resource", out var resource) && resource.GetString() != backend.Endpoint.AbsoluteUri ||
+            result.TryGetProperty("iss", out var issuer) && issuer.GetString() != auth.Issuer.OriginalString)
+        {
+            operation?.Complete(Outcome.InvalidBinding);
+            throw new InvalidDataException();
+        }
         var scopes = result.TryGetProperty("scope", out _) ?
             Text(result, "scope").Split(' ').ToImmutableArray() : auth.Scopes;
         if (scopes.Distinct().Count() != scopes.Length || scopes.Except(auth.Scopes).Any())
+        {
+            operation?.Complete(Outcome.InvalidScope);
             throw new InvalidDataException();
+        }
         var refresh = result.TryGetProperty("refresh_token", out _) ? Text(result, "refresh_token") : null;
         operation?.Complete(Outcome.Success);
         return (new BackendTokens(access, started.AddSeconds(seconds), refresh), scopes);

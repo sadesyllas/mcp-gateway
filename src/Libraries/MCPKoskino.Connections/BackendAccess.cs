@@ -35,11 +35,19 @@ public sealed class BackendAccess
             ? new BackendAccess(grant, current, access, time) : null;
     }
 
+    /// <summary>
+    /// Keep provider tokens opaque. Accept visible ASCII beyond RFC 6750 (including colons),
+    /// excluding ambiguous separators, quoting and escapes in a single Authorization field.
+    /// </summary>
+    public static bool ValidBearer(string access) =>
+        BackendAuthentication.IsHeaderValue("Bearer " + access) &&
+        access.Any(c => c != '=') && access.All(c => c is not (' ' or ',' or '"' or '\\'));
+
     /// <summary>Recheck approval and expiry at each outbound send, including list pages and tool dispatch.</summary>
     public async Task<string> BearerAsync(CancellationToken ct)
     {
         if (await grant.ReadAsync(ct) is not { } current || current.Generation != Generation ||
-            current.Version != version || current.Access(time.GetUtcNow()) != access)
+            current.Version != version || current.Access(time.GetUtcNow()) != access || !ValidBearer(access))
             throw new InvalidOperationException("Connection unavailable.");
         return access;
     }

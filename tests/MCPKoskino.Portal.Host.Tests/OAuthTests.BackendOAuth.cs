@@ -25,6 +25,18 @@ public sealed partial class OAuthTests
 
     private sealed class IndependentProvider : HttpMessageHandler
     {
+        internal const string CloudflareIssuer = "https://mcp.cloudflare.com";
+        internal bool Cloudflare { get; init; }
+        internal bool Offline { get; init; }
+        internal string Access { get; init; } = "seeded-independent-access";
+        internal string Endpoint => Cloudflare ? CloudflareIssuer + "/mcp" : BackendResource;
+        internal string ConsentScopes => Cloudflare ? "user:read account:read" + (Offline ? " offline_access" : "") : "issues.read";
+        private string Authority => Cloudflare ? CloudflareIssuer : BackendIssuer;
+        private string Authorization => Cloudflare ? CloudflareIssuer + "/authorize" : BackendAuthorize;
+        private string Token => Cloudflare ? CloudflareIssuer + "/token" : "https://login.example.org/token";
+        private string Registration => Cloudflare ? CloudflareIssuer + "/register" : "https://login.example.org/register";
+        private string CallbackUri => Cloudflare ? Origin + "signin-backend/cloudflare" : BackendRedirect;
+
         internal string Method { get; init; } = "none";
         internal bool Metadata { get; init; }
         private string ClientId => Metadata ? Document : "controlled-client";
@@ -44,20 +56,20 @@ public sealed partial class OAuthTests
 
         internal string Accept(Uri uri)
         {
-            Assert.Equal(BackendAuthorize, uri.GetLeftPart(UriPartial.Path));
+            Assert.Equal(Authorization, uri.GetLeftPart(UriPartial.Path));
             var query = QueryHelpers.ParseQuery(uri.Query);
             Assert.Equal("code", query["response_type"].ToString());
             Assert.Equal(ClientId, query["client_id"].ToString());
-            Assert.Equal(BackendRedirect, query["redirect_uri"].ToString());
-            Assert.Equal(BackendResource, query["resource"].ToString());
-            Assert.Equal("issues.read", query["scope"].ToString());
+            Assert.Equal(CallbackUri, query["redirect_uri"].ToString());
+            Assert.Equal(Endpoint, query["resource"].ToString());
+            Assert.Equal(ConsentScopes, query["scope"].ToString());
             Assert.Equal("S256", query["code_challenge_method"].ToString());
             Challenge = query["code_challenge"].ToString();
             Assert.Equal(43, Challenge.Length);
             Assert.Equal(8, query.Count);
             var state = query["state"].ToString();
             Assert.Equal(43, state.Length);
-            return BackendRedirect + "?code=seeded-independent-code&state=" + state + "&iss=" + Uri.EscapeDataString(BackendIssuer);
+            return CallbackUri + "?code=seeded-independent-code&state=" + state + "&iss=" + Uri.EscapeDataString(Authority);
         }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -75,45 +87,57 @@ public sealed partial class OAuthTests
             Assert.False(request.Headers.Contains("X-Backend-Token"));
             switch (request.RequestUri!.AbsoluteUri)
             {
-                case "https://search.example.org/.well-known/oauth-protected-resource/v2/mcp":
+                case CloudflareIssuer + "/.well-known/oauth-protected-resource/mcp" when Cloudflare:
+                case "https://search.example.org/.well-known/oauth-protected-resource/v2/mcp" when !Cloudflare:
                     Assert.Equal(HttpMethod.Get, request.Method);
                     return Reply(new
                     {
-                        resource = Fault == "resource" ? Resource : BackendResource,
-                        authorization_servers = new[] { BackendIssuer },
-                        scopes_supported = new[] { "issues.read" }
+                        resource = Fault == "resource" ? Resource : Endpoint,
+                        authorization_servers = new[] { Authority },
+                        scopes_supported = Cloudflare ? new[] { "user:read", "account:read" } : ["issues.read"]
                     });
-                case "https://login.example.org/.well-known/oauth-authorization-server/tenant":
+                case CloudflareIssuer + "/.well-known/oauth-authorization-server" when Cloudflare:
+                case "https://login.example.org/.well-known/oauth-authorization-server/tenant" when !Cloudflare:
                     Assert.Equal(HttpMethod.Get, request.Method);
-                    return Reply(new
+                    var server = JsonSerializer.SerializeToNode(new
                     {
-                        issuer = Fault == "issuer" ? Issuer : BackendIssuer,
-                        authorization_endpoint = BackendAuthorize,
+                        issuer = Fault == "issuer" ? Issuer : Authority,
+                        authorization_endpoint = Authorization,
                         authorization_response_iss_parameter_supported = !Metadata,
                         client_id_metadata_document_supported = Metadata,
-                        token_endpoint = Fault == "token" ? Origin + "token" : "https://login.example.org/token",
-                        registration_endpoint = "https://login.example.org/register",
+                        token_endpoint = Fault == "token" ? Origin + "token" : Token,
+                        registration_endpoint = Registration,
                         token_endpoint_auth_methods_supported = new[] { Method },
                         response_types_supported = new[] { "code" },
                         code_challenge_methods_supported = new[] { Fault == "pkce" ? "plain" : "S256" }
-                    });
-                case "https://login.example.org/register":
+                    })!;
+                    if (Cloudflare)
+                    {
+                        server["protected_resources"] = new JsonArray(Fault == "audience" ? Resource : Endpoint);
+                        var advertised = new JsonArray("user:read", "account:read");
+                        if (Fault != "missing-offline")
+                            advertised.Add("offline_access");
+                        if (Fault != "missing-list")
+                            server["scopes_supported"] = advertised;
+                    }
+                    return Reply(server);
+                case var path when path == Registration:
                     Registrations++;
                     Assert.Equal(HttpMethod.Post, request.Method);
                     var registration = JsonNode.Parse(await request.Content!.ReadAsStringAsync(ct))!;
                     Assert.Equal("none", (string?)registration["token_endpoint_auth_method"]);
-                    Assert.Equal(BackendRedirect, (string?)Assert.Single(registration["redirect_uris"]!.AsArray()));
+                    Assert.Equal(CallbackUri, (string?)Assert.Single(registration["redirect_uris"]!.AsArray()));
                     var registered = new JsonObject
                     {
                         ["client_id"] = "controlled-client",
                         ["client_secret"] = "seeded-unsolicited-secret",
-                        ["redirect_uris"] = new JsonArray(Fault == "redirect" ? Redirect : BackendRedirect)
+                        ["redirect_uris"] = new JsonArray(Fault == "redirect" ? Redirect : CallbackUri)
                     };
                     if (Fault != "missing-method")
                         registered["token_endpoint_auth_method"] = Fault == "changed-method" ? "client_secret_post" : "none";
                     return Reply(registered);
                 default:
-                    Assert.Equal("https://login.example.org/token", request.RequestUri.AbsoluteUri);
+                    Assert.Equal(Token, request.RequestUri.AbsoluteUri);
                     Assert.Equal(HttpMethod.Post, request.Method);
                     Exchanges++;
                     var form = QueryHelpers.ParseQuery(await request.Content!.ReadAsStringAsync(ct));
@@ -123,8 +147,8 @@ public sealed partial class OAuthTests
                     if (Method == "client_secret_post")
                         Assert.Equal("seeded-secret", form["client_secret"].ToString());
                     Assert.Equal("seeded-independent-code", form["code"].ToString());
-                    Assert.Equal(BackendResource, form["resource"].ToString());
-                    Assert.Equal(BackendRedirect, form["redirect_uri"].ToString());
+                    Assert.Equal(Endpoint, form["resource"].ToString());
+                    Assert.Equal(CallbackUri, form["redirect_uri"].ToString());
                     Proof = form["code_verifier"].ToString();
                     Assert.Equal(Challenge, Pkce(Proof));
                     Assert.Equal(Method switch { "client_secret_basic" => 5, "client_secret_post" => 7, _ => 6 }, form.Count);
@@ -133,13 +157,20 @@ public sealed partial class OAuthTests
                         await Stall.Task.WaitAsync(ct);
                     return Reply(new
                     {
-                        access_token = "seeded-independent-access",
+                        access_token = Access,
                         refresh_token = "seeded-independent-refresh",
                         token_type = "Bearer",
                         expires_in = Fault == "expiry" ? 0 : 3600,
-                        scope = Fault == "scope" ? "issues.write" : "issues.read",
+                        iss = Fault == "grant-issuer" ? Issuer : Authority,
+                        resource = Fault == "grant-resource" ? Resource : Endpoint,
+                        scope = Fault switch
+                        {
+                            "scope" => "issues.write",
+                            "extra-offline" => ConsentScopes + " offline_access",
+                            _ => ConsentScopes
+                        },
                         sub = "different-backend-user",
-                        email = "independent@example.test"
+                        email = "seeded-person@example.test"
                     });
             }
         }
@@ -171,7 +202,8 @@ public sealed partial class OAuthTests
     private static string Field(string html, string key = "csrf") =>
         Regex.Match(html, $"name=\"{key}\" value=\"([^\"]+)\"").Groups[1].Value;
 
-    private async Task<(string Cookies, string Csrf)> Consent(HttpClient a, HttpClient b, string? client = Client)
+    private async Task<(string Cookies, string Csrf)> Consent(HttpClient a, HttpClient b, string? client = Client,
+        IndependentProvider? backend = null)
     {
         var start = await Begin(a, provider, client);
         using var page = await Send(b, start.Path, start.Cookies);
@@ -191,8 +223,8 @@ public sealed partial class OAuthTests
             cookies += "; " + Cookies(selected);
         }
         Assert.Contains(client ?? Proxy, html);
-        Assert.Contains(BackendResource, html);
-        Assert.Contains("issues.read", html);
+        Assert.Contains(backend?.Endpoint ?? BackendResource, html);
+        Assert.Contains(backend?.ConsentScopes ?? "issues.read", html);
         return (cookies, Field(html));
     }
 
@@ -201,7 +233,7 @@ public sealed partial class OAuthTests
 
     private async Task<(string Path, string Cookies)> Connect(HttpClient a, HttpClient b, IndependentProvider oauth)
     {
-        var page = await Consent(a, b);
+        var page = await Consent(a, b, backend: oauth);
         using var redirect = await Choose(a, page, "connect");
         Assert.Equal(HttpStatusCode.Redirect, redirect.StatusCode);
         Assert.Equal("no-referrer", Assert.Single(redirect.Headers.GetValues("Referrer-Policy")));

@@ -54,6 +54,9 @@ caller-supplied IDs as untrusted. They confer no permissions.
 | `GrantCleanup` | Check removal counts in `portal.grants.removed` and the per-replica `portal.grants.backlog` gauge. A value of 1 means expired rows remain after a batch. Sustained backlog or failures warrant investigation. |
 | `LeaseContention` | A refresh lease is already held for a grant. Repeated contention can indicate slow provider responses. |
 | `Entra` or `ClientMetadata` with `Unavailable` or `Timeout` | Check the relevant HTTP dependency, DNS and TLS. |
+| `BackendOAuth` with `InvalidBearer` | Check token type, positive lifetime and [opaque field requirements](interactive.md#connect-one-backend). Never log the token. |
+| `BackendOAuth` with `InvalidBinding` | Check the expected issuer and exact resource in the provider configuration. |
+| `BackendOAuth` with `InvalidScope` | Check the requested permission set for extra or duplicate returned scopes. |
 | `BackendDiscovery` with `Rejected` or `Forbidden` | Check required request fields and the configured credential. A backend can refuse discovery independently of portal login. |
 | `BackendDiscovery` or `BackendCall` with `Unavailable` or `Timeout` | Use the configured backend ID to check the service and timeout budget. A timed-out call may already have executed. |
 | `ToolPolicy` with `Rejected` or `Forbidden` | Check original tool names, schema validity, credential eligibility and allowed tools. |
