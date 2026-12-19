@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11a — JSON Schemas and configuration examples
-- **Next action:** Implementer to confirm the final Linux solution run and hand M11a to the reviewer.
+- **Next action:** Reviewer: review M11a with `spec-review`.
 - **Blocker:** None.
-- **Verification:** All five [configuration checks](docs/configuration.md#check-the-examples), npm audit and 14 Python tests passed. Rerunning the Linux suite after tightening schema checks.
+- **Verification:** At `c82a96b`, Linux Release, 419 tests, format, dependency and seeded log checks, five [configuration checks](docs/configuration.md#check-the-examples) and 14 Python tests passed. An intermittent missing OTLP label in `EntraTests.Telemetry.cs:100` passed on full rerun and three isolated runs. Docker images unchanged.
 
 ## Tracking
 
@@ -28,7 +28,7 @@
 | M9 | One interactive backend | ✅ | ✅ | ✅ |
 | M10 | Refresh and recovery | ✅ | ✅ | ✅ |
 | M11 | Sequential connections and logout | ✅ | ✅ | ✅ |
-| M11a | JSON Schemas and configuration examples | ✅ | ⬜ | ⬜ |
+| M11a | JSON Schemas and configuration examples | ✅ | ✅ | ⬜ |
 | M12 | Replica resilience and capacity | ⬜ | ⬜ | ⬜ |
 | M13 | Docker and OpenShift delivery | ⬜ | ⬜ | ⬜ |
 | M14 | Client and operator acceptance | ⬜ | ⬜ | ⬜ |
