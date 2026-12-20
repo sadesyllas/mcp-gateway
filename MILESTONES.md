@@ -5,8 +5,8 @@
 ## Current work
 
 - **Milestone:** M14 — Client and operator acceptance
-- **Next action:** Implementer to resume [supervised client acceptance](docs/cloudflare.md#supervised-acceptance) with the user, including both expiry trials in D079.
-- **Blocker:** [B010](DECISIONS.md) awaits supervised sign-in and trusted [two-name HTTPS](docs/cloudflare.md#temporary-two-name-https). Only the portal currently resolves and matches the installed leaf.
+- **Next action:** After user confirmation, implementer to [resume the staged default trial](docs/cloudflare.md#resume-a-staged-trial), check relay and TLS, then supervise both [D079 client trials](docs/cloudflare.md#supervised-acceptance).
+- **Blocker:** [B010](DECISIONS.md) awaits the user's scoped Mac installation and supervised sign-in. Both projects passed offline validation and remain stopped.
 - **Verification:** At `618aca5` Linux Release, format, dependency and unfiltered 555/555 checks passed, including [ten browser cases](docs/client-verification.md#controlled-browser-coverage). [Client fixture](docs/client-verification.md#isolated-workload-matrix), Docker delivery, restore, Colima HTTPS, 27 Python and 8 schema checks passed. Live evidence pending.
 
 ## Tracking

@@ -202,6 +202,33 @@ Keep the directory intact if removal fails. Confirm the prior mappings
 are unchanged and both listeners stopped before discarding the temporary
 installation. Never print private configuration or certificate material.
 
+### Resume a staged trial
+
+The two-name leaf lasts 30 days. Stopping the controlled project leaves
+its files available for reuse. If a separate installation and two private
+projects were already prepared, retain those directories and project IDs.
+For example, with installation `~/.mcpgateway-https` and projects
+`m14/default` and `m14/short` under it, use a fresh terminal in the checkout.
+Check the paths first. Do not repeat `new-project`.
+
+```zsh
+tls_trial="$HOME/.mcpgateway-https"
+installation="$(scripts/local_https.py home)" || exit 1
+export MCPGATEWAY_TLS_DIR="$tls_trial/atlassian-mcp"
+export MCPGATEWAY_LOCAL_DIR="$tls_trial/m14/default"
+export MCPGATEWAY_CONFIG_DIR="$MCPGATEWAY_LOCAL_DIR/config"
+export MCPGATEWAY_SECRET_DIR="$installation/environments/local/secrets"
+scripts/local_https.py validate
+```
+
+Install the certificate once with the scoped command above if needed.
+Verify both names and the intended project before `scripts/local_https.py up --deployment`.
+Start the relay and check readiness. Complete [supervised acceptance](#supervised-acceptance)
+for that project and stop the relay before teardown. For the second project
+repeat the setup with `m14/short` in place of `m14/default`. Keep the old
+installation separate. Use the same `tls_trial` override for removal before
+moving or renewing the staged certificate.
+
 ## Controlled verification on 2026-12-20
 
 The temporary installation passed the Colima HTTPS smoke check on both
