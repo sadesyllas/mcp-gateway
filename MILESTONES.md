@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11f — Browser transaction isolation
-- **Next action:** Reviewer: review M11f with spec-review.
-- **Blocker:** None for M11f. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays with M12 under [B005](DECISIONS.md).
-- **Verification:** At `dc4356f`, Linux restore, Release build, format, package checks, 507 tests and seven schema checks passed. Includes 22 [two-replica isolation cases](tests/MCPGateway.Portal.Host.Tests/OAuthTests.BrowserIsolation.cs).
+- **Next action:** Have spec-exec fix [R58 and R59](REVIEW.md#m11f--browser-transaction-isolation) and repeat M11f verification.
+- **Blocker:** [M11f review findings](REVIEW.md#m11f--browser-transaction-isolation). [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays with M12 under [B005](DECISIONS.md).
+- **Verification:** At `78c379e`, Linux build, format and 136 focused tests passed. Eight additional expiry and timeout cases failed. All seven in-time controls passed.
 
 ## Tracking
 

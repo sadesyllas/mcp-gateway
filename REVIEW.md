@@ -1,9 +1,9 @@
 # REVIEW — open and resolved findings
 
-> **Open finding** [R45](#r45--slow-grant-checks-can-occupy-every-reference-slot) for M12.
+> **Open findings** [R58 and R59](#m11f--browser-transaction-isolation) for M11f and [R45](#r45--slow-grant-checks-can-occupy-every-reference-slot) for M12.
 > The twenty-four resolved findings remain under [D040](DECISIONS.md).
 
-**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M12 through `718c0e9`
+**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `78c379e`, M12 through `718c0e9`
 **Reviewer:** Codex
 **Date:** 2026-12-20
 
@@ -190,6 +190,24 @@
 - **Problem:** The mapping guide still promises retained grants when upgrading from client-only permissions and suggests rollback to a mapping-aware host. The named migration retires those grants and requires a compatible binary. The catalog guide directs operators to create separate backend files for two accounts. The telemetry table describes only single-client withdrawal, although portal removal also emits `Withdraw`, and suggests a disconnect affects the entire backend.
 - **Resolution:** Checked the [cutover and rollback guidance](docs/grant-storage.md#named-connection-cutover) against the migration and subsequent mapping changes. The [catalog guide](docs/configuration.md#catalog-limits-and-paging) explains the two-account example and independent definitions. The [telemetry guide](docs/telemetry.md) now matches both withdrawal scopes and global disconnect for one named connection.
 - **Status:** resolved
+
+## M11f — Browser transaction isolation
+
+### R58 — Browser changes commit after authority expires during the final write
+
+- **Severity:** major
+- **Where:** `src/Libraries/MCPGateway.OAuth/BackendWizard.cs:340–364,463–474`, `src/Libraries/MCPGateway.OAuth/ConnectionsPage.cs:152–169`, `src/Libraries/MCPGateway.OAuth/InteractionStore.cs:64–102`, `src/Libraries/MCPGateway.Grants/PostgresGrant.cs:384–391`
+- **Problem:** The grant and browser checks precede potentially blocking writes to `Interactions`. With two replicas, I held the cancellation cutoff insert and advanced the clock by four seconds, crossing the browser's authority deadline. Withdrawal, portal removal, disconnect and logout returned 200 and took effect. A callback returned 302 and installed a new approved credential. Separately, moving from second 298 to 301 of the old grant's five-minute TTL during that insert also allowed replacement. Delaying the provider state insert over the same boundary returned a provider redirect with an expired login.
+- **Resolution:** Check all applicable authority, interaction, login and grant deadlines together after the last blocking write and before commit. Roll back stale changes across both schemas and withhold redirects, session changes and provider revocation on failure. Repeat these barriers with controlled clocks, including successful in-time controls. Preserve one-use behavior, scoped cancellation and independent progress.
+- **Status:** open
+
+### R59 — A timed-out callback still appears as a pending sign-in
+
+- **Severity:** minor
+- **Where:** `src/Libraries/MCPGateway.OAuth/BackendWizard.cs:447–488`, `src/Libraries/MCPGateway.Grants/PostgresGrant.cs:84–90,114–120,182–190`
+- **Problem:** After a successful provider exchange, locking the existing `connection:` cutoff row through the command timeout caused HTTP 503. The prior grant survived and replay returned 400. Even after releasing the lock, one claimed login remained in `backend_auth.logins` and Connections on the other replica still counted it in the removal impact. The browser has no usable return for this attempt.
+- **Resolution:** Retire the failed attempt's own receipt after rollback when storage is available, with bounded cleanup and no exchange retry. Repeat the cutoff timeout with another pending sign-in and verify the failed attempt disappears, the other attempt and original approvals survive, and replay cannot exchange or commit.
+- **Status:** open
 
 ## M12 — Replica resilience and capacity
 
