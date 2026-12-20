@@ -4,10 +4,10 @@
 
 ## Current work
 
-- **Milestone:** M11f — Browser transaction isolation
-- **Next action:** Ask the independent reviewer to check M11f and [R58](REVIEW.md#m11f--browser-transaction-isolation) against the amended criteria with `spec-review`, including the [documented Entra limitation](docs/interactive.md#expired-entra-handoff).
+- **Milestone:** M11g — Database cleanup after redeployment and expiry
+- **Next action:** Have `spec-exec` implement [M11g](#m11g--database-cleanup-after-redeployment-and-expiry) across both PostgreSQL storage areas.
 - **Blocker:** None. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) remains open for M12.
-- **Verification:** Documentation links and examples checked without rerunning the application. At `7f6aeac`, two paired checks reproduced [B007](DECISIONS.md) and 521 non-browser tests passed on rerun after one admission timeout. [Ten Playwright cases](README.md#verify-from-source) deferred to M14.
+- **Verification:** M11f passed review at `a7bd022`. Two Entra expiry controls confirmed [R58](REVIEW.md#m11f--browser-transaction-isolation) confers no access. All 61 focused regressions passed. The prior 521-test pass applies to unchanged sources. [Ten Playwright cases](README.md#verify-from-source) remain deferred to M14.
 
 ## Tracking
 
@@ -34,7 +34,7 @@
 | M11d | Shared backend returns and registration binding | ✅ | ✅ | ✅ |
 | M11d1 | Rename the application to MCPGateway | ✅ | ✅ | ✅ |
 | M11e | Named connections and portal permissions | ✅ | ✅ | ✅ |
-| M11f | Browser transaction isolation | ✅ | ✅ | ⬜ |
+| M11f | Browser transaction isolation | ✅ | ✅ | ✅ |
 | M11g | Database cleanup after redeployment and expiry | ⬜ | ⬜ | ⬜ |
 | M12 | Replica resilience and capacity | ✅ | ✅ | ⬜ |
 | M13 | Docker and OpenShift delivery | ⬜ | ⬜ | ⬜ |

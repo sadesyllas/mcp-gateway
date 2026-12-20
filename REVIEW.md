@@ -1,9 +1,9 @@
 # REVIEW — open and resolved findings
 
-> **Open findings** [R58](#m11f--browser-transaction-isolation) for M11f and [R45](#r45--slow-grant-checks-can-occupy-every-reference-slot) for M12.
-> The twenty-five resolved findings remain under [D040](DECISIONS.md).
+> **Open finding** [R45](#r45--slow-grant-checks-can-occupy-every-reference-slot) for M12.
+> The twenty-six resolved findings remain under [D040](DECISIONS.md), including [R58](#m11f--browser-transaction-isolation), closed as an accepted limitation.
 
-**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `7f6aeac`, M12 through `718c0e9`
+**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `a7bd022`, M12 through `718c0e9`
 **Reviewer:** Codex
 **Date:** 2026-12-20
 
@@ -197,9 +197,9 @@
 
 - **Severity:** major
 - **Where:** `src/Libraries/MCPGateway.OAuth/InteractionStore.Returns.cs:36–61`, `src/Libraries/MCPGateway.OAuth/ProviderHandoff.cs:74–83,210–215`, [final-write rule](SPEC.md#concurrent-browser-operations).
-- **Problem:** All 16 original cases and six shared backend cases passed. The same writer checks deadlines after the insert only when `flow.Backend` is present. The authenticated Entra return also writes a one-use wizard handoff. In two paired runs across replicas, I held that insert in PostgreSQL after the controlled Entra exchange. Releasing it one second before caller expiry resumed the wizard. One second after expiry the gateway still committed an expired handle and returned HTTP 302 to `/entra/resume`. Following that redirect returned 400. Callback replay also returned 400. Each case used one exchange and created no authorization or backend login.
-- **Resolution:** Apply the final deadline check to the authenticated Entra resume write. On expiry roll back that insert and withhold the redirect. Keep the incoming callback consumed. Add paired cases using `SharedStart`, a short caller lifetime and `BlockBrowserWrite(false)`. Verify the stored handles, redirect, wizard response, replay and exchange count on both sides of expiry.
-- **Status:** open
+- **Problem:** If caller access expires during the authenticated shared Entra resume insert, PostgreSQL can store an expired protected handoff. The sign-in host still redirects to `/entra/resume`. The user sees HTTP 400 and must [restart sign-in](docs/interactive.md#expired-entra-handoff).
+- **Resolution:** Closed as a user-accepted limitation under [B007](DECISIONS.md). The behavior remains unchanged. In a paired two-replica check with an existing session and approved grant, releasing the insert one second before expiry opened the wizard once. One second after expiry the stored deadline still matched the caller's expiry. Both replicas rejected the redirect before the wizard opened. The late return created no authorization, code, token, session, backend login, grant or approval. Existing records were unchanged and the approved tool remained available on both replicas. Each callback exchanged once and replay returned 400. All 16 original deadline cases and six shared backend cases passed. Expired backend writes still roll back without redirecting.
+- **Status:** resolved
 
 ### R59 — A timed-out callback still appears as a pending sign-in
 
