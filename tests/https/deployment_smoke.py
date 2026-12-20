@@ -4,6 +4,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import subprocess
@@ -164,6 +165,8 @@ def smoke(root):
     assert project != project_id(fixture)
     client = deployment / "client-secrets" / WORKLOAD
     profile_paths = projected(root, graph, credentials)
+    intended = root / "empty-catalog"
+    shutil.copytree(graph, intended)
     # Keep the projected empty profile. Exercise a backend with the same four
     # portal secrets and no additional service in the ordinary private profile.
     shutil.copyfile(ROOT / "config/examples/backends/issues.json", graph / "backends/issues.json")
@@ -220,6 +223,17 @@ def smoke(root):
             run(*DOCKER, "logs", name)
         assert run(*DOCKER, "exec", project + "-postgres-1", "psql", "-U", "postgres", "-Atc",
                    "SELECT count(*) FROM backend_auth.named_grants, backend_auth.logins") == b"0"
+        # The projected ConfigMap describes the original empty catalog. Publish
+        # that graph offline before starting projected replicas on this primary.
+        intended_env = dict(env, MCPGATEWAY_CONFIG_DIR=str(intended))
+        validation = run(SCRIPT, "validate", env=intended_env)
+        expected_graph = re.search(rb"^Graph ([A-F0-9]{64})$", validation, re.M)[1].decode()
+        local("drain", "--deployment")
+        maintenance = ["--deployment", "--expected", expected_graph]
+        preview = run(SCRIPT, "cleanup-preview", *maintenance, env=intended_env)
+        receipt = re.search(rb"^Receipt ([A-F0-9]{64})$", preview, re.M)[1].decode()
+        run(SCRIPT, "cleanup-apply", *maintenance, "--receipt", receipt, env=intended_env)
+        assert sql("SELECT pending IS NULL AND accepted IS NOT NULL FROM backend_auth.deployment") == b"t"
         path_checks(root, project + "-portal", project + "_default", *profile_paths)
     finally:
         local("down", "--deployment")

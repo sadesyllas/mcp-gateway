@@ -339,7 +339,11 @@ Then rerun migration. Preserve the controlled folder and its trust markers.
 
 Run these disposable checks before starting a persistent stack. The last
 uses Ruby's YAML library to exercise the documented OpenShift mounts in
-the ordinary image with isolated synthetic credentials.
+the ordinary image with isolated synthetic credentials. It drains the
+synthetic deployment and [publishes](grant-storage.md#publish-a-change)
+the empty catalog offline before starting with the projected files.
+Using a different graph on the same primary without publication can
+prevent startup before the liveness probe is available.
 
 ```sh
 python3 tests/https/profile_test.py
