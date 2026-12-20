@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M13 — Docker and OpenShift delivery
-- **Next action:** Finish the release-image lifecycle rehearsal and configuration tests.
+- **Next action:** Reviewer: review M13 with spec-review.
 - **Blocker:** None.
-- **Verification:** Release build, format, package checks and all 545 non-browser tests passed in two disjoint Linux batches after a combined run exhausted Colima disk. Offline resources and forwarded route tests passed.
+- **Verification:** [Colima delivery and offline OpenShift checks](docs/deployment.md#verification-boundary) passed at `2f2fbfb`. Release build, format, package checks, 545 non-browser cases (454 + 91 after a disk limit), 17 Python and 8 schema checks passed. No live cluster. [Ten browser cases](README.md#verify-from-source) deferred to M14.
 
 ## Tracking
 
@@ -37,7 +37,7 @@
 | M11f | Browser transaction isolation | ✅ | ✅ | ✅ |
 | M11g | Database cleanup after redeployment and expiry | ✅ | ✅ | ✅ |
 | M12 | Replica resilience and capacity | ✅ | ✅ | ✅ |
-| M13 | Docker and OpenShift delivery | ⬜ | ⬜ | ⬜ |
+| M13 | Docker and OpenShift delivery | ✅ | ✅ | ⬜ |
 | M14 | Client and operator acceptance | ⬜ | ⬜ | ⬜ |
 | M15 | Animated portal screens with custom Rive artwork | ⬜ | ⬜ | ⬜ |
 | M16 | Illustrated README and operator runbook | ⬜ | ⬜ | ⬜ |
