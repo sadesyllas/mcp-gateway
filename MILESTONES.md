@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11f — Browser transaction isolation
-- **Next action:** Implementer: finish Linux and schema checks for M11f.
+- **Next action:** Reviewer: review M11f with spec-review.
 - **Blocker:** None for M11f. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays with M12 under [B005](DECISIONS.md).
-- **Verification:** Targeted Linux checks passed. Full verification running after final changes.
+- **Verification:** At `dc4356f`, Linux restore, Release build, format, package checks, 507 tests and seven schema checks passed. Includes 22 [two-replica isolation cases](tests/MCPGateway.Portal.Host.Tests/OAuthTests.BrowserIsolation.cs).
 
 ## Tracking
 
@@ -34,7 +34,7 @@
 | M11d | Shared backend returns and registration binding | ✅ | ✅ | ✅ |
 | M11d1 | Rename the application to MCPGateway | ✅ | ✅ | ✅ |
 | M11e | Named connections and portal permissions | ✅ | ✅ | ✅ |
-| M11f | Browser transaction isolation | ⬜ | ⬜ | ⬜ |
+| M11f | Browser transaction isolation | ✅ | ✅ | ⬜ |
 | M11g | Database cleanup after redeployment and expiry | ⬜ | ⬜ | ⬜ |
 | M12 | Replica resilience and capacity | ✅ | ✅ | ⬜ |
 | M13 | Docker and OpenShift delivery | ⬜ | ⬜ | ⬜ |
