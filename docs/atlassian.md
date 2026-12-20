@@ -63,7 +63,12 @@ Check which existing public registration permits the numeric loopback
 callback above. Use `--client-id python` below for the [Python registration](client-verification.md#prepare-a-live-run)
 or omit that argument for `cli`. Run each step after the previous succeeds.
 
+Run `new-project` once for this fresh trial directory only. This explicitly
+selects a separate disposable database with the existing secret mounts.
+Skip that step when resuming the trial with its original project file.
+
 ```zsh
+scripts/local_https.py new-project
 scripts/local_https.py validate
 scripts/local_https.py up --deployment
 ```

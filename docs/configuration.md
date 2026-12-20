@@ -76,10 +76,11 @@ secrets. A successful check does not establish connectivity or provider consent.
 ## Validate a deployment
 
 With the [local Compose stack](../README.md#start-with-docker-compose) running,
-check the mounted graph from inside the portal container.
+check the mounted graph from inside the portal container. Keep the same
+[project settings and Compose files](rename.md#direct-compose-stack) as startup.
 
 ```sh
-docker compose exec portal dotnet MCPGateway.Portal.Host.dll --validate
+scripts/compose.py exec -T portal dotnet MCPGateway.Portal.Host.dll --validate
 ```
 
 With a .NET SDK, prepare a disposable example credential outside the checkout

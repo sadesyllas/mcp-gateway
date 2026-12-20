@@ -18,8 +18,8 @@ import tempfile
 
 sys.dont_write_bytecode = True
 from local_profile import (CLIENT, CONFIG, DEPLOYMENT, HOME, LEGACY, LOCAL, PROXY, ROOT, SECRETS,
-                           TLS, WORKLOAD, check_file, check_mount, check_paths, check_profile_roots, install,
-                           migrate, private_directory, require_home, save)
+                           TLS, WORKLOAD, check_file, check_mount, check_paths, check_profile_roots,
+                           controlled_profiles, install, migrate, private_directory, require_home, save)
 
 HOST = "atlassian-mcp.mcpkoskino.test"
 CALLBACK = "auth.mcpkoskino.test"
@@ -124,16 +124,22 @@ def prepare(folder):
         staging.rename(folder)
 
 
-def deployment_project():
+def deployment_project(*, new=False):
     if not CONFIG.is_dir():
         raise SystemExit("Migrate or prepare the private configuration first.")
     if (DEPLOYMENT / "project").exists():
         project_id(DEPLOYMENT)
-    elif (DEPLOYMENT / "secrets/oauth_database").exists():
-        raise SystemExit("Restore the original project ID before reusing this database.")
+        if new:
+            raise SystemExit("A private project already exists. Keep its original ID.")
+        private_directory(DEPLOYMENT)
+        return
+    # A configured database mount can live outside the deployment. Never
+    # silently assign a new volume to credentials from an existing project.
+    if not new and any((folder / name).exists() for folder in {SECRETS, DEPLOYMENT / "secrets"}
+                       for name in ("oauth_database", "postgres_password")):
+        raise SystemExit("Restore the original project ID. For an intentional fresh trial, see docs/rename.md.")
     private_directory(DEPLOYMENT)
-    if not (DEPLOYMENT / "project").exists():
-        create_project(DEPLOYMENT)
+    create_project(DEPLOYMENT)
 
 
 def project_id(folder):
@@ -143,9 +149,17 @@ def project_id(folder):
     project = (folder / "project").read_text()
     if not re.fullmatch("mcp(?:gateway|koskino)-local-[a-f0-9]{16}", project):
         raise SystemExit("Unrecognized local project.")
-    other = {DEPLOYMENT: LOCAL, LOCAL: DEPLOYMENT}.get(folder)
-    if other and (other / "project").is_file() and (other / "project").read_text() == project:
-        raise SystemExit("Private and controlled project IDs must differ.")
+    if folder in (DEPLOYMENT, LEGACY):
+        peers = controlled_profiles()
+    elif folder == LOCAL:
+        peers = {DEPLOYMENT}
+    else:
+        peers = set()
+    for peer in peers:
+        marker = peer / "project"
+        check_file(marker)
+        if marker.is_file() and marker.read_text() == project:
+            raise SystemExit("Private and controlled project IDs must differ.")
     return project
 
 
@@ -225,7 +239,7 @@ def down(folder):
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["home", "migrate", "prepare", "save-proxy", "save-workload",
+    parser.add_argument("action", choices=["home", "migrate", "new-project", "prepare", "save-proxy", "save-workload",
                                            "validate", "up", "down"])
     parser.add_argument("--deployment", action="store_true", help="Use the normal image and separately prepared private mounts.")
     args = parser.parse_args()
@@ -242,6 +256,8 @@ def main():
     if args.action == "migrate":
         if CONFIG != DEPLOYMENT / "config" or SECRETS != DEPLOYMENT / "secrets":
             raise SystemExit("Migrate the whole profile before overriding individual directories.")
+        if (LEGACY / "project").exists():
+            project_id(LEGACY)
         migrate(LEGACY, DEPLOYMENT)
     elif args.action == "down":
         down(DEPLOYMENT)
@@ -251,7 +267,7 @@ def main():
         if args.action == "validate":
             check_return(CONFIG, TLS)
             print("For each backend use only the return selected by its issuer metadata. See docs/interactive.md.", flush=True)
-        deployment_project()
+        deployment_project(new=args.action == "new-project")
         if args.action == "prepare":
             private_directory(CLIENT)
             prepare_credentials(SECRETS)

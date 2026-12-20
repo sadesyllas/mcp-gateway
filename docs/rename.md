@@ -65,6 +65,12 @@ checks. Raw Compose mount expressions prefer new, then old, then default.
 Keep the stored `mcpkoskino-local-…` project IDs, even after moving the
 checkout. New projects use `mcpgateway-local-…`. Never reconstruct an ID
 from a folder name. If the project file is missing, restore the original.
+The launcher checks the effective and default database mounts before it
+creates an ID and refuses collisions with the controlled project. Only a
+[deliberately new trial](local-https.md#host-path-overrides) using existing
+database credentials needs the one-time `scripts/local_https.py new-project`
+command. Never use it to recover a missing ID.
+
 Use `scripts/local_https.py validate` then `scripts/local_https.py up --deployment`
 for the private profile, or `scripts/local_https.py up` for the controlled one.
 Run one profile at a time on port 18443. There is no need to run `migrate`,
@@ -90,12 +96,24 @@ docker compose ls -a
 export COMPOSE_PROJECT_NAME="$project"
 scripts/compose.py ps -a
 scripts/compose.py up --build --wait
+scripts/compose.py exec -T portal dotnet MCPGateway.Portal.Host.dll --validate
 ```
 
 An explicit project name wins. Otherwise the launcher reuses a single project
 whose Compose labels point to this exact `compose.yaml`. A conflicting
 `mcp-koskino`, `mcp-gateway` or possible moved stack requires explicit
-selection. A fresh stack defaults to `mcp-gateway`. For raw Docker commands
+selection. A fresh stack defaults to `mcp-gateway`.
+
+If a direct project has multiple Compose files, set `COMPOSE_PROJECT_NAME`
+explicitly for every command, including validation and teardown. Keep the
+original `compose.override.yaml` alongside `compose.yaml` when moving the
+checkout. Compose loads its standard override automatically. For custom
+files, repeat the complete list in order, for example
+`scripts/compose.py -f compose.yaml -f custom.yaml ps`. Use the same
+prefix with `up`, `exec` and `down`. The two known HTTPS configurations
+use the separate local launcher and their own project files.
+
+For raw Docker commands
 use the current variable names and `docker compose -p "$project"` every
 time. Raw commands skip the launcher's project and alias checks.
 For disposal only, run `scripts/compose.py down --volumes --rmi local`

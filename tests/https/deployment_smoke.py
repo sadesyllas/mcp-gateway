@@ -174,11 +174,28 @@ def smoke(root):
         local("validate")
         legacy = {key.replace("MCPGATEWAY_", "MCPKOSKINO_"): value for key, value in env.items()}
         run(SCRIPT, "up", "--deployment", env=legacy)
+
         def sql(statement):
             return run(*DOCKER, "exec", project + "-postgres-1", "psql", "-U", "postgres",
                        "-v", "ON_ERROR_STOP=1", "-Atc", statement)
+
+        def volume():
+            return run(*DOCKER, "inspect", "-f",
+                       '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}}{{end}}{{end}}',
+                       project + "-postgres-1")
+
         sql("CREATE TABLE rename_probe AS SELECT 42 AS value")
+        original = volume()
+        backup = root / "saved-project"
+        project_path.rename(backup)
+        try:
+            for settings in (legacy, env):
+                run(SCRIPT, "prepare", env=settings, expected=1)
+                assert not project_path.exists()
+        finally:
+            backup.rename(project_path)
         local("up", "--deployment")
+        assert original and original == volume()
         assert sql("SELECT value FROM rename_probe") == b"42"
         assert not client.exists()
         client.write_bytes(workload)

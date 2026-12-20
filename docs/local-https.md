@@ -266,13 +266,22 @@ Use the launcher for these checks before Compose creates any mounts.
 | `MCPGATEWAY_SECRET_DIR` | `$MCPGATEWAY_LOCAL_DIR/secrets` | Selected files only at `/run/secrets` in each service |
 | `MCPGATEWAY_TLS_DIR` | `$HOME/.mcpgateway/atlassian-mcp` | Two-name leaf and matching bundle. Only the bundle is mounted. |
 
-For example, with a second graph and credentials already provisioned,
+If a database connection or password already exists in the selected or default
+secret directory, the launcher expects the original `project` file. Restore a
+missing ID before any upgrade. Private operations, including teardown, refuse
+a controlled project ID even with explicit paths and both installation roots.
+
+For a **fresh separate project only**, with a second graph and existing
+credential mounts, run `new-project` once to choose a new disposable database.
+This writes a new project ID and leaves the mounted files unchanged. Skip
+that command for any existing project.
 
 ```zsh
 installation="$(scripts/local_https.py home)" || exit 1
 export MCPGATEWAY_LOCAL_DIR="$installation/environments/sandbox"
 export MCPGATEWAY_CONFIG_DIR="$MCPGATEWAY_LOCAL_DIR/graph-v2"
 export MCPGATEWAY_SECRET_DIR="$MCPGATEWAY_LOCAL_DIR/server-files"
+scripts/local_https.py new-project
 scripts/local_https.py validate
 ```
 

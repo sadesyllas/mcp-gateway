@@ -56,7 +56,12 @@ Set `"backends": ["cloudflare"]` only in the temporary
 `$trial/config/portals/atlassian-mcp.json`. Keep the original policy and
 client registrations. Run each step after the previous succeeds.
 
+Run `new-project` once for this fresh trial directory only. This explicitly
+selects a separate disposable database with the existing secret mounts.
+Skip that step when resuming the trial with its original project file.
+
 ```zsh
+scripts/local_https.py new-project
 scripts/local_https.py validate
 scripts/local_https.py up --deployment
 ```

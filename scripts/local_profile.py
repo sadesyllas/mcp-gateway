@@ -69,6 +69,16 @@ def overlaps(a, b):
     return left[-1] in right or right[-1] in left
 
 
+def controlled_profiles():
+    # Explicit private paths can select the new installation even when the
+    # fallback HOME points at the old one. Include both candidates in that case.
+    profiles = {LOCAL, TLS}
+    for root in (CURRENT, PREVIOUS):
+        if AMBIGUOUS or any(overlaps(root, path) for path in (DEPLOYMENT, CONFIG, SECRETS)):
+            profiles.add(root / "atlassian-mcp")
+    return profiles
+
+
 def check_profile_roots():
     if LOCAL.is_symlink() or overlaps(LOCAL, ROOT):
         raise SystemExit("Local files must be outside the checkout.")

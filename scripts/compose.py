@@ -21,10 +21,17 @@ def project(stacks, selected):
     matches = []
     for stack in stacks:
         name = stack["Name"]
-        files = stack["ConfigFiles"]
-        if files == str(ROOT / "compose.yaml"):
+        files = [Path(path.strip()) for path in stack["ConfigFiles"].split(",")]
+        # Docker reports the base and overrides as one comma-separated label.
+        # Exclude only the two known HTTPS layouts, never an arbitrary override.
+        root = files[0].parent
+        if name != DEFAULT and any(
+                files == [root / "compose.yaml", root / "compose.https.yaml", root / override]
+                for override in ("compose.deployment.yaml", "tests/https/controlled.yaml")):
+            continue
+        if files == [ROOT / "compose.yaml"]:
             matches.append(name)
-        elif name in (DEFAULT, "mcp-koskino") or (files.endswith("/compose.yaml") and "," not in files):
+        elif name in (DEFAULT, "mcp-koskino") or any(path.name == "compose.yaml" for path in files):
             raise SystemExit("Check docker compose ls -a and select COMPOSE_PROJECT_NAME explicitly.")
     if len(matches) > 1:
         raise SystemExit("Multiple projects. Select COMPOSE_PROJECT_NAME explicitly.")
@@ -42,7 +49,8 @@ def main():
     stacks = json.loads(subprocess.check_output(["docker", "compose", "ls", "-a", "--format", "json"]))
     name = project(stacks, env.get("COMPOSE_PROJECT_NAME"))
     os.chdir(ROOT)
-    os.execvpe("docker", ["docker", "compose", "-p", name, "-f", "compose.yaml", *sys.argv[1:]], env)
+    # Let Compose load its standard override or the operator's complete -f list.
+    os.execvpe("docker", ["docker", "compose", "-p", name, *sys.argv[1:]], env)
 
 
 if __name__ == "__main__":

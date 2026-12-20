@@ -89,7 +89,8 @@ Set `MCPGATEWAY_PORT` before startup to use another local port.
 PostgreSQL has no published ports. Use this isolated stack only
 for local development. The launcher checks existing Compose projects before
 using the default `mcp-gateway`. See [project selection](docs/rename.md#direct-compose-stack)
-for existing stacks and direct Docker commands.
+for existing stacks, overrides and direct Docker commands. Set
+`COMPOSE_PROJECT_NAME` explicitly when using multiple Compose files.
 
 To stop the stack and discard its disposable volumes, run
 `scripts/compose.py down --volumes --rmi local` and

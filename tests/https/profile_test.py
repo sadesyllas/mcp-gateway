@@ -135,6 +135,91 @@ class ProfileTests(unittest.TestCase):
             self.cli("prepare", False)
             self.assertEqual(snapshot(self.new), before)
 
+    def docker_probe(self):
+        root = Path(self.env["HOME"])
+        probe = root / "docker"
+        probe.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$(dirname "$0")/invoked"\nexit 0\n')
+        probe.chmod(0o700)
+        self.env["PATH"] = str(root) + os.pathsep + self.env["PATH"]
+        return root / "invoked"
+
+    def test_missing_project_stops_before_writes_with_overridden_mounts(self):
+        previous = self.old.parent.with_name(".mcpkoskino")
+        self.old.parent.rename(previous)
+        self.cli("migrate")
+        deployment = previous / "environments/local"
+        credentials = deployment / "server-files"
+        fixture = previous / "atlassian-mcp"
+        fixture.mkdir()
+        certificate(fixture, "portal")
+        called = self.docker_probe()
+        self.env["MCPKOSKINO_SECRET_DIR"] = str(credentials)
+        self.cli("prepare")
+        del self.env["MCPKOSKINO_SECRET_DIR"]
+        project = deployment / "project"
+        project.unlink()
+        for prefix in ("MCPGATEWAY_", "MCPKOSKINO_"):
+            self.env[prefix + "SECRET_DIR"] = str(credentials)
+            for args in (["prepare"], ["validate"], ["up", "--deployment"]):
+                with self.subTest(prefix=prefix, args=args):
+                    before = snapshot(previous)
+                    result = subprocess.run([SCRIPT, *args], env=self.env, capture_output=True)
+                    self.assertIn(b"Restore the original project ID", result.stderr)
+                    self.assertFalse(called.exists())
+                    self.assertEqual(snapshot(previous), before)
+            del self.env[prefix + "SECRET_DIR"]
+
+        # An intentional fresh trial shares the mount without mutating its credentials.
+        trial = previous / "trial"
+        shutil.copytree(deployment / "config", trial / "config")
+        self.env.update(MCPGATEWAY_LOCAL_DIR=str(trial), MCPGATEWAY_SECRET_DIR=str(credentials))
+        original = snapshot(credentials)
+        self.cli("validate", False)
+        self.assertFalse(called.exists())
+        self.cli("new-project")
+        identity = (trial / "project").read_text()
+        self.cli("new-project", False)
+        self.cli("validate")
+        self.assertIn(identity, called.read_text().splitlines())
+        self.assertEqual(snapshot(credentials), original)
+        self.assertFalse(project.exists())
+
+    def test_explicit_private_paths_check_the_selected_controlled_project(self):
+        self.cli("migrate")
+        self.cli("prepare")
+        current = self.old.parent
+        previous = current.with_name(".mcpkoskino")
+        previous.mkdir()
+        fixture = current / "atlassian-mcp"
+        fixture.mkdir()
+        certificate(fixture, "portal")
+        private = (self.new / "project").read_text()
+        called = self.docker_probe()
+        for prefix in ("MCPGATEWAY_", "MCPKOSKINO_"):
+            for explicit in (False, True):
+                with self.subTest(prefix=prefix, explicit=explicit):
+                    self.env[prefix + "LOCAL_DIR"] = str(self.new)
+                    self.env[prefix + "TLS_DIR"] = str(fixture)
+                    if explicit:
+                        self.env[prefix + "HOME_DIR"] = str(current)
+                    (fixture / "project").write_text(private)
+                    # A collision must be reported before either tunnel is inspected for shutdown.
+                    for folder in (fixture, self.new):
+                        (folder / "tunnel.sock").write_text("untouched")
+                    before = snapshot(current)
+                    for args in (["down", "--deployment"], ["prepare"], ["validate"], ["up", "--deployment"]):
+                        result = subprocess.run([SCRIPT, *args], env=self.env, capture_output=True)
+                        self.assertIn(b"project IDs must differ", result.stderr)
+                        self.assertFalse(called.exists())
+                        self.assertEqual(snapshot(current), before)
+                    (self.new / "tunnel.sock").unlink()
+                    (fixture / "project").write_text("mcpkoskino-local-abcdef0123456789")
+                    subprocess.run([SCRIPT, "down", "--deployment"], env=self.env, check=True)
+                    self.assertIn(private, called.read_text().splitlines())
+                    called.unlink()
+                    for key in ("LOCAL_DIR", "TLS_DIR", "HOME_DIR"):
+                        self.env.pop(prefix + key, None)
+
     def test_direct_project_provenance(self):
         from compose import project
         original = {"Name": "mcp-koskino", "ConfigFiles": str(ROOT / "compose.yaml")}
@@ -146,6 +231,18 @@ class ProfileTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             project([original, dict(original, Name="second")], None)
         self.assertEqual(project([original, other], "selected"), "selected")
+        for root in (ROOT, Path("/moved")):
+            base = str(root / "compose.yaml")
+            for override in ("compose.override.yaml", "custom.yml"):
+                multi = {"Name": "previous", "ConfigFiles": f"{base},{root / override}"}
+                with self.assertRaises(SystemExit):
+                    project([multi], None)
+                self.assertEqual(project([multi], "previous"), "previous")
+            for override in ("compose.deployment.yaml", "tests/https/controlled.yaml"):
+                https = {"Name": "mcpgateway-local-1111111111111111",
+                         "ConfigFiles": f"{base},{root / 'compose.https.yaml'},{root / override}"}
+                self.assertEqual(project([https, original], None), "mcp-koskino")
+                self.assertEqual(project([https], None), "mcp-gateway")
 
     def test_mac_aliases_block_private_writes_and_controlled_access(self):
         self.cli("migrate")
