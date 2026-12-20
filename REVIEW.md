@@ -1,9 +1,9 @@
 # REVIEW — open and resolved findings
 
-> **Open findings** [R60–R62](#m11g--database-cleanup-after-redeployment-and-expiry) for M11g and [R45](#r45--slow-grant-checks-can-occupy-every-reference-slot) for M12.
-> The twenty-six resolved findings remain under [D040](DECISIONS.md), including [R58](#m11f--browser-transaction-isolation), closed as an accepted limitation.
+> **Open findings** [R45](#r45--slow-grant-checks-can-occupy-every-reference-slot) for M12.
+> The twenty-nine resolved findings remain under [D040](DECISIONS.md), including [R58](#m11f--browser-transaction-isolation), closed as an accepted limitation.
 
-**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `a7bd022`, M11g through `a424661`, M12 through `718c0e9`
+**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `a7bd022`, M11g through `45f68be`, M12 through `718c0e9`
 **Reviewer:** Codex
 **Date:** 2026-12-20
 
@@ -214,26 +214,26 @@
 ### R60 — Database recovery leaves ready hosts outside the publication lock
 
 - **Severity:** major
-- **Where:** `src/Libraries/MCPGateway.Grants/GrantCleanup.cs:29–63`, `DeploymentLease.cs:10–22`, `GrantStorage.cs:54–65`, `DatabaseMaintenance.cs:19`
-- **Problem:** Each host acquires a shared advisory lock once on a dedicated session. After the test database lost its connections and came back, both live replicas returned 200 from readiness. The same read-only preview that had refused to run before the outage now acquired the exclusive lock. Apply uses this same lock. The hosts never recheck that session or the current publication before reporting ready. Maintenance can overlap active replicas after a routine outage.
-- **Resolution:** Restore the shared lock and verify the accepted generation before a recovered replica resumes dependent work, or keep it out of service until safely restarted. Ensure an obsolete or pending deployment cannot serve through a lost lock. With two replicas, repeat the outage and recovery, verify publication remains excluded while serving, then verify preview and apply after a real drain. Preserve the existing independent direct-only and database recovery behavior.
-- **Status:** open
+- **Where:** `src/Libraries/MCPGateway.Grants/DeploymentGuard.cs:18–120`, `src/Libraries/MCPGateway.OAuth/OAuthProxy.cs:178–184`, `tests/MCPGateway.Portal.Host.Tests/OAuthTests.Cleanup.cs:86–150`
+- **Problem:** After losing their dedicated sessions, both replicas previously reported ready while offline maintenance could acquire the exclusive publication lock.
+- **Resolution:** Verified that both stores check the shared lock and accepted deployment before resuming database work. After a database outage and after loss of only the lock sessions, requests and readiness restored protection. Maintenance remained excluded until both replicas drained. When maintenance acquired the lock first, references and readiness returned 503 while direct access worked. Pending and superseded deployments also returned 503. A current host served the preserved reference.
+- **Status:** resolved
 
 ### R61 — Delayed discovery recreates a retired provider registration
 
 - **Severity:** major
-- **Where:** `src/Libraries/MCPGateway.Grants/PostgresRegistrations.cs:33–66`, `src/Libraries/MCPGateway.Backends/BackendOAuth.cs:83–94,144–146`
-- **Problem:** Registration checks the previously observed claim but never checks the accepted deployment. In a controlled test, an initial `DiscoverAsync` paused in `IndependentProvider.OnMetadata` before a registration existed. After stopping the host and publishing a different backend endpoint, releasing metadata triggered one registration POST to the old test provider and stored one row. The next preview reported one obsolete registration immediately after successful publication.
-- **Resolution:** Fence registration acquisition and completion against pending and superseded deployments, including a first claim. Keep database locks out of provider calls. Test delayed metadata and delayed registration responses across publication. Require zero obsolete submissions after the change, no stale records or overwritten current registration, and normal reuse of compatible registrations.
-- **Status:** open
+- **Where:** `src/Libraries/MCPGateway.Grants/PostgresRegistrations.cs:34–79`, `tests/MCPGateway.Portal.Host.Tests/OAuthTests.Cleanup.cs:405–475`
+- **Problem:** Discovery delayed across publication could register with a retired endpoint and insert obsolete state after cleanup.
+- **Resolution:** Verified deployment checks in separate transactions for acquisition and completion. Publication succeeded during the provider call. With the old host stopped or disconnected, delayed metadata triggered zero registration requests and a response to an earlier request left no obsolete row. A surviving claim rejected late completion. After its timeout the current host registered once and reused that result.
+- **Status:** resolved
 
 ### R62 — Cleanup duplicates the persisted client identity format
 
 - **Severity:** minor
-- **Where:** `src/Libraries/MCPGateway.Grants/MappingRevisions.cs:34–35,149–151`, `src/Libraries/MCPGateway.Core/CallerContext.cs:25–26`
-- **Problem:** The retirement planner independently builds `oauth:` keys and recognizes `entra:` keys. These duplicate the client identity rule used when issuing permissions. A format change in just one place could make publication erase still-valid approvals.
-- **Resolution:** Reuse one maintained definition of client key formatting and classification, preserving the existing stored representation. Verify that publication retains direct and proxied approvals with the same textual ID and removes only the retired client’s approval.
-- **Status:** open
+- **Where:** `src/Libraries/MCPGateway.Core/CallerContext.cs:25–35`, `src/Libraries/MCPGateway.Grants/MappingRevisions.cs:34–35,149–151`, `tests/MCPGateway.Portal.Host.Tests/OAuthTests.Cleanup.cs:203–228`
+- **Problem:** Independent identity formatting in the retirement planner could diverge from the stored client keys and erase valid approvals.
+- **Resolution:** Verified that consent and retirement share the existing key format and classification in `CallerContext`. Publication retained direct and proxied approvals with identical textual IDs. Removing and restoring the OAuth client removed only its approval. The direct approval remained valid.
+- **Status:** resolved
 
 ## M12 — Replica resilience and capacity
 
