@@ -4,10 +4,10 @@
 
 ## Current work
 
-- **Milestone:** M11d — Shared backend returns and registration binding
-- **Next action:** Reviewer: review M11d with spec-review and verify the [R50](REVIEW.md#r50--malformed-provider-metadata-can-retire-valid-grants) fix in `991d6ec`.
-- **Blocker:** None for re-review. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
-- **Verification:** All 474 Release tests, formatting, dependency checks, 7 Linux schema tests, 18 Python tests and Colima HTTPS, deployment and Compose checks passed. Live sign-in remains in M14.
+- **Milestone:** M11d1 — Rename the application to MCPGateway
+- **Next action:** Use `spec-exec` to implement the rename and verify the upgrade from M11d.
+- **Blocker:** None for M11d1. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
+- **Verification:** M11d passed review through `a3524f7`. All 474 Release tests, formatting, dependency checks, 7 schema tests, 18 Python tests and Colima smoke checks passed. Independent checks verified the [R50 fix](REVIEW.md#r50--malformed-provider-metadata-can-retire-valid-grants). Live sign-in remains in M14.
 
 ## Tracking
 
@@ -31,7 +31,7 @@
 | M11a | JSON Schemas and configuration examples | ✅ | ✅ | ✅ |
 | M11b | Portal mappings and tool policy | ✅ | ✅ | ✅ |
 | M11c | Common Entra return and browser handoff | ✅ | ✅ | ✅ |
-| M11d | Shared backend returns and registration binding | ✅ | ✅ | ⬜ |
+| M11d | Shared backend returns and registration binding | ✅ | ✅ | ✅ |
 | M11d1 | Rename the application to MCPGateway | ⬜ | ⬜ | ⬜ |
 | M11e | Named connections and portal permissions | ⬜ | ⬜ | ⬜ |
 | M11f | Browser transaction isolation | ⬜ | ⬜ | ⬜ |

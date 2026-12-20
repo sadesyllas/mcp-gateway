@@ -1,9 +1,9 @@
 # REVIEW — open and resolved findings
 
-> **Open findings** [R50](#r50--malformed-provider-metadata-can-retire-valid-grants) for M11d, [R45](#r45--slow-grant-checks-can-occupy-every-reference-slot) for M12.
-> The sixteen resolved findings remain under [D040](DECISIONS.md).
+> **Open finding** [R45](#r45--slow-grant-checks-can-occupy-every-reference-slot) for M12.
+> The seventeen resolved findings remain under [D040](DECISIONS.md).
 
-**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `f7606d6`, M12 through `718c0e9`
+**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M12 through `718c0e9`
 **Reviewer:** Codex
 **Date:** 2026-12-20
 
@@ -127,9 +127,9 @@
 
 - **Severity:** major
 - **Where:** `src/Libraries/MCPKoskino.Backends/BackendOAuth.cs:128–142,169–170,337–342`, `src/Libraries/MCPKoskino.Grants/PostgresRegistrations.cs:42–57`, `src/Libraries/MCPKoskino.Connections/BackendAccess.cs:173–178`
-- **Problem:** Discovery compares the raw `revocation_endpoint` text with the stored registration before validating that URL. Only revocation validates it. If the provider temporarily returns an empty URL in place of its usual endpoint, refresh treats the mismatch as `InvalidGrant` and deletes the grant without submitting a refresh. A new connection can replace the shared registration and invalidate grants on every portal using it. This breaks recovery after a provider failure under [D062](DECISIONS.md).
-- **Resolution:** Validate any advertised revocation endpoint before using it to decide registration compatibility. Exercise a temporary metadata error during both discovery for a new connection and refresh across two replicas. Verify that neither operation replaces the registration or drops existing grants and approvals. Restore the original metadata and confirm refresh succeeds with the original client. Keep requiring reconnection for an actual incompatible binding.
-- **Status:** open
+- **Problem:** Discovery compared the raw `revocation_endpoint` text before validating the URL. A temporary provider error could cause refresh to delete a valid grant or a new connection to replace the shared registration.
+- **Resolution:** Verified [D062](DECISIONS.md) on two replicas. Empty, foreign and query-bearing revocation URLs stopped connection and refresh before submission. The registration, grant version and approval survived. Restoring the original metadata allowed one refresh with the existing client. A valid endpoint change still required reconnection. The [recovery guide](docs/interactive.md#refresh-and-recovery) covers both outcomes.
+- **Status:** resolved
 
 ## M12 — Replica resilience and capacity
 
