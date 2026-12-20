@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11g — Database cleanup after redeployment and expiry
-- **Next action:** Use spec-exec to fix [R60–R62](REVIEW.md#m11g--database-cleanup-after-redeployment-and-expiry), then request M11g re-review.
-- **Blocker:** M11g review findings. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) remains open for M12.
-- **Verification:** Linux Release, format, package checks, 532 non-browser .NET tests, 17 Python tests, 7 schema checks and telemetry scan passed. Two of four extra checks failed on recovery and delayed registration. The [ten browser cases](README.md#verify-from-source) remain deferred to M14.
+- **Next action:** Fix and verify M11g publication recovery, registration fencing and client identity reuse.
+- **Blocker:** [R60–R62](REVIEW.md#m11g--database-cleanup-after-redeployment-and-expiry) await fixes and re-review. R45 remains open for M12.
+- **Verification:** Rerun targeted and full non-browser checks after the fixes.
 
 ## Tracking
 
@@ -35,7 +35,7 @@
 | M11d1 | Rename the application to MCPGateway | ✅ | ✅ | ✅ |
 | M11e | Named connections and portal permissions | ✅ | ✅ | ✅ |
 | M11f | Browser transaction isolation | ✅ | ✅ | ✅ |
-| M11g | Database cleanup after redeployment and expiry | ✅ | ✅ | ⬜ |
+| M11g | Database cleanup after redeployment and expiry | ⬜ | ⬜ | ⬜ |
 | M12 | Replica resilience and capacity | ✅ | ✅ | ⬜ |
 | M13 | Docker and OpenShift delivery | ⬜ | ⬜ | ⬜ |
 | M14 | Client and operator acceptance | ⬜ | ⬜ | ⬜ |

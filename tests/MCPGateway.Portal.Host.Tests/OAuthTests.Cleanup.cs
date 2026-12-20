@@ -134,6 +134,33 @@ public sealed partial class OAuthTests
     }
 
     [Fact]
+    public async Task CleanupPreservesDirectApprovalWhenSameTextOAuthIdIsRetired()
+    {
+        BackendGraph();
+        void Rename(string id) => graph.Edit("portals/atlassian-mcp", p => p["oauth"]!["clients"]![0]!["id"] = id);
+        Rename(Proxy);
+        await using (var app = await StartAsync(graph, provider))
+        {
+            var direct = SearchGrant(app, null);
+            await Replace(direct);
+            var active = await direct.ReadAsync(Ct);
+            Assert.True(await SearchGrant(app, Proxy).ApproveAsync(active!.Generation, Ct));
+        }
+        Assert.Equal(0L, (await PublishAsync(graph))["removedPermissions"]);
+        await using (var app = await StartAsync(graph, provider))
+        {
+            Assert.True((await SearchGrant(app, null).ReadAsync(Ct))!.Approved);
+            Assert.True((await SearchGrant(app, Proxy).ReadAsync(Ct))!.Approved);
+        }
+        Rename(Client);
+        Assert.Equal(1L, (await PublishAsync(graph))["removedPermissions"]);
+        Rename(Proxy);
+        await using var reattached = await StartAsync(graph, provider);
+        Assert.True((await SearchGrant(reattached, null).ReadAsync(Ct))!.Approved);
+        Assert.False((await SearchGrant(reattached, Proxy).ReadAsync(Ct))!.Approved);
+    }
+
+    [Fact]
     public async Task CleanupScopePreservesSharedOwnersNamesAndClientsAcrossPortalCutovers()
     {
         SharedBackends();

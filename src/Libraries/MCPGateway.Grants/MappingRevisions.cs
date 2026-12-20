@@ -32,7 +32,7 @@ internal sealed class MappingRevisions(PortalConfiguration graph) : IMappingRevi
         sessions.Where(s => s.Key.Portal == a.Key.Portal).Select(s => IContinuationStore.Owner(a.Value, s.Value))
             .Append(IContinuationStore.Owner(a.Value))).ToArray();
     internal bool Approved(Guid revision, string client) =>
-        client.StartsWith("entra:", StringComparison.Ordinal) ? direct.Contains(revision) : approvals.Contains((revision, client));
+        CallerContext.IsDirectKey(client) ? direct.Contains(revision) : approvals.Contains((revision, client));
 
     internal static string Slot(string binding, string connection) => binding + ":" + Digest(connection);
 
@@ -148,7 +148,7 @@ internal sealed class MappingRevisions(PortalConfiguration graph) : IMappingRevi
                 {
                     var id = Digest(new { portal.Id, portal.Origin, proxy.ClientId, proxy.Audience, client });
                     if (previous.ContainsKey("client:" + id))
-                        retainedClients.Add("oauth:" + client.Id);
+                        retainedClients.Add(CallerContext.ProxyKey(client.Id));
                     sessions.Add((portal.Id, client.Id), Retain("client:" + id).ToString("N"));
                     if (legacy || previous.ContainsKey("legacy:" + id))
                     {

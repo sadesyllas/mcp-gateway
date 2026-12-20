@@ -23,5 +23,14 @@ public sealed record CallerContext(
     public Principal? InteractivePrincipal => Identity.IsApplication ? null : Identity;
 
     /// <summary>Separates consent even if an OAuth client ID happens to equal a direct application ID.</summary>
-    public string ClientKey => OAuthClientId is null ? $"entra:{EntraApplicationId:D}" : $"oauth:{OAuthClientId}";
+    public string ClientKey => OAuthClientId is null ? $"{DirectPrefix}{EntraApplicationId:D}" : ProxyKey(OAuthClientId);
+
+    private const string DirectPrefix = "entra:";
+
+    /// <summary>Persisted consent key for a verified OAuth client.</summary>
+    public static string ProxyKey(string clientId) => "oauth:" + clientId;
+
+    /// <summary>Recognize a direct application in a stored consent key without trusting a client-supplied ID.</summary>
+    public static bool IsDirectKey(string key) =>
+        key.StartsWith(DirectPrefix, StringComparison.Ordinal) && Guid.TryParseExact(key.AsSpan(DirectPrefix.Length), "D", out _);
 }
