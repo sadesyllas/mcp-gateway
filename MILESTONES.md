@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M13 — Docker and OpenShift delivery
-- **Next action:** Have spec-exec fix [R65](REVIEW.md#m13--docker-and-openshift-delivery), then request M13 re-review.
-- **Blocker:** Live Compose tunnel guidance does not preserve the release and rotation settings.
-- **Verification:** Independent checks at `6f00883` passed on Colima and offline for OpenShift. Release build, format, package checks, 545 non-browser cases, 17 Python and 8 schema checks passed. Compose rendering confirmed R65. No live cluster. [Ten browser cases](README.md#verify-from-source) deferred to M14.
+- **Next action:** Reviewer: verify [R65](REVIEW.md#m13--docker-and-openshift-delivery) and re-review M13 with spec-review.
+- **Blocker:** None.
+- **Verification:** [Colima tunnel](docs/deployment.md#reach-the-running-release-on-colima) passed on both replicas with synthetic TLS, pinned digest, previous keys and retained database. Compose and offline OpenShift renders, 17 Python and 8 schema checks passed. Unchanged code passed 545 non-browser cases at `6f00883`. [Ten browser cases](README.md#verify-from-source) deferred to M14.
 
 ## Tracking
 

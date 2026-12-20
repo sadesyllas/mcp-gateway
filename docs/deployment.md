@@ -49,8 +49,11 @@ unset COMPOSE_PROJECT_NAME
 ## Live Compose
 
 Use the [private live procedure](local-https.md#private-local-environment)
-for Colima, including its project selection, restricted tunnel, DNS, trust
-and teardown. Its separate controlled metadata test target substitutes
+for file preparation, project selection, DNS and trust. With direct Compose,
+use the startup, tunnel and stop commands below throughout. The launcher's
+`up --deployment` can replace a pinned release and drop previous certificates.
+Its `down --deployment` discards the database.
+The separate controlled metadata test target substitutes
 Entra only in the synthetic tests. Never ship that target. The Docker-only
 stack above, private deployment and OpenShift all use the final `portal`
 stage. Build once and promote the same digest for an actual release.
@@ -67,11 +70,22 @@ For a new local database the connection must match the initialized database,
 login and password at service `postgres`. Keep the initialized PostgreSQL
 volume and original password across restarts. Additional fixed or provider
 secrets need [explicit file mounts](local-https.md). Use only one launcher
-at a time.
+at a time. Export these settings in the terminal running Compose. Use the
+default Colima profile for the commands below.
+
+Choose the files **before** validation and startup. For a certificate
+overlap insert `-f compose.rotation.yaml` after `-f compose.deployment.yaml`
+and keep it for every command until retirement. To use the promoted release
+in either Compose project, export `MCPGATEWAY_IMAGE` with the exact
+`registry/repository@sha256:…` reference and insert
+`-f compose.release.yaml` **last** before `"$@"` in the corresponding
+function. This removes the portal build definition. Run `config -q` and
+`pull portal` through that function first. Omit `--build` for the pinned
+live portal. Keep the fixture build for the disposable profile.
 
 ```sh
 live_compose() {
-  docker compose -f compose.yaml -f compose.https.yaml -f compose.deployment.yaml "$@"
+  docker --context colima compose -f compose.yaml -f compose.https.yaml -f compose.deployment.yaml "$@"
 }
 live_compose config -q
 live_compose run --build --rm --no-deps -T portal --validate
@@ -79,20 +93,62 @@ live_compose up --build --wait
 live_compose ps
 ```
 
-To consume the identical registry digest in either Compose project, set
-`MCPGATEWAY_IMAGE` to the promoted `registry/repository@sha256:…` reference
-and insert `-f compose.release.yaml` last before `"$@"` in the corresponding
-function. Run `config -q` and `pull portal` through that function first.
-It removes the portal build definition. Keep the fixture build for the
-disposable profile.
+### Reach the running release on Colima
 
-No port is published. Provide a private loopback tunnel to port 8443 for
-both names as in the [local guide](local-https.md). Never publish a wildcard
-listener. Use `live_compose stop` to retain the deployment. During a scheduled
-certificate overlap append `-f compose.rotation.yaml` **before** `"$@"` in
-the function. Keep that selection for every command until retirement.
-The launcher does not add this file automatically. Avoid switching back to
-the launcher while the previous keys are required.
+Leave Docker ports unpublished. Use a Mac with `socat`, a free port 18443
+and permission to [execute commands in the selected container](https://docs.docker.com/reference/cli/docker/container/exec/).
+Kestrel sees connections from container loopback. Verify the local graph
+does not trust loopback as a forwarding proxy. The local example has an empty
+`trustedProxies` list. If trust must change, follow [offline publication](grant-storage.md#publish-a-change)
+before proceeding.
+
+In the same terminal, list running replicas. The example selects the first ID. Change `1p` to `2p` for the
+second. Stop if the ID is empty, the project, replica or image is wrong,
+the portal is unhealthy or any expected read-only mount is absent.
+During overlap check both `oauth_signing_previous.pfx` and
+`oauth_encryption_previous.pfx`.
+
+```sh
+live_compose ps --status running --no-trunc --format '{{.Name}} {{.ID}}' portal
+portal=$(live_compose ps --status running --no-trunc -q portal | sed -n '1p')
+docker --context colima inspect --format '{{.Name}} {{.Config.Image}} {{.State.Health.Status}}{{range .Mounts}}{{println}}{{.Destination}} writable={{.RW}}{{end}}' "$portal"
+docker --context colima exec "$portal" which nc
+```
+
+Expect `/usr/bin/nc` in the shipped image. Run this foreground relay as
+your own user. It opens one byte stream per connection to Kestrel on 8443
+and leaves TLS intact. If it exits or cannot bind, stop and check the port.
+
+```sh
+socat TCP4-LISTEN:18443,bind=127.0.0.1,reuseaddr,fork \
+  "EXEC:docker --context colima exec -i $portal nc 127.0.0.1 8443"
+```
+
+In another terminal set `MCPGATEWAY_TLS_DIR` to the same TLS directory.
+Check for just one listener on `127.0.0.1:18443`. Verify both names with the
+matching public leaf, preserving the original HTTPS URLs, Host and SNI.
+
+```sh
+lsof -nP -iTCP:18443 -sTCP:LISTEN
+host=atlassian-mcp.mcpkoskino.test
+curl -q --noproxy '*' --cacert "$MCPGATEWAY_TLS_DIR/portal.crt" \
+  --connect-to "$host:443:127.0.0.1:18443" --max-time 10 -fsS "https://$host/health/ready"
+host=auth.mcpkoskino.test
+curl -q --noproxy '*' --cacert "$MCPGATEWAY_TLS_DIR/portal.crt" \
+  --connect-to "$host:443:127.0.0.1:18443" --max-time 10 -sS -o /dev/null -w '%{http_code}\n' "https://$host/signin-entra"
+```
+
+Expect `MCPGateway ready` and HTTP 400 for the return without state.
+With matching local DNS and trust already in place, ordinary clients can
+use just the [port 443 relay command](local-https.md#enable-ordinary-mac-clients-on-port-443).
+Keep this portal running and skip the controlled startup and installer.
+Stop the port 443 relay first. Close the 18443 tunnel with **Ctrl+C**
+in its terminal. Repeat `lsof` and expect no
+listener. `live_compose ps` should still show the same healthy services.
+Use `live_compose stop` only if you also want to stop services and retain
+the database. For an unchanged stopped deployment, `live_compose start --wait`
+resumes those containers. Reselect the running container before reopening
+the tunnel, especially after a restart or rotation.
 
 ## OpenShift
 
