@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11d — Shared backend returns and registration binding
-- **Next action:** Reviewer to run the first independent M11d review with `spec-review`.
-- **Blocker:** None for M11d. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
-- **Verification:** All 471 Release tests, formatting, dependency checks, 7 schema tests, 18 Python tests and Colima HTTPS, deployment and Compose checks passed. Live sign-in remains in M14.
+- **Next action:** Use `spec-exec` to fix [R50](REVIEW.md#r50--malformed-provider-metadata-can-retire-valid-grants), rerun M11d checks and return for independent review.
+- **Blocker:** R50 remains open for M11d. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
+- **Verification:** Through `f7606d6`, 471 Release tests, formatting, dependency checks, 7 Linux schema tests, 18 Python tests and Colima smoke checks passed. Code review found R50. Live sign-in remains in M14.
 
 ## Tracking
 

@@ -1,9 +1,9 @@
 # REVIEW — open and resolved findings
 
-> **Open finding** [R45](#r45--slow-grant-checks-can-occupy-every-reference-slot) for M12.
+> **Open findings** [R50](#r50--malformed-provider-metadata-can-retire-valid-grants) for M11d, [R45](#r45--slow-grant-checks-can-occupy-every-reference-slot) for M12.
 > The sixteen resolved findings remain under [D040](DECISIONS.md).
 
-**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M12 through `718c0e9`
+**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `f7606d6`, M12 through `718c0e9`
 **Reviewer:** Codex
 **Date:** 2026-12-20
 
@@ -120,6 +120,16 @@
 - **Problem:** A two-name `portal.crt` passed the upgrade check while Kestrel's older `portal.pfx` lacked the callback hostname.
 - **Resolution:** Verified both hostnames against the matching bundle. Validation, launch and simulated trust installation rejected mismatched single-name and dual-name bundles before making changes. The certificate check rejected a malformed PFX and scoped removal still worked for the old installation.
 - **Status:** resolved
+
+## M11d — Shared backend returns and registration binding
+
+### R50 — Malformed provider metadata can retire valid grants
+
+- **Severity:** major
+- **Where:** `src/Libraries/MCPKoskino.Backends/BackendOAuth.cs:128–142,169–170,337–342`, `src/Libraries/MCPKoskino.Grants/PostgresRegistrations.cs:42–57`, `src/Libraries/MCPKoskino.Connections/BackendAccess.cs:173–178`
+- **Problem:** Discovery compares the raw `revocation_endpoint` text with the stored registration before validating that URL. Only revocation validates it. If the provider temporarily returns an empty URL in place of its usual endpoint, refresh treats the mismatch as `InvalidGrant` and deletes the grant without submitting a refresh. A new connection can replace the shared registration and invalidate grants on every portal using it. This breaks recovery after a provider failure under [D062](DECISIONS.md).
+- **Resolution:** Validate any advertised revocation endpoint before using it to decide registration compatibility. Exercise a temporary metadata error during both discovery for a new connection and refresh across two replicas. Verify that neither operation replaces the registration or drops existing grants and approvals. Restore the original metadata and confirm refresh succeeds with the original client. Keep requiring reconnection for an actual incompatible binding.
+- **Status:** open
 
 ## M12 — Replica resilience and capacity
 
