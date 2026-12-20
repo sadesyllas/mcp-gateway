@@ -237,11 +237,16 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
         });
         File.WriteAllText(Path.Combine(graph.Secrets, "proxy_secret"), "seeded-entra-secret");
         File.WriteAllText(Path.Combine(graph.Secrets, "oauth_database"), database);
+        WriteCertificates(graph, 1);
+    }
+
+    private static void WriteCertificates(ExampleGraph graph, int days)
+    {
         foreach (var name in new[] { "oauth_signing", "oauth_encryption" })
         {
             using var rsa = RSA.Create(2048);
             var request = new CertificateRequest("CN=" + name, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-            using var cert = request.CreateSelfSigned(DateTimeOffset.Now.AddMinutes(-1), DateTimeOffset.Now.AddDays(1));
+            using var cert = request.CreateSelfSigned(DateTimeOffset.Now.AddMinutes(-1), DateTimeOffset.Now.AddDays(days));
             File.WriteAllBytes(Path.Combine(graph.Secrets, name + ".pfx"), cert.Export(X509ContentType.Pfx));
         }
     }
@@ -500,6 +505,34 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
         await page.GetByText("Signed out of this portal session.", new() { Exact = false }).WaitForAsync();
         Assert.Equal("revoked", await Sql("""SELECT "Status" FROM "OpenIddictAuthorizations" """));
         Assert.Equal("revoked", await Sql("""SELECT "Status" FROM "OpenIddictTokens" """));
+    }
+
+    [Fact]
+    public async Task DeploymentRotatesCertificatesAndProxySecretAcrossReplicas()
+    {
+        var retained = await Redeem(first, await Code());
+        var pending = await Code();
+        await Task.WhenAll(one.StopAsync(Ct), two.StopAsync(Ct));
+        foreach (var name in new[] { "oauth_signing", "oauth_encryption" })
+            File.Move(Path.Combine(graph.Secrets, name + ".pfx"), Path.Combine(graph.Secrets, name + "_previous.pfx"));
+        WriteCertificates(graph, 2);
+        File.WriteAllText(Path.Combine(graph.Secrets, "proxy_secret"), "seeded-successor-secret");
+
+        await using var a = await StartAsync(graph, provider);
+        await using var b = await StartAsync(graph, provider);
+        foreach (var host in new[] { a, b })
+        {
+            var options = host.Services.GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>();
+            Assert.Equal("seeded-successor-secret", options.Get("EntraSignIn:atlassian-mcp").ClientSecret);
+        }
+        using var left = Http(a);
+        using var right = Http(b);
+        await List(right, retained, HttpStatusCode.OK);
+        var fresh = await Redeem(left, pending);
+        await List(right, fresh, HttpStatusCode.OK);
+        using var revoked = await Revoke(right, retained);
+        await List(left, retained, HttpStatusCode.Unauthorized);
+        await List(left, fresh, HttpStatusCode.OK);
     }
 
     private async Task<string> Code(string client = Client)
