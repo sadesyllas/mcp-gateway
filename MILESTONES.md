@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11f — Browser transaction isolation
-- **Next action:** Pause for user direction. If authorized, spec-exec fixes [R58](REVIEW.md#m11f--browser-transaction-isolation) before independent re-review.
-- **Blocker:** [B007](DECISIONS.md) pauses implementation and later milestones after takeover review. R59 is resolved. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) remains open for M12.
-- **Verification:** A separate paired Entra return check reproduced R58 twice at `7f6aeac`. Linux Release build, format, packages, 249 repeat tests, seven schema checks and three local probes passed. All 521 non-browser tests passed on rerun after one admission timeout. [Ten Playwright cases](README.md#verify-from-source) deferred to M14.
+- **Next action:** `spec-exec` aligns the README and guides with [B007](DECISIONS.md) for independent `spec-review` disposition of [R58](REVIEW.md#m11f--browser-transaction-isolation) under the amended M11f criteria.
+- **Blocker:** None. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) remains open for M12.
+- **Verification:** At `7f6aeac`, two paired checks reproduced the accepted R58 limitation. All 521 non-browser tests passed on rerun after one admission timeout. [Ten Playwright cases](README.md#verify-from-source) deferred to M14.
 
 ## Tracking
 
@@ -311,10 +311,13 @@ Repeat M8's shared endpoint scenario with a controlled OAuth provider and indepe
 
 Apply the [final deadline and callback cleanup rules](SPEC.md#concurrent-browser-operations) across both schemas. A failed callback must cease to appear as pending after cleanup. Preserve independent sign-ins, grants, approvals and one-use guarantees.
 
+Document the sole exception in the README and affected guides. Caller expiry during the authenticated shared Entra resume insert may leave a protected row with its original, elapsed deadline. A redirect to `/entra/resume` then returns 400 and requires restarting sign-in. This must confer no access or change any session, grant or permission. All backend handoffs still require rollback and no redirect on expiry.
+
 **Required tests.** Use deterministic HTTP flows with simulated tabs, controlled providers and clocks, two local Kestrel replicas and real PostgreSQL. Synchronize at database barriers and confirm actual waits. Do not launch a browser.
 
-- Stall one connection and verify independent Keep and Finish for the same and different owners and portals. Race two tabs, repeated forms, cancellation, scoped withdrawal, logout, global disconnect, replacement, cleanup, callback and refresh against issuance and redemption in both orders. Assert one-use outcomes, no stale writes, no leaked leases or unbounded waits, and progress during provider stalls. Repeat storage and concurrency regressions.
+- Stall one connection and verify independent Keep and Finish for the same and different owners and portals. Race two tabs, repeated forms, cancellation, scoped withdrawal, logout, global disconnect, replacement, cleanup, callback and refresh against issuance and redemption in both orders. Assert one-use outcomes, no stale writes except the expired Entra handoff above, no leaked leases or unbounded waits, and progress during provider stalls. Repeat storage and concurrency regressions.
 - **R58.** Hold the final cancellation cutoff write across authority expiry for withdrawal, portal removal, disconnect, logout and callback replacement. Also let the original grant TTL expire during the replacement cutoff write and during the provider state insert for Connect. Pair each expiry case with an in-time success at the same barrier. Verify rollback across both schemas, no stale redirect, session change or provider revocation, and no reuse of consumed state.
+- **R58 shared Entra return.** Compare the authenticated resume insert just before and after caller expiry. The in-time handoff must resume the wizard once. For a late insert, verify that any stored handoff retains the original deadline and any 302 leads only to HTTP 400. Confirm rejection before wizard access, no new authorization, code, token, session, backend login, grant or approval and unchanged existing access. In both cases verify one exchange and rejection of callback replay.
 - **R59.** Keep another sign-in pending and hold the connection cutoff through the command timeout after a successful exchange. Verify bounded failure and rollback, then bounded cleanup of only the failed receipt when storage is available. Check the stored attempts and the other replica's Connections view. Verify the independent attempt remains usable, the original grant and approvals survive and replay cannot exchange or commit.
 
 ## M11g — Database cleanup after redeployment and expiry
