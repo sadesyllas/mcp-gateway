@@ -102,9 +102,11 @@ public sealed partial class OAuthTests
         // Lose just the two lease sessions. Readiness alone must restore both,
         // even with healthy pooled connections available for ordinary queries.
         Assert.Equal(2L, await Sql("""
-            SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND mode = 'ShareLock'
-                AND database = (SELECT oid FROM pg_database WHERE datname=current_database())
-                AND objid = 112444 AND granted AND pg_terminate_backend(pid, 2000)
+            WITH leases AS MATERIALIZED (
+                SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND mode = 'ShareLock'
+                    AND database = (SELECT oid FROM pg_database WHERE datname=current_database())
+                    AND objid = 112444 AND granted AND pid <> pg_backend_pid())
+            SELECT sum(pg_terminate_backend(pid, 2000)::int) FROM leases
             """));
         foreach (var client in new[] { first, second })
             Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health/ready", Ct)).StatusCode);

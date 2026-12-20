@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11g — Database cleanup after redeployment and expiry
-- **Next action:** Fix and verify M11g publication recovery, registration fencing and client identity reuse.
-- **Blocker:** [R60–R62](REVIEW.md#m11g--database-cleanup-after-redeployment-and-expiry) await fixes and re-review. R45 remains open for M12.
-- **Verification:** Rerun targeted and full non-browser checks after the fixes.
+- **Next action:** Complete the M11g full regression rerun after isolating the lease recovery fixture.
+- **Blocker:** [R60–R62](REVIEW.md#m11g--database-cleanup-after-redeployment-and-expiry) await re-review. R45 remains open for M12.
+- **Verification:** 27 focused checks, corrected readiness recovery case, 17 Python tests and 7 schema checks passed.
 
 ## Tracking
 
