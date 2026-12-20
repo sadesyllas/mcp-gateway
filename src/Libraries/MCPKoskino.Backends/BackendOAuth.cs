@@ -127,6 +127,10 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
 
         var method = Method("token_endpoint_auth_methods_supported", false);
         var registration = auth.Registration == "dynamic" ? Endpoint(server, auth.Issuer, "registration_endpoint") : null;
+        // Only validated metadata can supersede an existing registration, even for
+        // an optional endpoint that this request won't contact.
+        var revocation = server.TryGetProperty("revocation_endpoint", out _)
+            ? Endpoint(server, auth.Issuer, "revocation_endpoint") : null;
         var redirect = BackendReturn.Redirect(portal, auth.Issuer, requiresIssuer).AbsoluteUri;
         var binding = JsonSerializer.Serialize(new
         {
@@ -135,7 +139,7 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
             token,
             method,
             redirect,
-            Revocation = server.TryGetProperty("revocation_endpoint", out var endpoint) ? endpoint.ToString() : null
+            Revocation = revocation?.OriginalString
         });
         var actual = purpose == Purpose.Connect
             ? await registrations.GetOrRegisterAsync(key, binding, observed?.Generation, RegisterAsync, ct)
@@ -166,7 +170,7 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
         }
 
         operation?.Complete(Outcome.Success);
-        return new(authorization, revoke ? Endpoint(server, auth.Issuer, "revocation_endpoint") : token,
+        return new(authorization, revoke ? revocation ?? throw new InvalidDataException() : token,
             revoke ? Method("revocation_endpoint_auth_methods_supported", true) : method, actual, new Uri(redirect), requiresIssuer);
     }
 

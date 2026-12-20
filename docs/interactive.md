@@ -351,7 +351,12 @@ be allowed and discovered for the same grant generation.
 
 The portal repeats trusted metadata discovery and uses the existing client
 registration, resource and original permissions. It never requests more
-scopes on refresh. The same [opaque bearer checks](#connect-backends)
+scopes on refresh. An advertised revocation endpoint must pass the same
+issuer and URL checks as the token endpoint. Malformed metadata stops
+connection and refresh before submission. Existing grants and approvals
+remain available for a later request within their original lifetimes.
+A valid change to a bound endpoint requires reconnection.
+The same [opaque bearer checks](#connect-backends)
 apply to renewed access. A valid response can rotate the refresh token or
 omit it to retain the current one under [RFC 6749 §6](https://www.rfc-editor.org/rfc/rfc6749#section-6).
 An invalid response or a lost reply can leave rotation uncertain. In that case

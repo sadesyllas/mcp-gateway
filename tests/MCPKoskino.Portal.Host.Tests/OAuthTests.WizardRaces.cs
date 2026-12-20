@@ -156,7 +156,7 @@ public sealed partial class OAuthTests
         using var oauth = new IndependentProvider
         {
             IssueRefresh = refresh,
-            Revocation = endpoint,
+            Revocation = RevokeEndpoint,
             Revoke = _ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK))
         };
         await using (var left = await StartAsync(graph, provider, endpoint: receiver.Endpoint))
@@ -171,6 +171,7 @@ public sealed partial class OAuthTests
             using var receipt = await Receipt(a, accepted, callback.Cookies);
             var token = await CompleteLogin(b, receipt, callback.Cookies);
             var privateClient = provider.AccessToken!;
+            oauth.Revocation = endpoint;
             using var management = await Choose(b, await Consent(a, b), "disconnect");
             var result = await management.Content.ReadAsStringAsync(Ct);
             Assert.Equal(HttpStatusCode.OK, management.StatusCode);

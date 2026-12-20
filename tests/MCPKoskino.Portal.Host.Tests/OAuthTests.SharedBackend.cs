@@ -241,14 +241,65 @@ public sealed partial class OAuthTests
         Assert.NotNull((await Call(b, eastern))["result"]);
         Assert.Equal("Bearer seeded-east", target.Calls.Last().Headers["Authorization"]);
         clock.Advance(31);
+        oauth.Revocation = "";
+        var outage = await WireBackend.SendAsync(b, eastern);
+        Assert.Contains("temporarily unavailable", (string?)outage["error"]!["message"]);
+        Assert.Empty(oauth.Submitted);
+        oauth.Revocation = RevokeEndpoint;
         Assert.NotNull((await Call(a, eastern))["result"]);
         Assert.Equal(FirstRefresh, Assert.Single(oauth.Submitted));
+        Assert.NotNull((await Call(westernClient, western))["result"]);
+        Assert.Equal([FirstRefresh, FirstRefresh], oauth.Submitted.ToArray());
         await east.GotoAsync(Origin + "connections");
         await east.Locator("button[value=disconnect]").ClickAsync();
         await east.GetByText("accepted revocation", new() { Exact = false }).WaitForAsync();
         Assert.Equal(Rotated, Assert.Single(oauth.Revoked));
         Assert.Equal(configured ? 0 : 1, oauth.Registrations);
         Assert.Equal(1L, await Sql("SELECT count(*) FROM backend_auth.grants"));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("https://foreign.example.org/revoke")]
+    [InlineData("https://login.example.org/revoke?seeded-query")]
+    public async Task SharedBackendInvalidRevocationMetadataPreservesRegistrationAndApproval(string invalid)
+    {
+        await using var pair = new RefreshPair(this);
+        pair.Provider.Revocation = RevokeEndpoint;
+        pair.Provider.Refresh = _ => Task.FromResult(Refreshed());
+        await pair.StartAsync();
+        pair.Provider.Revocation = invalid;
+        using var rejected = await Choose(pair.A, await Consent(pair.B, pair.A), "connect");
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        Assert.Null(rejected.Headers.Location);
+        var html = await rejected.Content.ReadAsStringAsync(Ct);
+        Assert.Contains("Provider unavailable. No permissions changed.", html);
+        Assert.DoesNotContain("seeded-", html);
+
+        pair.Clock.Advance(61);
+        var failed = await WireBackend.SendAsync(pair.B, pair.Reference);
+        Assert.Contains("temporarily unavailable", (string?)failed["error"]!["message"]);
+        Assert.Empty(pair.Provider.Submitted);
+        Assert.Empty(pair.Target.Messages);
+        Assert.Equal(1, pair.Provider.Registrations);
+        var retained = (await SearchGrant(pair.Left).ReadAsync(Ct))!;
+        Assert.True(retained.Approved);
+        Assert.False(retained.RefreshPending);
+        Assert.Equal(pair.Original.Version, retained.Version);
+        Assert.Equal(pair.Original.Registration, retained.Registration);
+        Assert.Equal(FirstRefresh, retained.Refresh(pair.Now));
+
+        pair.Provider.Revocation = RevokeEndpoint;
+        Assert.NotNull((await Call(pair.A, pair.Reference))["result"]);
+        Assert.Equal(FirstRefresh, Assert.Single(pair.Provider.Submitted));
+        Assert.Equal(pair.Original.Registration, (await pair.Grant.ReadAsync(Ct))!.Registration);
+        Assert.Equal(1, pair.Provider.Registrations);
+
+        pair.Provider.Revocation = RevokeEndpoint + "/new";
+        pair.Clock.Advance(61);
+        AssertReconnect(await Call(pair.B, pair.Reference));
+        Assert.Null(await pair.Grant.ReadAsync(Ct));
+        Assert.Single(pair.Provider.Submitted);
     }
 
     [Fact]

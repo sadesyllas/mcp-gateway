@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11d — Shared backend returns and registration binding
-- **Next action:** Use `spec-exec` to fix [R50](REVIEW.md#r50--malformed-provider-metadata-can-retire-valid-grants), rerun M11d checks and return for independent review.
-- **Blocker:** R50 remains open for M11d. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
-- **Verification:** Through `f7606d6`, 471 Release tests, formatting, dependency checks, 7 Linux schema tests, 18 Python tests and Colima smoke checks passed. Code review found R50. Live sign-in remains in M14.
+- **Next action:** Complete the Release, schema and controlled HTTPS checks for [R50](REVIEW.md#r50--malformed-provider-metadata-can-retire-valid-grants).
+- **Blocker:** R50 awaits verification. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
+- **Verification:** Three new recovery tests failed before the fix. All six focused recovery and disconnect cases and 18 Python tests now pass.
 
 ## Tracking
 
@@ -31,7 +31,7 @@
 | M11a | JSON Schemas and configuration examples | ✅ | ✅ | ✅ |
 | M11b | Portal mappings and tool policy | ✅ | ✅ | ✅ |
 | M11c | Common Entra return and browser handoff | ✅ | ✅ | ✅ |
-| M11d | Shared backend returns and registration binding | ✅ | ✅ | ⬜ |
+| M11d | Shared backend returns and registration binding | ✅ | ⬜ | ⬜ |
 | M11d1 | Rename the application to MCPGateway | ⬜ | ⬜ | ⬜ |
 | M11e | Named connections and portal permissions | ⬜ | ⬜ | ⬜ |
 | M11f | Browser transaction isolation | ⬜ | ⬜ | ⬜ |
