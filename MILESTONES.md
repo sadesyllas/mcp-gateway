@@ -5,7 +5,7 @@
 ## Current work
 
 - **Milestone:** M11g — Database cleanup after redeployment and expiry
-- **Next action:** Have `spec-exec` implement [M11g](#m11g--database-cleanup-after-redeployment-and-expiry) across both PostgreSQL storage areas.
+- **Next action:** Implement authoritative publication and bounded cleanup under [D073–D074](DECISIONS.md).
 - **Blocker:** None. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) remains open for M12.
 - **Verification:** M11f passed review at `a7bd022`. Two Entra expiry controls confirmed [R58](REVIEW.md#m11f--browser-transaction-isolation) confers no access. All 61 focused regressions passed. The prior 521-test pass applies to unchanged sources. [Ten Playwright cases](README.md#verify-from-source) remain deferred to M14.
 
