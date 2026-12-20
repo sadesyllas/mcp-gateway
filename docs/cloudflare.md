@@ -261,6 +261,15 @@ the requested scopes. The dynamic registration and OAuth exchange used
 exact filtered catalog and one successful `cf__whoami` call. The trial
 also exposed a [misleading intermediate Link event](telemetry.md#interpret-the-signals).
 
+### Refresh on 2026-12-20
+
+The grant was established at 19:25 UTC. At 21:57 UTC, with the original
+session and storage deadlines unchanged, the user completed a fresh Entra
+login, **Keep** and **Finish**. The first list recorded one successful
+refresh before successful backend discovery. The independent client
+verified all three permitted tools. There was no new Cloudflare sign-in
+or tool invocation. The provider's exact token lifetime remains unknown.
+
 ## Verification on 2026-12-19
 
 This older run used the former portal-specific callback.

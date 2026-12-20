@@ -176,7 +176,9 @@ On the next attempt both tabs completed their Entra callbacks before
 either client finished. Claude approval and Finish completed first.
 Python Keep and Finish then returned the exact filtered list. Each client
 received its own return. Neither required a new Cloudflare authorization
-or triggered refresh. The grant lifecycle checks remain outstanding.
+or triggered refresh. A later [Keep and list](cloudflare.md#refresh-on-2026-12-20)
+triggered exactly one successful refresh. The short grant trial remains
+outstanding.
 
 ## Controlled evidence on 2026-12-18
 

@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M14 — Client and operator acceptance
-- **Next action:** Implementer to check natural refresh on the default grant established at 19:25 UTC on 2026-12-20, then run the [separate short trial](docs/cloudflare.md#supervised-acceptance) for expiry, reconnect and disconnect.
-- **Blocker:** [B010](DECISIONS.md) requires user sign-in and consent. Preserve the default trial and relay. Prepare fresh links when the user is ready.
-- **Verification:** Linux Release, format, dependencies and 555/555 tests passed at `618aca5`, including [ten browser cases](docs/client-verification.md#controlled-browser-coverage). [Live results](docs/client-verification.md#live-tenant-checks-on-2026-12-20) include independent and Codex Skip, consent, list and call, Claude Skip and approval, and overlapping Claude and Python sign-ins. No refresh observed yet.
+- **Next action:** Implementer to switch from the default project to the [separate short trial](docs/cloudflare.md#supervised-acceptance) for expiry, reconnect and disconnect.
+- **Blocker:** [B010](DECISIONS.md) requires user participation. Wait for confirmation that the relay has stopped before switching.
+- **Verification:** Linux Release, format, dependencies and 555/555 tests passed at `618aca5`, including [ten browser cases](docs/client-verification.md#controlled-browser-coverage). [Live client checks](docs/client-verification.md#live-tenant-checks-on-2026-12-20) included overlapping logins. [Natural refresh](docs/cloudflare.md#refresh-on-2026-12-20) and exact list passed.
 
 ## Tracking
 
