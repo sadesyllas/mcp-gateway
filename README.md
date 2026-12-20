@@ -21,7 +21,8 @@ confirm the updated impact. Each tab has independent one-use forms.
 [Keep and Finish](docs/grant-storage.md#concurrent-browser-actions) can
 proceed while a different named connection is waiting. Keep checks existing
 consent and cannot restore withdrawn access. If a browser action expires
-during a database wait, the portal rolls back the change. Reopen
+while waiting for the database, the portal rolls back the change.
+This includes [shared backend redirects](docs/interactive.md#shared-backend-return). Reopen
 Connections or restart authorization in the client after a conflict or expiry.
 The portal [refreshes eligible backend grants](docs/interactive.md#refresh-and-recovery)
 on demand. A lost rotation requires reconnecting that backend.

@@ -74,7 +74,11 @@ internal sealed class ProviderHandoff(InteractionStore store)
     internal async Task NavigateAsync(HttpContext http, PortalDefinition portal, Return flow, string stage)
     {
         var origin = OnCallbackHost(stage) ? portal.EntraReturn! : portal.Origin;
-        var handle = await store.IssueReturnAsync(flow, stage, false, http.RequestAborted);
+        if (await store.IssueReturnAsync(portal, flow, stage, false, http.RequestAborted) is not { } handle)
+        {
+            http.Response.StatusCode = StatusCodes.Status400BadRequest;
+            return;
+        }
         http.Response.Redirect(new Uri(origin, stage + "?handoff=" + handle).AbsoluteUri);
     }
 
@@ -97,10 +101,10 @@ internal sealed class ProviderHandoff(InteractionStore store)
             .Where(c => c.Name.ToString().StartsWith("__Host-entra.", StringComparison.Ordinal))
             .ToDictionary(c => c.Name.ToString(), c => c.Value.ToString());
         if (cookies.Count != 2 || query["state"] is not [string oidc] ||
-            query["redirect_uri"] != portal.EntraReturn!.AbsoluteUri)
+            query["redirect_uri"] != portal.EntraReturn!.AbsoluteUri ||
+            await store.IssueReturnAsync(portal, flow with { Oidc = oidc, Correlation = cookies },
+                portal.EntraReturn.AbsolutePath, true, http.RequestAborted) is not { } state)
             throw new InvalidOperationException("Incomplete challenge.");
-        var state = await store.IssueReturnAsync(flow with { Oidc = oidc, Correlation = cookies },
-            portal.EntraReturn.AbsolutePath, true, http.RequestAborted);
         query["state"] = state;
         http.Response.Headers.Location = QueryHelpers.AddQueryString(location.GetLeftPart(UriPartial.Path), query);
     }

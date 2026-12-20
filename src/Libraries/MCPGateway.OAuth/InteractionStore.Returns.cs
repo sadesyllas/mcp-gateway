@@ -10,7 +10,8 @@ internal sealed partial class InteractionStore
 {
     // The host cannot select a portal on a shared return. Authenticate the route,
     // lifetime and content together before selecting any portal-specific handler.
-    internal sealed record BackendStep(string Login, string Browser, string? Verifier, string? Code = null);
+    internal sealed record BackendStep(string Login, string Browser, string? Verifier, DateTimeOffset Deadline,
+        string? Code = null);
 
     internal sealed record Return(string Authority, string Revision, string Stage, DateTimeOffset Expires,
         Pending Pending, string Transaction, string? PortalCookie = null, string? CallbackCookie = null,
@@ -19,9 +20,16 @@ internal sealed partial class InteractionStore
     internal Return Start(PortalDefinition portal, Pending pending) =>
         new(portal.Origin.Authority, revisions.Portal(portal.Id), "", pending.Deadline, pending, RandomValue());
 
+    // The enlisted login has registered its effective lifetime, including any
+    // earlier grant expiry. Carry it across requests independently of each
+    // one-minute handoff and of the rest of the wizard.
+    internal Return StartBackend(PortalDefinition portal, Pending pending, string login, string browser, string verifier) =>
+        Start(portal, pending) with { Backend = new(login, browser, verifier, commitBefore) };
+
     private IDataProtector ReturnProtector(string id) => protection.CreateProtector("provider-return-v1", id);
 
-    internal async Task<string> IssueReturnAsync(Return flow, string stage, bool provider, CancellationToken ct)
+    internal async Task<string?> IssueReturnAsync(PortalDefinition portal, Return flow, string stage,
+        bool provider, CancellationToken ct)
     {
         var handle = RandomValue();
         var id = Digest(handle);
@@ -33,12 +41,28 @@ internal sealed partial class InteractionStore
             expires = caller.ExpiresAt;
         if (flow.Pending.Direct is { } direct && expires > direct.ExpiresAt)
             expires = direct.ExpiresAt;
-        if (store.Database.CurrentTransaction != null)
+
+        // Connect already owns a transaction. Later backend hops consume the
+        // incoming handle first and commit only the new handle here. A wait
+        // counts against both deadlines, even when the new state lives longer.
+        await using var tx = flow.Backend != null && store.Database.CurrentTransaction == null
+            ? await store.Database.BeginTransactionAsync(ct) : null;
+        if (flow.Backend is { } step)
+        {
+            if (expires > step.Deadline)
+                expires = step.Deadline;
+            RequireBefore(flow.Expires);
             RequireBefore(expires);
+        }
         var payload = flow with { Stage = stage, Expires = expires };
         await InsertAsync(id, expires, ReturnProtector(id).Protect(JsonSerializer.Serialize(payload)), ct);
+        if (tx != null && !await TryCommitReturnAsync(portal, flow.Pending, ct))
+            return null;
         return handle;
     }
+
+    internal async Task<bool> TryCommitReturnAsync(PortalDefinition portal, Pending pending, CancellationToken ct) =>
+        await CurrentAsync(portal, pending, ct) && await TryCommitAsync(pending, ct);
 
     // Reading does not consume. A refused admission must leave the handle usable
     // for the original browser, on either replica, within the original lifetime.
@@ -62,7 +86,9 @@ internal sealed partial class InteractionStore
 
     internal async Task<bool> ConsumeAsync(PortalDefinition portal, Return flow, string handle, CancellationToken ct)
     {
+        // Older backend handoffs without a protected login deadline must restart.
         if (flow.Revision != revisions.Portal(portal.Id) || flow.Expires <= time.GetUtcNow() ||
+            flow.Backend != null && flow.Expires > flow.Backend.Deadline ||
             flow.Pending.Caller != null && !await CurrentAsync(portal, flow.Pending, ct))
             return false;
 

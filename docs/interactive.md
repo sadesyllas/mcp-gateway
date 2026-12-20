@@ -138,6 +138,12 @@ redirect, the callback host checks the route and response and hands the
 original portal a one-use opaque handle valid for at most a minute. Only
 protected server-side storage carries the code. The originating portal
 checks the browser and current login again before the PKCE exchange.
+Each handoff and the provider state must fit within the login deadline.
+When reconnecting, this includes the existing grant's storage deadline.
+If a [database wait](grant-storage.md#concurrent-browser-actions) crosses a
+deadline, restart sign-in. A consumed handoff cannot be used again.
+After an upgrade, restart any pending backend login whose protected state
+predates this deadline check.
 Use one browser throughout. Incompatible or lost registrations require a
 fresh connection. Follow the [cutover](grant-storage.md#registration-cutover)
 before replacing an installation with portal-specific redirects.

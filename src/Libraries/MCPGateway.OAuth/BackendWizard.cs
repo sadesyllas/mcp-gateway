@@ -345,12 +345,12 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
                     var verifier = RandomValue();
                     if (await grant.BeginIfCurrentAsync(selection.Generation, discovered!.Registration, browser, verifier, ct) is not { } state)
                         return;
-                    var flow = interactions.Start(portal, pending with { Selection = selection with { Provider = discovered } });
+                    var flow = interactions.StartBackend(portal, pending with { Selection = selection with { Provider = discovered } },
+                        state, browser, verifier);
                     // Start stages the one-use return and redirect headers only.
-                    await handoff.StartAsync(http, portal, flow with { Backend = new(state, browser, verifier) });
+                    await handoff.StartAsync(http, portal, flow);
                     if (http.Response.StatusCode != StatusCodes.Status302Found ||
-                        !await interactions.CurrentAsync(portal, pending, ct) ||
-                        !await interactions.TryCommitAsync(pending, ct))
+                        !await interactions.TryCommitReturnAsync(portal, pending, ct))
                     {
                         http.Response.Headers.Remove("Location");
                         http.Response.StatusCode = StatusCodes.Status400BadRequest;
@@ -404,8 +404,11 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
 
     internal async Task ChallengeAsync(HttpContext http, PortalDefinition portal, Return flow)
     {
+        // After the challenge only the one-use grant login contains the verifier.
         if (flow.Backend is not { Verifier: { } verifier } step || flow.Pending.Selection?.Provider is not { } discovered ||
-            Selected(portal, flow.Pending) is not { } backend || Open(portal, backend, flow.Pending) == null)
+            Selected(portal, flow.Pending) is not { } backend || Open(portal, backend, flow.Pending) == null ||
+            await interactions.IssueReturnAsync(portal, flow with { Backend = step with { Verifier = null } },
+                discovered.Redirect.AbsolutePath, true, http.RequestAborted) is not { } state)
         {
             // The same-origin path can still be staging a login. Let HandleAsync
             // render the failure after rollback, with no locks held during output.
@@ -414,9 +417,6 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
             return;
         }
 
-        // After the challenge only the one-use grant login contains the verifier.
-        var state = await interactions.IssueReturnAsync(flow with { Backend = step with { Verifier = null } },
-            discovered.Redirect.AbsolutePath, true, http.RequestAborted);
         http.Response.Redirect(BackendOAuth.Authorize(backend, discovered, state, verifier));
     }
 

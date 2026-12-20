@@ -6,8 +6,7 @@ namespace MCPGateway.Portal.Host.Tests;
 
 public sealed partial class OAuthTests
 {
-    // Pause the final interaction insert, after the grant write has already
-    // succeeded in the same transaction. The trigger runs only on this test DB.
+    // Pause the final interaction insert. The trigger runs only on this test DB.
     private async Task<Npgsql.NpgsqlTransaction> BlockBrowserWrite(bool cutoff)
     {
         await Sql($"""
@@ -106,6 +105,73 @@ public sealed partial class OAuthTests
         using var replay = await submit();
         Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
         Assert.Equal(callback ? 2 : 1, pair.Provider.Exchanges);
+        await WaitForGrantLocksAsync(0);
+    }
+
+    [Theory]
+    [InlineData("challenge-grant", true)]
+    [InlineData("challenge-grant", false)]
+    [InlineData("challenge-handoff", true)]
+    [InlineData("challenge-handoff", false)]
+    [InlineData("resume-grant", true)]
+    [InlineData("resume-grant", false)]
+    public async Task BrowserDeadlineSharedConnect(string scenario, bool expire)
+    {
+        SharedBackends();
+        var grantFirst = scenario != "challenge-handoff";
+        if (grantFirst)
+            graph.Edit("backends/search", b => b["settings"]!["storageTtl"] = "00:00:25");
+        var clock = new RefreshClock();
+        using var oauth = new IndependentProvider { ExpectedCallback = SharedBackend };
+        await using var left = await StartAsync(graph, provider, time: clock);
+        await using var right = await StartAsync(graph, provider, time: clock);
+        oauth.Attach(left);
+        oauth.Attach(right);
+        using var a = Http(left);
+        using var b = Http(right);
+        var grant = SearchGrant(left);
+        await Replace(grant);
+        var original = (await grant.ReadAsync(Ct))!;
+        var step = await SharedBackendChallenge(a, b);
+        var url = step.Challenge;
+        if (scenario == "resume-grant")
+        {
+            using var redirect = await Hop(a, url, step.Auth);
+            url = oauth.Accept(redirect.Headers.Location!);
+        }
+
+        // Successful navigation replaces the incoming handle with provider
+        // state or a resume handle. A failed insert must leave neither.
+        const string handles = """SELECT count(*) FROM "Interactions" WHERE "Payload" <> ''""";
+        const string expiry = """SELECT "ExpiresAt" FROM "Interactions" WHERE "Payload" <> ''""";
+        Assert.Equal(1L, await Sql(handles));
+        var deadline = grantFirst ? original.StoredUntil.UtcDateTime : (DateTime)(await Sql(expiry))!;
+        clock.Advance((int)(deadline - clock.GetUtcNow().UtcDateTime).TotalSeconds - 2);
+        Assert.NotNull(await grant.ReadAsync(Ct));
+        await using var barrier = await BlockBrowserWrite(false);
+        var running = Hop(b, url, step.Auth, expire ? 400 : 302);
+        await WaitForGrantLocksAsync(1);
+        clock.Advance(expire ? 4 : 1);
+        await barrier.RollbackAsync(Ct);
+        using var response = await running;
+        using var replay = await Hop(a, url, step.Auth, 400);
+        Assert.Equal(expire ? 0L : 1L, await Sql(handles));
+        if (!expire)
+        {
+            var destination = scenario == "resume-grant" ? Origin + "backend/resume" : BackendAuthorize;
+            Assert.Equal(destination, response.Headers.Location!.GetLeftPart(UriPartial.Path));
+            if (grantFirst)
+                Assert.Equal(deadline, await Sql(expiry));
+        }
+        if (expire && grantFirst)
+        {
+            Assert.Null(await grant.ReadAsync(Ct));
+            Assert.False((await grant.InspectAsync(Ct))!.LoginPending);
+        }
+        else
+            Assert.Equal(original.Version, (await grant.ReadAsync(Ct))!.Version);
+        Assert.Equal(0, oauth.Exchanges);
+        Assert.Empty(oauth.Revoked);
         await WaitForGrantLocksAsync(0);
     }
 

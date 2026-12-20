@@ -20,7 +20,7 @@ public sealed partial class OAuthTests
         graph.Edit("portals/west", p => p["backends"] = new JsonArray("search"));
     }
 
-    private async Task<(string Callback, string Auth, string Portal)> BackendStart(HttpClient a, HttpClient b, IndependentProvider oauth)
+    private async Task<(string Challenge, string Auth, string Portal)> SharedBackendChallenge(HttpClient a, HttpClient b)
     {
         var entry = await SharedStart(a, b, QueryHelpers.AddQueryString("authorize", Request()));
         using var receipt = await Hop(a, entry.Callback, entry.Auth);
@@ -39,8 +39,14 @@ public sealed partial class OAuthTests
         var challenge = verified.Headers.Location!.AbsoluteUri;
         Assert.StartsWith(SharedOrigin + "/backend/challenge?handoff=", challenge);
         using var missing = await Hop(a, challenge, "", 400);
-        using var authorization = await Hop(b, challenge, Cookies(start));
-        return (oauth.Accept(authorization.Headers.Location!), Cookies(start), portal);
+        return (challenge, Cookies(start), portal);
+    }
+
+    private async Task<(string Callback, string Auth, string Portal)> BackendStart(HttpClient a, HttpClient b, IndependentProvider oauth)
+    {
+        var step = await SharedBackendChallenge(a, b);
+        using var authorization = await Hop(b, step.Challenge, step.Auth);
+        return (oauth.Accept(authorization.Headers.Location!), step.Auth, step.Portal);
     }
 
     [Theory]

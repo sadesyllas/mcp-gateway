@@ -217,6 +217,14 @@ a deletion. The replacement, cancellation cutoff and browser result commit
 together. Expiry rolls back changes in both schemas and prevents the
 redirect, sign-out or provider revocation.
 
+With a [shared callback origin](interactive.md#shared-backend-return),
+Connect stores the original login deadline in the protected handoff.
+It includes any shorter lifetime of the existing grant. Each later request
+consumes its incoming handle once, then stages the next handle in a new
+transaction. The portal checks both handles' deadlines and cancellation
+before committing. A slow write can prevent the next redirect without
+making the incoming handle reusable. No lock spans a browser redirect.
+
 The provider exchange consumes the verifier before making the request.
 If the callback then fails, the portal lets the transaction roll back before
 starting a separate cleanup attempt with a one-second budget. A conditional
