@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M12 — Replica resilience and capacity
-- **Next action:** Await user direction before spec-exec fixes [R63](REVIEW.md#r63--the-mixed-load-test-overlaps-sweeps-and-misses-cleanup-failures) and requests independent review.
-- **Blocker:** [B008](DECISIONS.md) pauses AFK execution after the additional M12 review. The cleanup benchmark overlaps sweeps and misses failures.
-- **Verification:** [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) resolved. One isolated capacity run left 150 tokens. A repeat passed with a failed sweep. Linux Release, format, packages, 544 non-browser tests, recovery, 17 Python tests, 7 schema checks and telemetry scan passed. [Ten browser cases](README.md#verify-from-source) deferred to M14.
+- **Next action:** Fix [R63](REVIEW.md#r63--the-mixed-load-test-overlaps-sweeps-and-misses-cleanup-failures) under [B008](DECISIONS.md) and repeat the two-replica measurements.
+- **Blocker:** None.
+- **Verification:** Independent review resolved R45. Cleanup measurements need rerunning after the harness accounts for each store outcome and serializes each worker’s passes.
 
 ## Tracking
 
@@ -36,7 +36,7 @@
 | M11e | Named connections and portal permissions | ✅ | ✅ | ✅ |
 | M11f | Browser transaction isolation | ✅ | ✅ | ✅ |
 | M11g | Database cleanup after redeployment and expiry | ✅ | ✅ | ✅ |
-| M12 | Replica resilience and capacity | ✅ | ✅ | ⬜ |
+| M12 | Replica resilience and capacity | ⬜ | ⬜ | ⬜ |
 | M13 | Docker and OpenShift delivery | ⬜ | ⬜ | ⬜ |
 | M14 | Client and operator acceptance | ⬜ | ⬜ | ⬜ |
 | M15 | Animated portal screens with custom Rive artwork | ⬜ | ⬜ | ⬜ |
