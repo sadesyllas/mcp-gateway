@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11e — Named connections and portal permissions
-- **Next action:** Reviewer: review M11e with spec-review.
-- **Blocker:** None for M11e. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
-- **Verification:** Linux Release at `a1b6238` passed 479 tests, seven schema checks, format and package checks. The telemetry test that missed a span passed in isolation and on the full rerun. Docker inventory restored.
+- **Next action:** Have spec-exec fix [R55–R57](REVIEW.md#m11e--named-connections-and-portal-permissions) and repeat M11e verification before re-review.
+- **Blocker:** M11e review findings remain open. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays with M12 under [B005](DECISIONS.md).
+- **Verification:** At `cdea771`, 123 targeted Linux Release tests and format passed. Four additional two-replica checks reproduced R55–R56. Verified the recorded 479-test and seven-schema passes.
 
 ## Tracking
 
