@@ -15,14 +15,102 @@ public sealed partial class OAuthTests
     private static Task<HttpResponseMessage> SignOut(HttpClient client, (string Cookies, string Html) page) =>
         Send(client, "/connections", page.Cookies, new() { ["csrf"] = Field(page.Html), ["logout"] = "yes" });
 
-    [Fact]
-    public async Task BrowserIsolationStalledGrantDoesNotQueueOtherNamesOwnersPortalsOrFinish()
+    private void IsolationGraph()
     {
         SharedBackends();
         graph.Edit("portals/atlassian-mcp", p => p["backends"] = JsonNode.Parse("""
             ["search", {"backend":"search","connection":"work","prefix":"team"}]
             """));
         graph.Edit("portals/west", p => p["backends"] = JsonNode.Parse("""[{"backend":"search","connection":"work"}]"""));
+    }
+
+    private async Task ConfirmGrantWaitAsync()
+    {
+        await WaitForGrantLocksAsync(1);
+        Assert.Equal(1L, await Sql("""
+            SELECT count(*) FROM pg_stat_activity a
+            JOIN pg_locks l ON a.pid = l.pid AND l.locktype = 'advisory' AND l.granted
+            WHERE pg_backend_pid() = ANY(pg_blocking_pids(a.pid)) AND a.query LIKE '%named_grants%'
+            """));
+    }
+
+    [Fact]
+    public async Task BrowserIsolationIndependentTabsFinishWhileAnotherConnectionWaits()
+    {
+        IsolationGraph();
+        await using var left = await StartAsync(graph, provider);
+        await using var right = await StartAsync(graph, provider);
+        using var a = Http(left);
+        using var b = Http(right);
+        var owner = provider.UserId;
+        await Replace(SearchGrant(left));
+        var blockedKey = (string)(await Sql("""SELECT "Owner" FROM backend_auth.named_grants"""))!;
+
+        async Task<(string Cookies, string Html)> Tab(string origin)
+        {
+            var parameters = Request();
+            parameters["resource"] = origin + "mcp";
+            var start = await SharedStart(a, b, QueryHelpers.AddQueryString("authorize", parameters), origin);
+            var code = "seeded-code-" + Guid.NewGuid().ToString("N");
+            Assert.True(provider.Codes.TryAdd(code, (provider.Challenge!, provider.Nonce!,
+                origin == West ? WestProxy : Proxy, origin == West ? WestApi : Api)));
+            using var receipt = await Hop(a, start.Callback.Replace("seeded-entra-code", code), start.Auth);
+            using var page = await Hop(b, receipt.Headers.Location!.AbsoluteUri, start.Portal, 200);
+            return (Cookies(page), await page.Content.ReadAsStringAsync(Ct));
+        }
+
+        var stalled = await Tab(Origin);
+        var tabs = new List<(string Origin, string Cookies, string Html)>();
+        foreach (var identity in new[] { owner, Guid.NewGuid().ToString() })
+        {
+            provider.UserId = identity;
+            var work = left.Services.GetRequiredService<IGrantStore>().Open("atlassian-mcp", "search", SearchCaller(), "work");
+            await Replace(work);
+            Assert.True(await ImpactWest(right, connection: "work").ApproveAsync((await work.ReadAsync(Ct))!.Generation, Ct));
+            var east = await Tab(Origin);
+            using var next = await Choose(a, (east.Cookies, Field(east.Html)), identity == owner ? "keep" : "skip");
+            Assert.Equal(HttpStatusCode.OK, next.StatusCode);
+            tabs.Add((Origin, east.Cookies + "; " + Cookies(next), await next.Content.ReadAsStringAsync(Ct)));
+            var west = await Tab(West);
+            tabs.Add((West, west.Cookies, west.Html));
+        }
+
+        async Task FinishTab((string Origin, string Cookies, string Html) tab)
+        {
+            Assert.Contains("Connection <code>work</code>", tab.Html);
+            var origin = new Uri(tab.Origin).GetLeftPart(UriPartial.Authority);
+            using var keepClient = Http(left);
+            using var finishClient = Http(right);
+            keepClient.DefaultRequestHeaders.Host = finishClient.DefaultRequestHeaders.Host = new Uri(origin).Host;
+            using var kept = await Send(keepClient, BackendForm, tab.Cookies,
+                new() { ["action"] = "keep", ["csrf"] = Field(tab.Html) }, origin);
+            Assert.Equal(HttpStatusCode.OK, kept.StatusCode);
+            using var issued = await Send(finishClient, "/finish", tab.Cookies + "; " + Cookies(kept),
+                new() { ["action"] = "finish", ["csrf"] = Field(await kept.Content.ReadAsStringAsync(Ct)) }, origin);
+            Assert.Equal(HttpStatusCode.Redirect, issued.StatusCode);
+            var query = QueryHelpers.ParseQuery(issued.Headers.Location!.Query);
+            Assert.Equal(tab.Origin, query["iss"].ToString());
+            await Redeem(keepClient, query["code"].ToString(), resource: tab.Origin + "mcp");
+        }
+
+        await using var barrier = await db.BeginTransactionAsync(Ct);
+        await Sql($"""SELECT 1 FROM backend_auth.named_grants WHERE "Owner" = '{blockedKey}' FOR UPDATE""");
+        var blocked = Choose(b, (stalled.Cookies, Field(stalled.Html)), "keep");
+        await ConfirmGrantWaitAsync();
+        await Task.WhenAll(tabs.Select(FinishTab)).WaitAsync(TimeSpan.FromSeconds(3), Ct);
+        await WaitForGrantLocksAsync(1);
+        Assert.False(blocked.IsCompleted);
+        await barrier.RollbackAsync(Ct);
+        using var resumed = await blocked;
+        Assert.Equal(HttpStatusCode.OK, resumed.StatusCode);
+        Assert.Contains("Connection <code>work</code>", await resumed.Content.ReadAsStringAsync(Ct));
+        await WaitForGrantLocksAsync(0);
+    }
+
+    [Fact]
+    public async Task BrowserIsolationStalledGrantDoesNotQueueOtherNamesOwnersPortalsOrFinish()
+    {
+        IsolationGraph();
         await using var left = await StartAsync(graph, provider);
         await using var right = await StartAsync(graph, provider);
         using var a = Http(left);
@@ -78,12 +166,7 @@ public sealed partial class OAuthTests
         await using var barrier = await db.BeginTransactionAsync(Ct);
         await Sql($"""SELECT 1 FROM backend_auth.named_grants WHERE "Owner" = '{blockedKey}' FOR UPDATE""");
         var blocked = stalled.Locator("button[value=keep]").ClickAsync();
-        await WaitForGrantLocksAsync(1);
-        Assert.Equal(1L, await Sql("""
-            SELECT count(*) FROM pg_stat_activity a
-            JOIN pg_locks l ON a.pid = l.pid AND l.locktype = 'advisory' AND l.granted
-            WHERE pg_backend_pid() = ANY(pg_blocking_pids(a.pid)) AND a.query LIKE '%named_grants%'
-            """));
+        await ConfirmGrantWaitAsync();
         await Task.WhenAll(tabs.Select(FinishTab)).WaitAsync(TimeSpan.FromSeconds(3), Ct);
         await WaitForGrantLocksAsync(1);
         Assert.False(blocked.IsCompleted);

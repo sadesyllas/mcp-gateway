@@ -154,14 +154,14 @@ public sealed partial class OAuthTests
         return response;
     }
 
-    private async Task<(string Callback, string Auth, string Portal)> SharedStart(HttpClient a, HttpClient b, string entryPath = "connections")
+    private async Task<(string Callback, string Auth, string Portal)> SharedStart(HttpClient a, HttpClient b, string entryPath = "connections", string origin = Origin)
     {
-        using var entry = await Hop(a, Origin + entryPath, "");
+        using var entry = await Hop(a, origin + entryPath, "");
         var setup = entry.Headers.Location!.AbsoluteUri;
         Assert.StartsWith(SharedOrigin + "/entra/setup?handoff=", setup);
         using var start = await Hop(b, setup, "");
         var confirm = start.Headers.Location!.AbsoluteUri;
-        Assert.StartsWith(Origin + "entra/confirm?handoff=", confirm);
+        Assert.StartsWith(origin + "entra/confirm?handoff=", confirm);
         using var replay = await Hop(a, setup, "", 400);
         using var wrong = await Hop(a, confirm, "", 400);
         using var verified = await Hop(a, confirm, Cookies(entry));
