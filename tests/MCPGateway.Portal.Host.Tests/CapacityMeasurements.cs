@@ -26,6 +26,7 @@ internal sealed class CapacityMeasurements(NpgsqlConnection control) : IDisposab
     private int leases, timeouts, maxActive, maxWaiting;
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    internal CapacitySweeps? Sweeps { get; set; }
     internal int PublicationChecks => publication.Count;
 
     internal void Start()
@@ -42,13 +43,19 @@ internal sealed class CapacityMeasurements(NpgsqlConnection control) : IDisposab
         };
         meter.SetMeasurementEventCallback<long>((_, _, tags, _) =>
         {
+            string? operation = null, outcome = null;
             foreach (var tag in tags)
             {
-                if (tag is { Key: "operation", Value: "LeaseContention" })
-                    Interlocked.Increment(ref leases);
-                if (tag is { Key: "outcome", Value: "Timeout" })
-                    Interlocked.Increment(ref timeouts);
+                if (tag.Key == "operation")
+                    operation = tag.Value as string;
+                if (tag.Key == "outcome")
+                    outcome = tag.Value as string;
             }
+            if (operation == "LeaseContention")
+                Interlocked.Increment(ref leases);
+            if (outcome == "Timeout")
+                Interlocked.Increment(ref timeouts);
+            Sweeps?.Record(operation, outcome);
         });
         meter.Start();
         report.Add("phase\tn\tclients\trps\tms(p50/p95/p99)\tCPUms\tRSSMiB\tOAuth(n/p50/p95/p99)\tgrants\tpublication\topen\tadvisory\tactive\twaiting\tleaseContention\ttimeouts");
@@ -96,7 +103,7 @@ internal sealed class CapacityMeasurements(NpgsqlConnection control) : IDisposab
         } while (!stop.IsCancellationRequested);
     }
 
-    private static string Distribution(IEnumerable<double> values, bool count = true)
+    internal static string Distribution(IEnumerable<double> values, bool count = true)
     {
         var sorted = values.Order().ToArray();
         if (sorted.Length == 0)
@@ -105,7 +112,7 @@ internal sealed class CapacityMeasurements(NpgsqlConnection control) : IDisposab
         return (count ? sorted.Length + "/" : "") + $"{At(.50)}/{At(.95)}/{At(.99)}";
     }
 
-    internal async Task Measure(string name, int count, int concurrency, Func<int, Task> work,
+    internal async Task Measure(string name, int count = 0, int concurrency = 0, Func<int, Task>? work = null,
         Func<Task>? background = null)
     {
         foreach (var samples in new[] { oauth, grants, publication, opens, locks })
@@ -119,11 +126,14 @@ internal sealed class CapacityMeasurements(NpgsqlConnection control) : IDisposab
         var timer = Stopwatch.StartNew();
         try
         {
-            var foreground = Parallel.ForEachAsync(Enumerable.Range(0, count),
+            var foreground = work == null ? Task.CompletedTask : Parallel.ForEachAsync(Enumerable.Range(0, count),
                 new ParallelOptions { CancellationToken = Ct, MaxDegreeOfParallelism = concurrency }, async (i, _) =>
                 {
                     var start = timer.Elapsed;
-                    await work(i);
+                    if (background != null && Sweeps != null)
+                        await Sweeps.ForegroundAsync(work, i);
+                    else
+                        await work(i);
                     times[i] = (timer.Elapsed - start).TotalMilliseconds;
                 });
             await Task.WhenAll(foreground, background?.Invoke() ?? Task.CompletedTask);

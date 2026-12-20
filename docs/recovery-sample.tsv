@@ -1,26 +1,26 @@
-collector down, probes and eight calls	1085
-collector drop counter delivered	2390
-16 stalled, 32 refused, independent call and probes	101
-spike drained and next call	6
-downstream hang cancelled after one dispatch	5012
-next managed call	25
-independent reference and probes during grant wait	25
-grant wait bounded without dispatch	5028
-grant lock ready after 0 failed probes	14
-grant lock first two calls complete	64
+collector down, probes and eight calls	339
+collector drop counter delivered	3137
+16 stalled, 32 refused, independent call and probes	100
+spike drained and next call	7
+downstream hang cancelled after one dispatch	5004
+next managed call	22
+independent reference and probes during grant wait	28
+grant wait bounded without dispatch	5018
+grant lock ready after 0 failed probes	6
+grant lock first two calls complete	46
 two reference 503s	3
-reference table ready after 0 failed probes	4
-reference table first two calls complete	32
+reference table ready after 0 failed probes	7
+reference table first two calls complete	48
 two grant errors	8
-grant table ready after 0 failed probes	5
-grant table first two calls complete	31
-direct call during pool exhaustion	3
-pool exhaustion probes	2007
-two reference 503s	3007
-pool ready after 0 failed probes	12
-pool first two calls complete	60
-two reference 503s	18
-primary outage checks	38
-primary ready after 0 failed probes	44
-primary first two calls complete	86
-two cold starts and policy cutover checks	239
+grant table ready after 0 failed probes	4
+grant table first two calls complete	28
+direct call during pool exhaustion	4
+pool exhaustion probes	2009
+two reference 503s	3006
+pool ready after 0 failed probes	16
+pool first two calls complete	65
+two reference 503s	12
+primary outage checks	31
+primary ready after 0 failed probes	34
+primary first two calls complete	56
+two cold starts and policy cutover checks	195

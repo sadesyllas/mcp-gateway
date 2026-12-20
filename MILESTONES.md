@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M12 — Replica resilience and capacity
-- **Next action:** Fix [R63](REVIEW.md#r63--the-mixed-load-test-overlaps-sweeps-and-misses-cleanup-failures) under [B008](DECISIONS.md) and repeat the two-replica measurements.
+- **Next action:** Finish the full Linux checks for [R63](REVIEW.md#r63--the-mixed-load-test-overlaps-sweeps-and-misses-cleanup-failures) under [B008](DECISIONS.md).
 - **Blocker:** None.
-- **Verification:** Independent review resolved R45. Cleanup measurements need rerunning after the harness accounts for each store outcome and serializes each worker’s passes.
+- **Verification:** Three isolated two-replica runs passed. Each drained all five backlogs with 30 successful passes per store. The suite is checking cancellation propagation and the remaining regressions.
 
 ## Tracking
 

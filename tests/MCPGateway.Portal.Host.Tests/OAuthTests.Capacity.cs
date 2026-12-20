@@ -103,26 +103,40 @@ public sealed partial class OAuthTests
                 """);
     }
 
-    private async Task VerifyBacklog(long grants, long interactions, long tokens)
+    private async Task<(long Grants, long Interactions, long Tokens)> RemainingAsync() => (
+        (long)(await Sql("""SELECT count(*) FROM backend_auth.continuations WHERE "Id" LIKE 'expired-%' """))!,
+        (long)(await Sql("""SELECT count(*) FROM "Interactions" WHERE "Id" LIKE 'expired-%' """))!,
+        (long)(await Sql("""SELECT count(*) FROM "OpenIddictTokens" WHERE "Id" LIKE 'expired-%' """))!);
+
+    private static readonly CapacitySweeps.Counts Successful = new(1, 1, 0, 0);
+
+    private async Task CheckFailedSweepAsync(CapacitySweeps sweeps)
     {
-        Assert.Equal(grants, await Sql("""SELECT count(*) FROM backend_auth.continuations WHERE "Id" LIKE 'expired-%' """));
-        Assert.Equal(interactions, await Sql("""SELECT count(*) FROM "Interactions" WHERE "Id" LIKE 'expired-%' """));
-        Assert.Equal(tokens, await Sql("""SELECT count(*) FROM "OpenIddictTokens" WHERE "Id" LIKE 'expired-%' """));
+        // Each store can report Unavailable without throwing to the worker.
+        // Leave the other accessible and prove neither pass receives full credit.
+        var failed = new CapacitySweeps.Counts(1, 0, 1, 0);
+        await Sql("ALTER TABLE backend_auth.continuations RENAME TO inaccessible");
+        Assert.Equal((failed, Successful), await sweeps.RunAsync("grant fault", 1, 0, Ct));
+        await Sql("ALTER TABLE backend_auth.inaccessible RENAME TO continuations");
+        await Sql("""ALTER TABLE "OpenIddictTokens" RENAME TO inaccessible""");
+        Assert.Equal((Successful, failed), await sweeps.RunAsync("OAuth fault", 0, 1, Ct));
+        await Sql("""ALTER TABLE inaccessible RENAME TO "OpenIddictTokens" """);
+        Assert.Equal((Successful, Successful), await sweeps.RunAsync("fault recovery", 1, 0, Ct));
     }
 
-    private async Task InterruptSweep(GrantCleanup worker)
+    private async Task InterruptSweep(CapacitySweeps sweeps)
     {
         // Interrupt the first OAuth batch after the grant batch commits. The
         // next replica must finish both stores while callers use the same pools.
         await using var tx = await db.BeginTransactionAsync(Ct);
         await Sql("""LOCK TABLE "Interactions" IN ACCESS EXCLUSIVE MODE""");
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-        var pending = worker.SweepAsync(stop.Token);
+        var pending = sweeps.RunAsync("interruption", 1, 0, stop.Token);
         await WaitForGrantLocksAsync(1);
         await stop.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+        Assert.Equal((Successful, new CapacitySweeps.Counts(1, 0, 0, 1)), await pending);
         await tx.RollbackAsync(Ct);
-        await VerifyBacklog(350, 450, 450);
+        Assert.Equal((350L, 450L, 450L), await RemainingAsync());
     }
 
     [Fact]
@@ -157,7 +171,11 @@ public sealed partial class OAuthTests
 
             var sweepers = new[] { pair.Left, pair.Right }.Select(app =>
                 app.Services.GetServices<IHostedService>().OfType<GrantCleanup>().Single()).ToArray();
-            async Task Sweep(int i) => await sweepers[i % 2].SweepAsync(Ct);
+            // Prevent the hosted schedules from racing the accelerated passes.
+            await Task.WhenAll(sweepers.Select(worker => worker.StopAsync(Ct)));
+            Assert.All(sweepers, worker => Assert.True(worker.ExecuteTask!.IsCompleted));
+            using var sweeps = new CapacitySweeps(sweepers);
+            stats.Sweeps = sweeps;
             await stats.Measure("cold list", 2, 2, _ => Invoke(workload));
             await stats.Measure("direct list", 100, 8, _ => Direct(peer, false));
             await stats.Measure("direct call", 100, 8, _ => Direct(peer, true));
@@ -196,18 +214,37 @@ public sealed partial class OAuthTests
             pair.Target.Reply = null;
             pair.Target.Messages.Clear();
 
+            await CheckFailedSweepAsync(sweeps);
             var lag = new Stopwatch();
-            async Task Drained(string name)
+            async Task WithCleanup(string phase, int left = 3, int right = 3, int clients = 0)
             {
-                await VerifyBacklog(0, 0, 0);
-                stats.Note($"{name} drained within {1000 + lag.ElapsedMilliseconds} ms of seeded wall-clock expiry");
+                async Task Passes()
+                {
+                    var (grants, oauth) = await sweeps.RunAsync(phase, left, right, Ct, mixed: clients > 0);
+                    Assert.Equal(0, grants.Cancelled + oauth.Cancelled);
+                }
+
+                await stats.Measure(phase, clients == 0 ? 0 : 114, clients, clients == 0 ? null : Mixed, Passes);
+                var remaining = await RemainingAsync();
+                stats.Note($"{phase} after six passes, continuations/interactions/tokens {remaining}");
+                // At most five further batches on one healthy replica can drain
+                // even a completely untouched 450-row backlog. Keep these out
+                // of both the initial throughput and the failure denominator.
+                for (var pass = 1; pass <= 5 && remaining != (0L, 0L, 0L); pass++)
+                {
+                    var name = $"{phase} catch-up {pass}";
+                    Assert.Equal((Successful, Successful), await sweeps.RunAsync(name, 0, 1, Ct));
+                    remaining = await RemainingAsync();
+                    stats.Note($"{name} remaining {remaining}");
+                }
+                Assert.Equal((0L, 0L, 0L), remaining);
+                stats.Note($"{phase} drained within {1000 + lag.ElapsedMilliseconds} ms of seeded wall-clock expiry");
             }
             foreach (var phase in new[] { "grant cleanup", "OAuth cleanup", "both cleanup" })
             {
                 lag.Restart();
                 await Backlog(grants: phase != "OAuth cleanup", oauth: phase != "grant cleanup");
-                await stats.Measure(phase, 6, 2, Sweep);
-                await Drained(phase);
+                await WithCleanup(phase);
             }
 
             async Task Mixed(int i)
@@ -227,14 +264,9 @@ public sealed partial class OAuthTests
             await stats.Measure("mixed baseline", 114, 8, Mixed);
             lag.Restart();
             await Backlog();
-            await InterruptSweep(sweepers[0]);
+            await InterruptSweep(sweeps);
             stats.Note($"cancelled and confirmed partial progress after {lag.ElapsedMilliseconds} ms including setup");
-            await stats.Measure("mixed recovery", 114, 8, Mixed, async () =>
-            {
-                for (var pass = 0; pass < 6; pass++)
-                    await Sweep(1);
-            });
-            await Drained("mixed recovery");
+            await WithCleanup("mixed recovery", 0, 6, 8);
 
             pair.Target.Messages.Clear();
             pair.Provider.Refresh = async ct =>
@@ -250,8 +282,7 @@ public sealed partial class OAuthTests
             pair.Clock.Advance(61);
             lag.Restart();
             await Backlog();
-            await stats.Measure("mixed rotation", 120, 12, i => i < 6 ? Sweep(i) : Mixed(i));
-            await Drained("mixed rotation");
+            await WithCleanup("mixed rotation", clients: 10);
             Assert.Equal([FirstRefresh, Rotated], pair.Provider.Submitted.ToArray());
 
             await Task.Delay(1200, Ct);

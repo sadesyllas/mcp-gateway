@@ -135,21 +135,24 @@ Use a Linux checkout and the [source test environment](../README.md#verify-from-
 with Docker, cgroup v2 and the Release build. Run the capacity cases alone.
 They start disposable PostgreSQL and use only synthetic credentials, local
 processes and loopback HTTP. They do not use the private local profile.
-The second command also tests offline restore, including fencing the former
+The `GrantRecoveryPurges` test also checks offline restore, fencing the former
 database, two callers, and two reopened hosts.
 
-```sh
+```bash
 dotnet test --solution MCPGateway.slnx --configuration Release --no-build --filter-method '*ReplicaCapacity*'
+cat tests/MCPGateway.Portal.Host.Tests/bin/Release/net11.0/TestResults/{capacity,cleanup,recovery}.tsv
 dotnet test --solution MCPGateway.slnx --configuration Release --no-build --filter-method '*GrantRecoveryPurges*'
 dotnet test --solution MCPGateway.slnx --configuration Release --no-build --filter-method '*Admission*'
-cat tests/MCPGateway.Portal.Host.Tests/bin/Release/net11.0/TestResults/{capacity,recovery}.tsv
 ```
 
 [Workload](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.Capacity.cs),
-[faults](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.CapacityFaults.cs)
+[faults](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.CapacityFaults.cs),
+[cleanup checks](../tests/MCPGateway.Portal.Host.Tests/CapacitySweeps.cs)
 and [measurement code](../tests/MCPGateway.Portal.Host.Tests/CapacityMeasurements.cs)
 run as assertions in the normal test suite too. Use only a successful,
-isolated run for timing. Other tests share the process. Do not copy raw
+isolated run for timing. Other tests share the process. Retain all three
+reports before repeating the run. Inspect failures and remaining rows even
+on a passing run. Recovery does not erase failed attempts. Do not copy raw
 service or database logs into reports.
 
 ### Sample environment and interpretation
@@ -173,46 +176,46 @@ reached both concurrently. Each returned one page with three tool
 definitions, of which one passed policy and schema checks. Calls performed
 fresh discovery and listing before sending two short string arguments.
 The reply had one text part and a structured count. The fixture returned
-1,379,691 JSON response bytes in total, including the direct baseline.
+1,379,838 JSON response bytes in total, including the direct baseline.
 Actual provider network time, production TLS between hosts, WAN clients,
 large catalogs and long-running tools are outside this sample.
 
 ### Observations
 
-Rates are completed logical operations per second. Percentiles use nearest
+Rates are completed foreground operations per second. Percentiles use nearest
 rank over wall time in milliseconds. Each 100-operation row used eight
 closed-loop clients except form resumption, which used six. A form operation
-includes both HTTP requests. All normal phases completed without errors
-or timeouts. There is no numeric pass threshold.
+includes both HTTP requests. In this sample all normal foreground work
+succeeded and no timeouts were recorded. There is no numeric pass threshold.
 
 | Work | Operations/s | p50 | p95 | p99 |
 | --- | ---: | ---: | ---: | ---: |
-| Direct backend list | 13,243 | 0.28 | 3.61 | 3.88 |
-| Warm workload list | 891 | 5.65 | 26.93 | 29.41 |
-| Direct backend call | 28,492 | 0.22 | 0.61 | 0.77 |
-| Workload JWT, fixed | 1,932 | 3.41 | 7.50 | 10.01 |
-| Delegated JWT, fixed | 1,703 | 4.17 | 7.67 | 8.68 |
-| Reference, fixed | 362 | 20.30 | 34.58 | 40.02 |
-| Delegated JWT, grant | 80 | 100.33 | 121.60 | 127.27 |
-| Reference, grant | 70 | 109.75 | 134.24 | 137.83 |
-| Reference list | 92 | 85.95 | 110.22 | 120.32 |
-| JWT grant, one state-only continuation | 53 | 126.41 | 248.68 | 251.93 |
-| Reference grant, one form resume | 57 | 102.73 | 133.49 | 147.47 |
+| Direct backend list | 15,728 | 0.14 | 2.78 | 4.12 |
+| Warm workload list | 2,600 | 2.41 | 6.60 | 7.07 |
+| Direct backend call | 93,249 | 0.04 | 0.08 | 0.13 |
+| Workload JWT, fixed | 3,892 | 1.73 | 4.03 | 5.17 |
+| Delegated JWT, fixed | 3,405 | 1.86 | 4.55 | 5.02 |
+| Reference, fixed | 803 | 8.55 | 17.70 | 23.41 |
+| Delegated JWT, grant | 244 | 32.14 | 34.37 | 38.58 |
+| Reference, grant | 203 | 38.53 | 44.49 | 45.65 |
+| Reference list | 273 | 28.64 | 32.19 | 33.91 |
+| JWT grant, one state-only continuation | 120 | 66.65 | 71.29 | 73.03 |
+| Reference grant, one form resume | 72 | 76.81 | 121.26 | 130.43 |
 
-The first workload list on each fresh portal took about 34 ms. These two
+The first workload list on each fresh portal took about 13 ms. These two
 observations represent cold discovery after setup, with already running
 hosts and a shared runtime. Warm lists still reached the backend every
 time. Versus a single direct HTTP exchange, the median added time was
-5.37 ms for a warm workload list and 3.20 ms for a workload call. This
+2.27 ms for a warm workload list and 1.69 ms for a workload call. This
 includes the HTTPS hop, authorization, catalog checks and extra exchanges.
 The direct cases are very short loopback samples. The median difference
-between reference and delegated JWT fixed calls was 16.13 ms.
+between reference and delegated JWT fixed calls was 6.68 ms.
 
 ### Database and resource costs
 
 The TSV records total process CPU milliseconds and end-of-phase resident
-MiB. RSS ranged from 340 to 378 MiB. The PostgreSQL container used
-5.62 CPU seconds and its cgroup memory rose from 137 to 169 MiB across
+MiB. RSS ranged from 338 to 383 MiB. The PostgreSQL container used
+3.01 CPU seconds and its cgroup memory rose from 137 to 165 MiB across
 the matrix. These totals include test observation costs.
 
 The OAuth, grants and publication columns report completed EF commands
@@ -232,55 +235,93 @@ the observer. Polling every 10 ms plus query time can miss short waits.
   checks. Managed calls added 20 grant commands and four publication
   checks for four reads of the same grant.
 - With a single shared grant and 1, 4, 8 and 12 concurrent reference
-  clients, throughput was 77, 153, 148 and 139 calls/s. At 12 clients
+  clients, throughput was 109, 217, 207 and 204 calls/s. At 12 clients
   11 sessions were observed waiting on locks. Advisory p95 rose from
-  0.40 to 23.28 ms and end-to-end p95 from 16.62 to 100.14 ms. Connection
-  open p95 was at most 3.70 ms in those steps. This suggests saturation
+  0.37 to 16.06 ms and end-to-end p95 from 11.67 to 70.90 ms. Connection
+  open p95 was at most 1.67 ms in those steps. This suggests saturation
   at the single grant's transaction lock. More replicas alone would still
   contend on that grant.
 - A controlled clock advanced 61 seconds after issuance of a 60-second
   bearer. Twelve concurrent delegated calls triggered one 100 ms simulated
   rotation and 11 lease contention events. The calls finished at p50
-  283 ms and p95 296 ms. No second refresh used the same token.
+  253 ms and p95 259 ms. No second refresh used the same token.
 
 ### Cleanup during load and recovery
 
-The test invokes the real sweep directly. Each pass visits both stores
-even when only one has a backlog. Six passes with two concurrent clients
-cleared 450 expired continuations within 1.060 seconds of expiry. With
-450 expired interactions and 450 revoked tokens just past their 14-day
-retention period, the bound was 1.071 seconds. For both backlogs together
-it was 1.073 seconds. These are elapsed wall-clock upper bounds measured
-after the phase, including the seeded second of initial lag. The controlled
-clock advances independently for rotation. [Scheduled cleanup](grant-storage.md#idle-cleanup)
-can wait up to a minute for the next regular pass.
+The fixture stops both scheduled loops and waits for them to exit. It
+then drives the same workers without idle delays. Each replica awaits its
+own previous pass. Replicas run independently without waiting for a
+matching round on the other host. The test rejects overlapping passes on
+one replica and requires overlap between workers in every two-worker phase.
+In mixed phases it also checks that a store operation finishes while a
+foreground request is in flight.
 
-For the interruption check, the first worker committed 100 continuation
-deletions before blocking on the interaction table. Cancellation left
-350 continuations, 450 interactions and 450 tokens, verified 30 ms after
-setup began. The second replica cleared them within 1.530 seconds of
-seeded expiry while eight clients sent 114 calls and lists through the
-balancer. The same workload ran once without cleanup.
+Each pass visits grants and then OAuth. A normal return can mean either
+no backlog or a failed store visit. The [cleanup report](cleanup-sample.tsv)
+counts each store’s attempts, successes, failures and interruptions from
+its operation counter. A pass earns credit only when both visits succeed.
+Pass rates use elapsed time from the first start through the last worker’s
+completion. The pass percentiles include all attempts. The capacity report
+counts only foreground operations over the whole phase, so standalone
+cleanup has zero requests. Database and process costs include the active
+workers. This report covers manually driven passes. Startup and shutdown
+of the scheduled loops can log additional operations outside these phases.
 
-An exploratory 12-client baseline encountered HTTP 429. Round robin
-balances starts but can leave more than eight outstanding requests from
-a principal on one host. The comparison uses eight clients to avoid
-that admission effect. The faster second
-run does not imply a speedup from cleanup. These short sequential samples
-include scheduling and warm-up effects.
+Each seeded table starts with 450 rows. The grant backlog consists of
+expired continuations. The OAuth backlog consists of expired interactions
+and revoked tokens just past 14 days of retention. For every row below,
+both stores reported six successes in six attempts. No rows remained.
 
-| Workload | Requests/s | p50 / p95 / p99 ms | OAuth / grant / publication commands | Open p95 ms | Peak lock waits |
+| Backlog and foreground work | Passes on A / B | Complete passes/s | Pass p50 / p95 / p99 ms | Drain by ms |
+| --- | --- | ---: | --- | ---: |
+| Grants only | 3 / 3 | 173.07 | 11.430 / 12.863 / 12.863 | 1,049 |
+| OAuth only | 3 / 3 | 165.08 | 11.036 / 14.071 / 14.071 | 1,045 |
+| Both | 3 / 3 | 165.83 | 11.246 / 13.619 / 13.619 | 1,048 |
+| Both during recovery, eight clients | 0 / 6 | 54.02 | 16.101 / 27.305 / 27.305 | 1,364 |
+| Both during rotation, ten clients | 3 / 3 | 111.85 | 13.331 / 27.468 / 27.468 | 1,484 |
+
+Drain times are wall-clock upper bounds through the final row counts.
+They include one second of seeded lag, setup and all foreground work.
+The controlled clock advances independently for rotation.
+[Scheduled cleanup](grant-storage.md#idle-cleanup) can wait up to a
+minute for the next regular pass. If any rows remain after six passes,
+the fixture records the counts and allows up to five separately reported
+single-worker passes of up to 100 deletions per table. It checks each
+additional pass and requires a complete drain.
+
+Three deliberate faults are separate from those measurements. Hiding
+the continuations table failed one grant visit. Hiding the token table
+failed one OAuth visit. In each case the other store succeeded, yielding
+zero complete passes out of two. Both stores succeeded on the next pass
+after restoration. For the interruption, worker A committed 100 continuation
+deletions before blocking on the interaction table. Cancellation interrupted
+OAuth, leaving 350 continuations, 450 interactions and 450 tokens, verified
+25 ms after setup began. Worker B took over during foreground traffic.
+
+Each mixed phase sent 114 calls and lists through the balancer across
+two workload principals, one delegated user and that user’s reference
+client. The rotation phase advanced the clock again, triggering one
+refresh and nine contention events.
+
+| Foreground clients and workers | Requests/s | Request p50 / p95 / p99 ms | OAuth / grant / publication commands | Open p95 ms | Peak lock waits |
 | --- | ---: | --- | --- | ---: | ---: |
-| Mixed baseline | 202 | 45.99 / 86.55 / 100.99 | 69 / 1,265 / 322 | 1.49 | 7 |
-| Mixed with six recovery sweeps | 233 | 43.03 / 68.58 / 72.30 | 117 / 1,325 / 478 | 1.05 | 7 |
+| Baseline, 8 clients | 312 | 32.25 / 51.46 / 59.56 | 69 / 1,265 / 322 | 1.00 | 7 |
+| Recovery, 8 clients and 1 worker | 343 | 29.81 / 44.43 / 49.38 | 117 / 1,325 / 478 | 0.78 | 7 |
+| Rotation, 10 clients and 2 workers | 242 | 28.66 / 249.59 / 265.35 | 117 / 1,565 / 530 | 0.81 | 9 |
 
-The combined phase advanced the clock again and ran 114 calls and lists
-across two workload principals, one delegated user and that user's
-reference client alongside six cleanup passes. With 12 concurrent clients
-it measured 205 operations/s including sweeps, p50 58.14 ms and p95
-165.89 ms. The two schemas recorded 117 OAuth, 1,583 grant and 532
-publication commands, with one rotation and 11 contention events.
-The backlog cleared within 1.599 seconds of seeded expiry.
+The tables show the first isolated run. In two further isolated runs,
+both stores again completed 30 of 30 visits across the five measured
+backlogs with no catch-up passes. Mixed rotation reached 113 and 130
+requests/s, with 44 and 46 complete passes/s. The corresponding drain
+bounds were 2,021 and 1,895 ms. Variation between runs limits what these
+numbers predict for another deployment.
+
+An earlier exploratory 12-client baseline encountered HTTP 429. Round
+robin balances starts but can leave more than eight outstanding requests
+from a principal on one host. The comparison uses eight foreground clients
+with and without recovery to avoid that admission effect. The faster
+second phase does not imply a speedup from cleanup. These short sequential
+samples include scheduling and warm-up effects.
 
 ### Failure and recovery sample
 
@@ -293,14 +334,14 @@ encounter stale pooled sockets and additional failed probes.
 
 | Fault | During failure | Recovery |
 | --- | --- | --- |
-| Collector stall | Both probes and eight reference calls completed in 1,085 ms | Drop counter observed 2,390 ms after release |
-| Spike at the caller limit | 16 stalled fixed calls, 32 of 32 additional calls returned 429. Independent managed call and probes completed within 101 ms | Outstanding calls and one fresh call completed in 6 ms |
-| Managed backend hang | One dispatch, cancellation and sanitized error in 5,012 ms | Fresh call completed in 25 ms |
-| Locked grant | Independent reference fixed call and probes completed by 25 ms. Managed call failed by 5,028 ms without dispatch | Ready in 14 ms, both calls complete in 64 ms |
-| OAuth token table removed | Two references returned 503 within 3 ms. Direct grant call worked | Ready in 4 ms, both calls complete in 32 ms |
-| Grants table removed | Both managed calls returned protocol errors within 8 ms without dispatch. Fixed reference call worked | Ready in 5 ms, both calls complete in 31 ms |
-| Both pools fully borrowed | Direct fixed call completed by 3 ms. Both readiness probes failed by 2,007 ms. Both references timed out waiting for a connection and returned 503 by 3,007 ms | Ready in 12 ms, both calls complete in 60 ms |
-| Primary terminated connections and refused new ones | Two reference 503s by 18 ms. Direct managed access failed closed and direct fixed access succeeded | Ready in 44 ms, both calls complete in 86 ms |
+| Collector stall | Both probes and eight reference calls completed in 339 ms | Drop counter observed 3,137 ms after release |
+| Spike at the caller limit | 16 stalled fixed calls, 32 of 32 additional calls returned 429. Independent managed call and probes completed within 100 ms | Outstanding calls and one fresh call completed in 7 ms |
+| Managed backend hang | One dispatch, cancellation and sanitized error in 5,004 ms | Fresh call completed in 22 ms |
+| Locked grant | Independent reference fixed call and probes completed by 28 ms. Managed call failed by 5,018 ms without dispatch | Ready in 6 ms, both calls complete in 46 ms |
+| OAuth token table removed | Two references returned 503 within 3 ms. Direct grant call worked | Ready in 7 ms, both calls complete in 48 ms |
+| Grants table removed | Both managed calls returned protocol errors within 8 ms without dispatch. Fixed reference call worked | Ready in 4 ms, both calls complete in 28 ms |
+| Both pools fully borrowed | Direct fixed call completed by 4 ms. Both readiness probes failed by 2,009 ms. Both references timed out waiting for a connection and returned 503 by 3,006 ms | Ready in 16 ms, both calls complete in 65 ms |
+| Primary terminated connections and refused new ones | Two reference 503s by 12 ms. Direct managed access failed closed and direct fixed access succeeded | Ready in 34 ms, both calls complete in 56 ms |
 
 Each fault and subsequent recovery has its own timer. Pool exhaustion
 measurements share one start time for the two reference requests, the
@@ -359,6 +400,6 @@ affected replicas unready while liveness continued. The isolation checks deliber
 test network. A production balancer should withdraw them. After revocation,
 disconnect and consumption of a pending login, the test stopped both
 writers, changed the fixed tool policy and verified both replacements
-sequentially in 239 ms. Neither the old access nor the newly denied tool
+sequentially in 195 ms. Neither the old access nor the newly denied tool
 reached the backend. The separate stale backup test exercises a restore
 into an isolated database, including a grant expired after backup.

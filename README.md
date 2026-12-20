@@ -148,6 +148,9 @@ For an SDK unpacked into the ignored `.dotnet/` directory, set
 Tests start real Kestrel and use Docker for disposable PostgreSQL instances.
 The [two-replica tests](docs/capacity.md#repeat-the-controlled-measurements)
 measure PostgreSQL resource use through Linux cgroup v2 inside the container.
+They report request rates separately from cleanup passes. Check the
+[per-store outcomes](docs/cleanup-sample.tsv) alongside the backlog counts
+in the [capacity report](docs/capacity-sample.tsv).
 Browser tests run installed Google Chrome headlessly via Playwright. To use
 Playwright's installed Chromium instead, set `MCPGATEWAY_BROWSER_CHANNEL=chromium`.
 The browser uses an isolated profile and maps the test HTTPS domains to loopback.

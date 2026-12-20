@@ -1,0 +1,10 @@
+phase	workerPasses	peakWorkers	foregroundOverlap	grants(attempt/success/fail/cancel)	OAuth	completePasses	seconds	completePerSecond	passMs(p50/p95/p99)
+grant fault	1/0	1	0	1/0/1/0	1/1/0/0	0	0.011991	0.00	11.599/11.599/11.599
+OAuth fault	0/1	1	0	1/1/0/0	1/0/1/0	0	0.009300	0.00	9.278/9.278/9.278
+fault recovery	1/0	1	0	1/1/0/0	1/1/0/0	1	0.010788	92.69	10.775/10.775/10.775
+grant cleanup	3/3	2	0	6/6/0/0	6/6/0/0	6	0.034668	173.07	11.430/12.863/12.863
+OAuth cleanup	3/3	2	0	6/6/0/0	6/6/0/0	6	0.036346	165.08	11.036/14.071/14.071
+both cleanup	3/3	2	0	6/6/0/0	6/6/0/0	6	0.036182	165.83	11.246/13.619/13.619
+interruption	1/0	1	0	1/1/0/0	1/0/0/1	0	0.019310	0.00	19.289/19.289/19.289
+mixed recovery	0/6	1	1	6/6/0/0	6/6/0/0	6	0.111063	54.02	16.101/27.305/27.305
+mixed rotation	3/3	2	1	6/6/0/0	6/6/0/0	6	0.053643	111.85	13.331/27.468/27.468
