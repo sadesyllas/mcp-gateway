@@ -113,15 +113,17 @@ outstanding browser forms, direct requests, login attempts and paging
 cursors. Restoring the previous order cannot revive them. Approvals for
 unchanged assignments survive. Restart login and relist tools after cutover.
 
-The first upgrade from client-only permissions requires fresh consent for
-each client. Usable provider grants keep their existing deadlines. A prefix
-or tool access change also requires approval again. No provider token is
-available to that client until it approves. Changing trust or credential
-ownership may instead require a full reconnect.
+Upgrading from any portal-bound grant format, including client-only
+permissions, requires the [offline named connection cutover](#named-connection-cutover).
+Every existing user must reconnect and grant access again. Roll back only
+to a binary compatible with named storage and scoped consent. Older hosts
+that understand mappings alone cannot enforce these permissions.
 
-Roll back configuration only on a mapping-aware host with the current
-database. Fence older binaries from the database, since they cannot enforce
-these permissions.
+After that cutover, a prefix or tool access change on one mapping requires
+fresh approval there. An otherwise usable shared grant keeps its deadlines
+and can be approved without another provider login. Other portals retain
+their access. Changing trust or credential ownership may require a full
+reconnect.
 
 ### Disable the last interactive portal
 

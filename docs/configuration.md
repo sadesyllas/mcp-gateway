@@ -337,8 +337,13 @@ that are empty, contain characters outside ASCII letters, digits, dot, dash
 and underscore, or exceed 128 characters including the effective prefix and `__` separator.
 If a backend repeats a name, all copies from that backend are excluded.
 Allow and deny entries match the original name exactly, including case.
-For two accounts on the same endpoint, use distinct backend files, IDs,
-codes and credentials. Assign each ID only to the intended portals.
+For two OAuth accounts under one trusted backend, select separate
+[connection names and prefixes](#portal-mappings), as in the
+[two-account example](../README.md#choose-the-tools-for-each-portal).
+Users choose the account at sign-in. Names alone do not guarantee different
+accounts. Use separate backend definitions and IDs when destinations, trust
+settings, provider registrations or header credentials must be independent.
+Assign each mapping only to the intended portals.
 
 Each list request runs up to four backend discoveries concurrently for up to
 30 seconds in total. Each backend also has its own `timeout`, `maxPages`,

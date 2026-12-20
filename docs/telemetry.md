@@ -59,8 +59,9 @@ caller-supplied IDs as untrusted. They confer no permissions.
 | `RefreshTakeover` | An expired lease was reclaimed. `Success` means the prior owner had not started the POST. `Uncertain` means the token may have rotated and must never be resubmitted. |
 | `Reconnect` | A tool call received [backend reconnection guidance](interactive.md#refresh-and-recovery). Check the affected provider independently of portal authorization. |
 | `Entra` or `ClientMetadata` with `Unavailable` or `Timeout` | Check the relevant HTTP dependency, DNS and TLS. |
-| `Skip` or `Withdraw` | Skipping gives no new access. Withdrawal removes access for this client across its sessions. |
-| `Disconnect` with `Success` | The shared grant and pending attempts were removed locally for all clients on this backend. |
+| `Skip` | Skipping gives no new access. |
+| `Withdraw` with `Success` | One client across its sessions or all clients on this portal lost access and pending sign-ins for the selected named connection. Both actions emit this event. Other portals keep access and the shared grant remains. |
+| `Disconnect` with `Success` | Local removal deleted the selected named connection, approvals and pending attempts for every client across portals. Other names on that backend remain independent. Check `ProviderRevocation` separately. |
 | `ProviderRevocation` | After local removal, `Rejected` or `Unavailable` means the provider refused revocation, did not advertise support or could not be contacted or verified. |
 | `BackendOAuth` with `InvalidBearer` | Check token type, positive lifetime and [opaque field requirements](interactive.md#connect-backends). Never log the token. |
 | `BackendOAuth` with `InvalidBinding` | Check the expected issuer and exact resource in the provider configuration. |
