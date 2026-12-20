@@ -248,6 +248,28 @@ discards its local database. It leaves the host files and Mac trust intact.
 Repeat validation and startup after configuration, path or credential changes.
 Use the same overrides during teardown as during startup.
 
+### Change an existing private deployment
+
+To retain the database across a change to protected bindings, follow
+[publication](grant-storage.md#publish-a-change). Stop the relay. Obtain
+`expected` from `scripts/local_https.py validate` against the complete,
+independently checked source. Use the existing project and verify the
+intended deployment mounts before continuing. Run each step separately.
+
+```zsh
+scripts/local_https.py drain --deployment
+scripts/local_https.py cleanup-preview --deployment --expected "$expected"
+# Check counts and set receipt from the preview before continuing.
+scripts/local_https.py cleanup-apply --deployment --expected "$expected" --receipt "$receipt"
+scripts/local_https.py cleanup-preview --deployment --expected "$expected"
+scripts/local_https.py up --deployment
+```
+
+Drain closes the tunnel and stops the portal while preserving PostgreSQL
+and its volume. The cleanup commands run a one-off portal without starting
+dependencies or publishing ports. Keep the project isolated if any step
+fails and use the [recovery instructions](grant-storage.md#publish-a-change).
+
 ### Host path overrides
 
 The launcher supplies these **host sources** to [Compose](../compose.https.yaml).

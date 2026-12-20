@@ -67,6 +67,38 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(result.returncode == 0, success, result.stderr)
         return result.stdout + result.stderr
 
+    def test_maintenance_keeps_existing_project_and_database(self):
+        graph, receipt = "A" * 64, "B" * 64
+
+        def invoke(*args):
+            return subprocess.run([SCRIPT, *args], env=self.env, capture_output=True)
+
+        self.assertNotEqual(0, invoke("drain", "--deployment").returncode)
+        self.assertFalse((self.new / "project").exists())
+        self.cli("migrate")
+        self.cli("prepare")
+        tls = self.new.parent.parent / "atlassian-mcp"
+        tls.mkdir(exist_ok=True)
+        certificate(tls, "portal")
+        docker = self.new / "docker"
+        docker.write_text('#!/bin/sh\necho "$@"\n')
+        docker.chmod(0o700)
+        self.env["PATH"] = str(self.new) + os.pathsep + self.env["PATH"]
+        before = snapshot(self.new)
+        self.assertNotEqual(0, invoke("cleanup-preview", "--expected", graph).returncode)
+        self.assertNotEqual(0, invoke("cleanup-apply", "--deployment", "--expected", graph).returncode)
+        for args, expected in [
+            (["drain"], "stop -t 75 portal"),
+            (["cleanup-preview", "--expected", graph], "portal --cleanup-preview " + graph),
+            (["cleanup-apply", "--expected", graph, "--receipt", receipt], f"portal --cleanup-apply {graph} {receipt}"),
+        ]:
+            result = invoke(*args, "--deployment")
+            self.assertEqual(0, result.returncode, result.stderr)
+            self.assertIn(b"-p " + before[Path("project")], result.stdout)
+            self.assertTrue(result.stdout.decode().strip().endswith(expected))
+            self.assertNotIn(b"--volumes", result.stdout)
+        self.assertEqual(before, snapshot(self.new))
+
     def test_existing_installation_preserves_both_projects_and_credentials(self):
         old_home = self.old.parent.with_name(".mcpkoskino")
         self.old.parent.rename(old_home)

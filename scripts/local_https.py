@@ -240,9 +240,18 @@ def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["home", "migrate", "new-project", "prepare", "save-proxy", "save-workload",
-                                           "validate", "up", "down"])
+                                           "validate", "up", "down", "drain", "cleanup-preview", "cleanup-apply"])
+    parser.add_argument("--expected", help="Graph fingerprint from independent validation.")
+    parser.add_argument("--receipt", help="Receipt for the drained database and intended graph.")
     parser.add_argument("--deployment", action="store_true", help="Use the normal image and separately prepared private mounts.")
     args = parser.parse_args()
+    maintenance = args.action in ("drain", "cleanup-preview", "cleanup-apply")
+    if maintenance and not args.deployment:
+        parser.error("Maintenance requires --deployment and the existing project.")
+    for value, required, name in ((args.expected, args.action.startswith("cleanup-"), "--expected"),
+                                  (args.receipt, args.action == "cleanup-apply", "--receipt")):
+        if required != (value is not None) or value is not None and not re.fullmatch("[0-9A-F]{64}", value):
+            parser.error(f"Check {name} for this action.")
     if args.action == "home":
         require_home()
         print(HOME)
@@ -253,7 +262,16 @@ def main():
     if controlled:
         return (up if args.action == "up" else down)(LOCAL)
     check_paths()
-    if args.action == "migrate":
+    if maintenance:
+        project_id(DEPLOYMENT)
+        if args.action == "drain":
+            stop_forward(DEPLOYMENT)
+            compose(DEPLOYMENT, "stop", "-t", "75", "portal")
+        else:
+            check_return(CONFIG, TLS)
+            compose(DEPLOYMENT, "run", "--build", "--no-deps", "--rm", "-T", "portal",
+                    "--" + args.action, args.expected, *([args.receipt] if args.receipt else []))
+    elif args.action == "migrate":
         if CONFIG != DEPLOYMENT / "config" or SECRETS != DEPLOYMENT / "secrets":
             raise SystemExit("Migrate the whole profile before overriding individual directories.")
         if (LEGACY / "project").exists():

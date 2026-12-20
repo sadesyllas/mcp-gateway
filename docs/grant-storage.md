@@ -147,6 +147,7 @@ dotnet MCPGateway.Portal.Host.dll --cleanup-apply "$expected" "$receipt" --Confi
 With Compose, use the same project, mounts and image as the deployment.
 Keep PostgreSQL running. Replace `dotnet MCPGateway.Portal.Host.dll` with
 `docker compose run --rm --no-deps -T portal` and use the container paths.
+For local HTTPS see the [launcher commands](local-https.md#change-an-existing-private-deployment).
 
 Preview uses a read-only snapshot. Apply commits a pending marker, then
 rechecks and retires local state in batches of at most 100 records per
