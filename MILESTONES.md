@@ -4,10 +4,10 @@
 
 ## Current work
 
-- **Milestone:** Ad hoc — shared backend return telemetry
-- **Next action:** Reviewer: independently review the [shared return telemetry fix](docs/telemetry.md#interpret-the-signals) with `spec-review`, then pause before M15.
+- **Milestone:** M15 — Animated portal screens with custom Rive artwork (paused before starting).
+- **Next action:** Wait for the user to resume `spec-iterate` before assigning M15 to `spec-exec`.
 - **Blocker:** None.
-- **Verification:** Focused Linux Release `dotnet test` passed 8/8, including [four return telemetry cases](tests/MCPGateway.Portal.Host.Tests/OAuthTests.Telemetry.cs). Both cross-origin cases reproduced the false `Link Error` before the fix. Docker inventory unchanged.
+- **Verification:** The [ad hoc shared return telemetry fix](docs/telemetry.md#interpret-the-signals) at `40ad992` passed independent review and 11/11 focused Linux Release tests. Both redirects reported `Callback Success`. Only terminal returns emitted a backend-tagged `Link`.
 
 ## Tracking
 
