@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11d1 — Rename the application to MCPGateway
-- **Next action:** Use `spec-exec` to implement the rename and verify the upgrade from M11d.
+- **Next action:** Reviewer: review M11d1 with `spec-review`.
 - **Blocker:** None for M11d1. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
-- **Verification:** M11d passed review through `a3524f7`. All 474 Release tests, formatting, dependency checks, 7 schema tests, 18 Python tests and Colima smoke checks passed. Independent checks verified the [R50 fix](REVIEW.md#r50--malformed-provider-metadata-can-retire-valid-grants). Live sign-in remains in M14.
+- **Verification:** `023b18d` passed 474 Release tests in isolation, format and package checks, 7 schema and 22 Python tests, Colima smoke and [populated M11d upgrades](docs/rename.md#verification). Docker returned to baseline. Name and link audits passed.
 
 ## Tracking
 
@@ -32,7 +32,7 @@
 | M11b | Portal mappings and tool policy | ✅ | ✅ | ✅ |
 | M11c | Common Entra return and browser handoff | ✅ | ✅ | ✅ |
 | M11d | Shared backend returns and registration binding | ✅ | ✅ | ✅ |
-| M11d1 | Rename the application to MCPGateway | ⬜ | ⬜ | ⬜ |
+| M11d1 | Rename the application to MCPGateway | ✅ | ✅ | ⬜ |
 | M11e | Named connections and portal permissions | ⬜ | ⬜ | ⬜ |
 | M11f | Browser transaction isolation | ⬜ | ⬜ | ⬜ |
 | M11g | Database cleanup after redeployment and expiry | ⬜ | ⬜ | ⬜ |
