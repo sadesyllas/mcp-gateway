@@ -104,9 +104,11 @@ Use the check below for each phase. Only the ordinary `--check call` above
 (the default) invokes a tool. All other checks list only. Leave authorization
 and consent to the user. Never paste the browser URL, callback or output into
 chat. If the user is available, also overlap two login tabs for different
-clients. Verify that each shows the expected portal and client and that
-**Finish** returns to the matching client. Never authorize a different
-client to resolve a timeout.
+clients. Leave the first wizard open until the second displays its own
+client. Verify that each shows the expected portal and client and that
+**Finish** returns to the matching client. A client can time out before
+the portal does. In the supervised run Claude Code stopped waiting after
+five minutes. Start a fresh login for that client if necessary.
 
 1. Before connecting, run `python3 tests/https/cloudflare.py --client-id python --check skip`.
    Sign in through the common Entra return, choose **Skip**, then **Finish**.
@@ -114,10 +116,16 @@ client to resolve a timeout.
 2. Connect with the default check above. Use the other [registered clients](client-verification.md#exercise-each-client)
    in separate disposable profiles. Check Skip before each client's first
    approval. Approve the retained connection explicitly on the next login.
-   Verify the exact filtered list each time access is granted.
+   Verify the exact filtered list each time access is granted. If a
+   status-only command hides the list, record that limitation and check
+   the portal's discovery and list outcomes separately. A Connected
+   indicator alone cannot verify the catalog.
 3. To [verify refresh](interactive.md#refresh-and-recovery), leave the stack,
    session cap and storage TTL unchanged. Stop client activity until the
-   provider access token expires naturally. Start a fresh portal login with
+   provider access token expires naturally. The Connections screen can
+   report **Access token expired. Refreshes on next use.** The stored
+   grant's retention deadline is a separate limit. Do not inspect
+   credentials to determine the access lifetime. Start a fresh portal login with
    `python3 tests/https/cloudflare.py --client-id python --check list`.
    Choose **Keep** and **Finish**. Require the exact list and a successful
    `Refresh` event. If refresh was withheld, verify loss of access instead,

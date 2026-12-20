@@ -123,9 +123,8 @@ and test profiles never enter system trust or a real client profile.
 Allow space for the SDK image and caches. The script removes its temporary
 container and downloaded archives on exit.
 
-The [supervised independent client](cloudflare.md#supervised-verification-on-2026-12-20)
-verified personal OAuth through the current shared return. Fresh checks
-with the target CLIs and the remaining grant lifecycle checks are pending.
+See the [supervised results](#live-tenant-checks-on-2026-12-20) for personal
+OAuth through the current shared return.
 The [optional Atlassian trial](atlassian.md) remains unverified separately.
 
 ## Controlled browser coverage
@@ -144,6 +143,37 @@ the browser and portal behavior independently of live registration and trust.
 | 1 | [Sequential wizard](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.Wizard.cs) separating two clients, users, portals and multiple backends at one endpoint. |
 | 1 | [Named connections](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.Named.cs) with explicit consent and one cross-portal refresh. |
 | 1 | [Stalled connection](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.BrowserIsolation.cs) with independent Keep, Finish and code redemption in four other tabs across two owners and portals. |
+
+The named browser case mapped the same controlled backend twice in each
+portal. `default` and `work` used different credentials, prefixes and filters.
+West showed no tools after Skip. Approval gave it `west__read` and
+`office__read`. The two portals refreshed `default` only once. Removing
+one portal's access, replacing the default connection and disconnecting it
+left `work` usable. A [loader check](../tests/schema/loader.test.mjs)
+rejected two mappings of the same backend and name in one portal, even
+with different prefixes.
+
+## Live tenant checks on 2026-12-20
+
+The user signed into Entra through the shared return on a disposable Colima
+deployment. The [independent client](cloudflare.md#supervised-verification-on-2026-12-20)
+established the personal Cloudflare connection. Both Linux arm64 CLIs used
+their public pre-registrations, S256 and separate disposable profiles on
+an internal Docker network. A loopback launcher handed each CLI its own
+matching browser return in `--no-browser` mode. No model turn ran.
+
+| Client | Live evidence |
+| --- | --- |
+| CPython 3.14.6 standard library, MCP 2026-07-28 | Skip returned an empty list. Connecting with Minimal returned the exact three allowed tools and one successful read-only call. Keep returned the same list. |
+| Codex CLI 0.172.0 | Skip returned OAuth status with zero tools. After approval of the existing connection, app-server verified the exact list and one successful `cf__whoami` call. |
+| Claude Code 2.1.332 | After Skip, `mcp get` reported Connected. The portal recorded a successful list without access to the backend. |
+
+The CLI status commands did not report the negotiated protocol. See the
+[isolated matrix](#isolated-workload-matrix) for the versions observed in
+controlled sessions. The first paired logins finished sequentially. A
+second unused Claude login timed out while waiting for the browser.
+Overlapping sign-ins, Claude approval and the grant lifecycle checks
+remain outstanding.
 
 ## Controlled evidence on 2026-12-18
 
