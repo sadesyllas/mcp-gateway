@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11d1 — Rename the application to MCPGateway
-- **Next action:** Use `spec-exec` to fix and test [R51–R54](REVIEW.md#m11d1--rename-the-application-to-mcpgateway), then request M11d1 re-review.
-- **Blocker:** M11d1 project selection and validation findings. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
-- **Verification:** Review of `837f98a` passed a clean Release build, format, 117 targeted .NET tests, 22 Python tests and 3 editor checks. Temporary profiles and Colima reproduced [R51–R54](REVIEW.md#m11d1--rename-the-application-to-mcpgateway). Images and volumes returned to baseline.
+- **Next action:** Reviewer: re-review M11d1 and verify [R51–R54](REVIEW.md#m11d1--rename-the-application-to-mcpgateway) with `spec-review`.
+- **Blocker:** None for M11d1. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
+- **Verification:** `59a9ca7` passed 474 Release, 7 schema, 24 Python and 2 populated upgrade tests, formatting and package checks. Colima verified profile recovery, override and volume reuse, scoped teardown and launcher validation. Name and link audits passed.
 
 ## Tracking
 
