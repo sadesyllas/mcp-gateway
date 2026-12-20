@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11g — Database cleanup after redeployment and expiry
-- **Next action:** Confirm concurrent cleanup and admission behavior with the full non-browser suite.
+- **Next action:** Reviewer: review M11g with spec-review
 - **Blocker:** None. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) remains open for M12.
-- **Verification:** 17 Python and 7 schema checks passed. Rerunning the Linux suite after tightening concurrent cleanup and observing a broken pipe on an oversized POST.
+- **Verification:** Linux Release, format, package checks, 532 non-browser .NET tests, 17 Python tests, 7 schema checks and telemetry scan passed. Ten browser cases deferred to M14.
 
 ## Tracking
 
@@ -35,7 +35,7 @@
 | M11d1 | Rename the application to MCPGateway | ✅ | ✅ | ✅ |
 | M11e | Named connections and portal permissions | ✅ | ✅ | ✅ |
 | M11f | Browser transaction isolation | ✅ | ✅ | ✅ |
-| M11g | Database cleanup after redeployment and expiry | ⬜ | ⬜ | ⬜ |
+| M11g | Database cleanup after redeployment and expiry | ✅ | ✅ | ⬜ |
 | M12 | Replica resilience and capacity | ✅ | ✅ | ⬜ |
 | M13 | Docker and OpenShift delivery | ⬜ | ⬜ | ⬜ |
 | M14 | Client and operator acceptance | ⬜ | ⬜ | ⬜ |
