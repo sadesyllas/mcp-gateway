@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M12 — Replica resilience and capacity
-- **Next action:** Use spec-exec to resume the [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) fix under [B005](DECISIONS.md), then repeat the capacity and fault matrix before independent review.
+- **Next action:** Implement the revised [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) admission bounds and measure both cleanup workloads under contention.
 - **Blocker:** None.
-- **Verification:** M11g passed independent review at `45f68be`. Linux Release, format, packages, 538 non-browser .NET tests, 8 supplemental PostgreSQL checks, 17 Python tests, 7 schema checks and telemetry scan passed. [Ten browser cases](README.md#verify-from-source) deferred to M14.
+- **Verification:** Earlier capacity results predate named connections, revised locking and cleanup. Rerun M12 verification.
 
 ## Tracking
 
@@ -36,7 +36,7 @@
 | M11e | Named connections and portal permissions | ✅ | ✅ | ✅ |
 | M11f | Browser transaction isolation | ✅ | ✅ | ✅ |
 | M11g | Database cleanup after redeployment and expiry | ✅ | ✅ | ✅ |
-| M12 | Replica resilience and capacity | ✅ | ✅ | ⬜ |
+| M12 | Replica resilience and capacity | ⬜ | ⬜ | ⬜ |
 | M13 | Docker and OpenShift delivery | ⬜ | ⬜ | ⬜ |
 | M14 | Client and operator acceptance | ⬜ | ⬜ | ⬜ |
 | M15 | Animated portal screens with custom Rive artwork | ⬜ | ⬜ | ⬜ |
