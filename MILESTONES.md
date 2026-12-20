@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11e — Named connections and portal permissions
-- **Next action:** Rerun Linux verification after updating fixtures that convert the OAuth example to headers.
+- **Next action:** Reviewer: review M11e with spec-review.
 - **Blocker:** None for M11e. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
-- **Verification:** Named browser, grant, upgrade and schema checks passed. The full run caught an OAuth-only field in a header fixture.
+- **Verification:** Linux Release at `a1b6238` passed 479 tests, seven schema checks, format and package checks. The telemetry test that missed a span passed in isolation and on the full rerun. Docker inventory restored.
 
 ## Tracking
 
@@ -33,7 +33,7 @@
 | M11c | Common Entra return and browser handoff | ✅ | ✅ | ✅ |
 | M11d | Shared backend returns and registration binding | ✅ | ✅ | ✅ |
 | M11d1 | Rename the application to MCPGateway | ✅ | ✅ | ✅ |
-| M11e | Named connections and portal permissions | ⬜ | ⬜ | ⬜ |
+| M11e | Named connections and portal permissions | ✅ | ✅ | ⬜ |
 | M11f | Browser transaction isolation | ⬜ | ⬜ | ⬜ |
 | M11g | Database cleanup after redeployment and expiry | ⬜ | ⬜ | ⬜ |
 | M12 | Replica resilience and capacity | ✅ | ✅ | ⬜ |
