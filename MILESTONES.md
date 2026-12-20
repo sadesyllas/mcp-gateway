@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** Ad hoc — shared backend return telemetry
-- **Next action:** `spec-exec` to correct the [misleading intermediate Link event](docs/telemetry.md#interpret-the-signals). Obtain independent review, then pause before M15.
+- **Next action:** Reviewer: independently review the [shared return telemetry fix](docs/telemetry.md#interpret-the-signals) with `spec-review`, then pause before M15.
 - **Blocker:** None.
-- **Verification:** M14 passed review at `46c8679`. Verified [R66 and R67](REVIEW.md#m14--client-and-operator-acceptance), five storage checks and [supervised evidence](docs/cloudflare.md#supervised-verification-on-2026-12-20). The unfiltered 555/555 result at `4343b13` applies to the unchanged code.
+- **Verification:** Focused Linux Release `dotnet test` passed 8/8, including [four return telemetry cases](tests/MCPGateway.Portal.Host.Tests/OAuthTests.Telemetry.cs). Both cross-origin cases reproduced the false `Link Error` before the fix. Docker inventory unchanged.
 
 ## Tracking
 

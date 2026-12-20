@@ -437,7 +437,6 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
             return;
 
         var auth = (BackendAuthentication.OAuth)backend.Auth;
-        using var link = PortalTelemetry.Begin(Operation.Link, backend: backend);
         var resuming = flow.Stage == ProviderHandoff.BackendResume;
         var valid = resuming || ValidResponse(http.Request, discovered, auth.Issuer);
         var code = resuming ? step.Code : http.Request.Query["code"].FirstOrDefault();
@@ -451,6 +450,9 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
                 ProviderHandoff.BackendResume);
             return;
         }
+
+        // Callback covers the redirect. Only the terminal request can report a link outcome.
+        using var link = PortalTelemetry.Begin(Operation.Link, backend: backend);
         if (await grant.TakeAsync(step.Browser, step.Login, ct) is not { } transaction)
             return;
         var receipt = RandomValue();
