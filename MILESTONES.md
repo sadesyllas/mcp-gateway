@@ -4,10 +4,10 @@
 
 ## Current work
 
-- **Milestone:** M14 — Client and operator acceptance
-- **Next action:** Reviewer to verify [R66 and R67](REVIEW.md#m14--client-and-operator-acceptance) and re-review M14 with `spec-review`.
+- **Milestone:** Ad hoc — shared backend return telemetry
+- **Next action:** `spec-exec` to correct the [misleading intermediate Link event](docs/telemetry.md#interpret-the-signals). Obtain independent review, then pause before M15.
 - **Blocker:** None.
-- **Verification:** Matched the local redirect and D055 against [supervised evidence](docs/cloudflare.md#supervised-verification-on-2026-12-20). All five [storage commands](docs/grant-storage.md#verification) passed in fresh shells, including the stalled grant and four shared registration cases. Docker returned to baseline. The unfiltered 555/555 result at `4343b13` still applies to unchanged code.
+- **Verification:** M14 passed review at `46c8679`. Verified [R66 and R67](REVIEW.md#m14--client-and-operator-acceptance), five storage checks and [supervised evidence](docs/cloudflare.md#supervised-verification-on-2026-12-20). The unfiltered 555/555 result at `4343b13` applies to the unchanged code.
 
 ## Tracking
 
@@ -38,7 +38,7 @@
 | M11g | Database cleanup after redeployment and expiry | ✅ | ✅ | ✅ |
 | M12 | Replica resilience and capacity | ✅ | ✅ | ✅ |
 | M13 | Docker and OpenShift delivery | ✅ | ✅ | ✅ |
-| M14 | Client and operator acceptance | ✅ | ✅ | ⬜ |
+| M14 | Client and operator acceptance | ✅ | ✅ | ✅ |
 | M15 | Animated portal screens with custom Rive artwork | ⬜ | ⬜ | ⬜ |
 | M16 | Illustrated README and operator runbook | ⬜ | ⬜ | ⬜ |
 

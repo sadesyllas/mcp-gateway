@@ -1,9 +1,9 @@
 # REVIEW — open and resolved findings
 
-> **Open findings** [R66 and R67](#m14--client-and-operator-acceptance) in M14.
-> The thirty-three resolved findings remain under [D040](DECISIONS.md), including [R58](#m11f--browser-transaction-isolation), closed as an accepted limitation.
+> **Open findings** None.
+> The thirty-five resolved findings remain under [D040](DECISIONS.md), including [R58](#m11f--browser-transaction-isolation), closed as an accepted limitation.
 
-**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `a7bd022`, M11g through `45f68be`, M12 through `3326617`, M13 through `6776494`, M14 through `4343b13`
+**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `a7bd022`, M11g through `45f68be`, M12 through `3326617`, M13 through `6776494`, M14 through `46c8679`
 **Reviewer:** Codex
 **Date:** 2026-12-20
 
@@ -301,14 +301,14 @@
 
 - **Severity:** minor
 - **Where:** `docs/local-https.md:6–10`, `DECISIONS.md` D055
-- **Problem:** Both places say live verification is outstanding. The [supervised trial](docs/cloudflare.md#supervised-verification-on-2026-12-20) completed sign-in through the registered shared return, the original client redirect and authenticated listing. Operators following the local instructions get conflicting accounts of which redirect worked.
-- **Resolution:** Align the local guide and D055's verification note with the dated evidence, preserving the user's registration decision. Keep synthetic setup checks distinct from the supervised result. Check the links and status against B010 without repeating a live login.
-- **Status:** open
+- **Problem:** The setup guide and D055 still described live verification as outstanding after the supervised trial succeeded.
+- **Resolution:** Checked both links and the exact Web redirect against B010 and the [supervised trial](docs/cloudflare.md#supervised-verification-on-2026-12-20). The local guide now distinguishes the synthetic test from the verified live sign-in, client return and authenticated list.
+- **Status:** resolved
 
 ### R67 — Storage verification still uses the retired browser exclusions
 
 - **Severity:** minor
 - **Where:** `docs/grant-storage.md:442–449,458–464`, `README.md:177–190`
-- **Problem:** The storage guide tells readers to reuse a Bash array the README no longer defines. Reusing the earlier populated array drops five cases matching `*Grant*` from the current suite, including the stalled connection test and the four shared registration cases. The stall case would also disappear from the suggested browser isolation check.
-- **Resolution:** Remove the obsolete prerequisite and exclusion arguments. Verify that the targeted storage commands stand alone in a fresh shell and cover these cases, while the README continues to run the full suite unfiltered.
-- **Status:** open
+- **Problem:** The storage guide referenced a retired Bash array. Reusing it excluded the stalled connection and four shared registration cases from the grant check.
+- **Resolution:** Matched the five [standalone commands](docs/grant-storage.md#verification) to the fresh-shell runs and the independent unfiltered suite. Grant, cleanup, refresh, isolation and deadline checks passed 57, 18, 66, 23 and 23 cases respectively. The grant check included all five affected cases and the isolation check included the stall. The README runs all 555 tests without filters.
+- **Status:** resolved
