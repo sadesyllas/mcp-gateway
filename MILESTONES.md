@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11f — Browser transaction isolation
-- **Next action:** Reviewer: review M11f with spec-review. Recheck [R58 and R59](REVIEW.md#m11f--browser-transaction-isolation) at `3115ce0`.
+- **Next action:** Use spec-exec to fix [R58](REVIEW.md#m11f--browser-transaction-isolation) on the shared callback origin, then request independent re-review.
 - **Blocker:** None. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) remains open for M12.
-- **Verification:** Linux Release build, format, package checks, 515 non-browser tests, 213 repeat cases, seven schema checks and three local probe tests passed. [Ten Playwright cases](README.md#verify-from-source) deferred to M14.
+- **Verification:** Re-review of `5db30c9` reproduced R58 on two replicas and closed R59. Linux Release build, format, package checks, 515 non-browser tests, 213 repeats, seven schema checks and three local probes passed. [Ten Playwright cases](README.md#verify-from-source) deferred to M14.
 
 ## Tracking
 

@@ -1,9 +1,9 @@
 # REVIEW — open and resolved findings
 
-> **Open findings** [R58 and R59](#m11f--browser-transaction-isolation) for M11f and [R45](#r45--slow-grant-checks-can-occupy-every-reference-slot) for M12.
-> The twenty-four resolved findings remain under [D040](DECISIONS.md).
+> **Open findings** [R58](#m11f--browser-transaction-isolation) for M11f and [R45](#r45--slow-grant-checks-can-occupy-every-reference-slot) for M12.
+> The twenty-five resolved findings remain under [D040](DECISIONS.md).
 
-**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `78c379e`, M12 through `718c0e9`
+**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `5db30c9`, M12 through `718c0e9`
 **Reviewer:** Codex
 **Date:** 2026-12-20
 
@@ -193,21 +193,21 @@
 
 ## M11f — Browser transaction isolation
 
-### R58 — Browser changes commit after authority expires during the final write
+### R58 — Shared callback origin redirects to the provider after the login expires
 
 - **Severity:** major
-- **Where:** `src/Libraries/MCPGateway.OAuth/BackendWizard.cs:340–364,463–474`, `src/Libraries/MCPGateway.OAuth/ConnectionsPage.cs:152–169`, `src/Libraries/MCPGateway.OAuth/InteractionStore.cs:64–102`, `src/Libraries/MCPGateway.Grants/PostgresGrant.cs:384–391`
-- **Problem:** The grant and browser checks precede potentially blocking writes to `Interactions`. With two replicas, I held the cancellation cutoff insert and advanced the clock by four seconds, crossing the browser's authority deadline. Withdrawal, portal removal, disconnect and logout returned 200 and took effect. A callback returned 302 and installed a new approved credential. Separately, moving from second 298 to 301 of the old grant's five-minute TTL during that insert also allowed replacement. Delaying the provider state insert over the same boundary returned a provider redirect with an expired login.
-- **Resolution:** Check all applicable authority, interaction, login and grant deadlines together after the last blocking write and before commit. Roll back stale changes across both schemas and withhold redirects, session changes and provider revocation on failure. Repeat these barriers with controlled clocks, including successful in-time controls. Preserve one-use behavior, scoped cancellation and independent progress.
+- **Where:** `src/Libraries/MCPGateway.OAuth/BackendWizard.cs:343–359,405–420`, `src/Libraries/MCPGateway.OAuth/ProviderHandoff.cs:47–57,156–178`, `src/Libraries/MCPGateway.OAuth/InteractionStore.Returns.cs:13–39`, `docs/grant-storage.md:212–218`
+- **Problem:** The new final check passes all 16 expiry and in-time cases, including same-origin Connect. With a shared callback origin, the initiating transaction saves only the first handoff. The later `/backend/challenge` request loses the login and grant deadlines and commits provider state without a final check. On two replicas with a 25-second grant TTL, I held that insert in PostgreSQL two seconds before expiry. Advancing the clock four seconds produced HTTP 302 even though the grant had expired. Advancing one second at the same barrier correctly redirected.
+- **Resolution:** Preserve the applicable deadlines across the shared handoff and check them after the provider state insert, before commit. On expiry roll back that write, withhold the redirect and keep consumed handles single use. Add the paired shared-origin cases to the existing two-replica barrier tests and verify the stored state, redirect and replay outcomes.
 - **Status:** open
 
 ### R59 — A timed-out callback still appears as a pending sign-in
 
 - **Severity:** minor
-- **Where:** `src/Libraries/MCPGateway.OAuth/BackendWizard.cs:447–488`, `src/Libraries/MCPGateway.Grants/PostgresGrant.cs:84–90,114–120,182–190`
+- **Where:** `src/Libraries/MCPGateway.OAuth/BackendWizard.cs:489–547`, `src/Libraries/MCPGateway.Grants/PostgresGrant.cs:107–133`, `tests/MCPGateway.Portal.Host.Tests/OAuthTests.BrowserDeadlines.cs:112–144`
 - **Problem:** After a successful provider exchange, locking the existing `connection:` cutoff row through the command timeout caused HTTP 503. The prior grant survived and replay returned 400. Even after releasing the lock, one claimed login remained in `backend_auth.logins` and Connections on the other replica still counted it in the removal impact. The browser has no usable return for this attempt.
-- **Resolution:** Retire the failed attempt's own receipt after rollback when storage is available, with bounded cleanup and no exchange retry. Repeat the cutoff timeout with another pending sign-in and verify the failed attempt disappears, the other attempt and original approvals survive, and replay cannot exchange or commit.
-- **Status:** open
+- **Resolution:** Verified that rollback precedes cleanup of the exact claim with a separate one-second budget. After a cutoff timeout only the independent attempt remained in PostgreSQL and on the other replica's Connections page. It accepted a decline. The original approval and grant version survived, and replay returned 400 without repeating the exchange.
+- **Status:** resolved
 
 ## M12 — Replica resilience and capacity
 
