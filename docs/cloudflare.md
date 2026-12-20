@@ -141,8 +141,12 @@ five minutes. Start a fresh login for that client if necessary.
 5. Run `python3 tests/https/cloudflare.py --client-id python --check disconnect`.
    Reconnect and verify the list. Stay signed in, open
    [Connections](https://atlassian-mcp.mcpkoskino.test/connections) in the same
-   browser and review the impact of **Disconnect all clients**. Confirm only
-   for this trial connection. Press Return before the new TTL elapses.
+   browser and sign into Entra if prompted. Review the affected portals and
+   clients for `cloudflare/default`. Only the trial's `oauth:python` client
+   should have access. **Disconnect all clients from cloudflare/default
+   globally** takes effect when selected. Choose it only if the scope is
+   correct. Look for **Disconnected locally for all clients.** Keep the
+   portal session active and press Return before the new TTL elapses.
    Require an empty list and a successful `Disconnect` event. Check
    `ProviderRevocation` separately. Local disconnect can succeed even when
    provider revocation fails.
@@ -269,6 +273,28 @@ login, **Keep** and **Finish**. The first list recorded one successful
 refresh before successful backend discovery. The independent client
 verified all three permitted tools. There was no new Cloudflare sign-in
 or tool invocation. The provider's exact token lifetime remains unknown.
+
+### Short grant on 2026-12-20
+
+After teardown of the default project, a separate deployment with a
+ten-minute `storageTtl` used the same permission limits. The independent
+client received exactly the three allowed tools. After more than ten
+minutes idle the same portal session received a successful empty list.
+The portal recorded one token exchange and two successful authenticated
+lists. The second list lost backend access without ending the portal session.
+
+The user reconnected at 22:15 UTC. The client verified the same three tools.
+From Connections the user disconnected `cloudflare/default` across all
+clients. At 22:18 UTC the portal had recorded one successful disconnect
+and one successful provider revocation request. The client verified an
+empty list on the same session, more than seven minutes before the new
+grant's storage deadline. Neither short-grant check invoked a tool.
+
+The short trial's 1,796 structured portal events passed the credential
+marker and property checks. Both disposable deployments were removed.
+The local trial listeners closed and the Docker inventory returned to
+its starting state. Local teardown does not delete provider registrations
+or remove the independent Mac HTTPS installation.
 
 ## Verification on 2026-12-19
 

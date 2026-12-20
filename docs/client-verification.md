@@ -177,8 +177,11 @@ either client finished. Claude approval and Finish completed first.
 Python Keep and Finish then returned the exact filtered list. Each client
 received its own return. Neither required a new Cloudflare authorization
 or triggered refresh. A later [Keep and list](cloudflare.md#refresh-on-2026-12-20)
-triggered exactly one successful refresh. The short grant trial remains
-outstanding.
+triggered exactly one successful refresh. In the [short grant trial](cloudflare.md#short-grant-on-2026-12-20)
+the independent client verified loss of access after expiry, successful
+reconnection and loss of access immediately after global disconnect.
+Both empty lists were successful authenticated responses. These lifecycle
+checks used the independent client only.
 
 ## Controlled evidence on 2026-12-18
 

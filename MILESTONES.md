@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M14 — Client and operator acceptance
-- **Next action:** Implementer to switch from the default project to the [separate short trial](docs/cloudflare.md#supervised-acceptance) for expiry, reconnect and disconnect.
-- **Blocker:** [B010](DECISIONS.md) requires user participation. Wait for confirmation that the relay has stopped before switching.
-- **Verification:** Linux Release, format, dependencies and 555/555 tests passed at `618aca5`, including [ten browser cases](docs/client-verification.md#controlled-browser-coverage). [Live client checks](docs/client-verification.md#live-tenant-checks-on-2026-12-20) included overlapping logins. [Natural refresh](docs/cloudflare.md#refresh-on-2026-12-20) and exact list passed.
+- **Next action:** Reviewer to review M14 with `spec-review`.
+- **Blocker:** None. [B010](DECISIONS.md) resolved.
+- **Verification:** Release, format, dependency and unfiltered 555/555 checks passed at `618aca5`, including [ten browser cases](docs/client-verification.md#controlled-browser-coverage). [Live clients](docs/client-verification.md#live-tenant-checks-on-2026-12-20), [both grant trials](docs/cloudflare.md#supervised-verification-on-2026-12-20), workload fixture, delivery, restore, 27 Python and 8 schema checks passed. Docker returned to baseline.
 
 ## Tracking
 
@@ -38,7 +38,7 @@
 | M11g | Database cleanup after redeployment and expiry | ✅ | ✅ | ✅ |
 | M12 | Replica resilience and capacity | ✅ | ✅ | ✅ |
 | M13 | Docker and OpenShift delivery | ✅ | ✅ | ✅ |
-| M14 | Client and operator acceptance | ⬜ | ⬜ | ⬜ |
+| M14 | Client and operator acceptance | ✅ | ✅ | ⬜ |
 | M15 | Animated portal screens with custom Rive artwork | ⬜ | ⬜ | ⬜ |
 | M16 | Illustrated README and operator runbook | ⬜ | ⬜ | ⬜ |
 
