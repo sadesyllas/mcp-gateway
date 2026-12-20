@@ -123,10 +123,9 @@ and test profiles never enter system trust or a real client profile.
 Allow space for the SDK image and caches. The script removes its temporary
 container and downloaded archives on exit.
 
-The [controlled browser checks](#controlled-browser-coverage) and the older
-[live tenant results](#live-tenant-checks-on-2026-12-19) do not verify
-personal OAuth through the current common callback. Fresh supervised
-Entra and Cloudflare checks with the target clients remain outstanding.
+The [supervised independent client](cloudflare.md#supervised-verification-on-2026-12-20)
+verified personal OAuth through the current shared return. Fresh checks
+with the target CLIs and the remaining grant lifecycle checks are pending.
 The [optional Atlassian trial](atlassian.md) remains unverified separately.
 
 ## Controlled browser coverage

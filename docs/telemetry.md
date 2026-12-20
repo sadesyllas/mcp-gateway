@@ -60,6 +60,7 @@ caller-supplied IDs as untrusted. They confer no permissions.
 | `Reconnect` | A tool call received [backend reconnection guidance](interactive.md#refresh-and-recovery). Check the affected provider independently of portal authorization. |
 | `Entra` or `ClientMetadata` with `Unavailable` or `Timeout` | Check the relevant HTTP dependency, DNS and TLS. |
 | `Skip` | Skipping gives no new access. |
+| `Link` with `Error` on a shared backend return | The callback can redirect successfully without setting its intermediate outcome. This produces a misleading error even when the subsequent portal request commits the connection. Check the callback result, the resumed `Link` outcome and the client result before assuming failure. Never replay a provider code. |
 | `Withdraw` with `Success` | One client across its sessions or all clients on this portal lost access and pending sign-ins for the selected named connection. Both actions emit this event. Other portals keep access and the shared grant remains. |
 | `Disconnect` with `Success` | Local removal deleted the selected named connection, approvals and pending attempts for every client across portals. Other names on that backend remain independent. Check `ProviderRevocation` separately. |
 | `ProviderRevocation` | After local removal, `Rejected` or `Unavailable` means the provider refused revocation, did not advertise support or could not be contacted or verified. |

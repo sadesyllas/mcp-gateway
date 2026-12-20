@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M14 — Client and operator acceptance
-- **Next action:** After user confirmation, implementer to [resume the staged default trial](docs/cloudflare.md#resume-a-staged-trial), check relay and TLS, then supervise both [D079 client trials](docs/cloudflare.md#supervised-acceptance).
-- **Blocker:** [B010](DECISIONS.md) awaits the user's scoped Mac installation and supervised sign-in. Both projects passed offline validation and remain stopped.
-- **Verification:** At `618aca5` Linux Release, format, dependency and unfiltered 555/555 checks passed, including [ten browser cases](docs/client-verification.md#controlled-browser-coverage). [Client fixture](docs/client-verification.md#isolated-workload-matrix), Docker delivery, restore, Colima HTTPS, 27 Python and 8 schema checks passed. Live evidence pending.
+- **Next action:** Implementer to continue the [supervised D079 checks](docs/cloudflare.md#supervised-acceptance) on the default trial, then run the separate short grant trial.
+- **Blocker:** [B010](DECISIONS.md) requires user participation for each sign-in and consent. The default trial and relay are running. The short trial remains stopped.
+- **Verification:** Linux Release, format, dependencies and 555/555 tests passed at `618aca5`, including [ten browser cases](docs/client-verification.md#controlled-browser-coverage). Client fixture, delivery, restore, HTTPS, 27 Python and 8 schema checks passed. [Live Entra, Skip, Cloudflare, list and call](docs/cloudflare.md#supervised-verification-on-2026-12-20) passed.
 
 ## Tracking
 

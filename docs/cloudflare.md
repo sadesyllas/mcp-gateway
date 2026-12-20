@@ -234,14 +234,28 @@ moving or renewing the staged certificate.
 The temporary installation passed the Colima HTTPS smoke check on both
 names. Separate projects with synthetic inputs passed offline validation
 with the default lifetime and with `storageTtl` set to ten minutes. The
-Mac integration tests simulated host and trust changes. No personal login
-or provider authorization ran. Both live returns and the current client
-journeys still need supervised verification.
+Mac integration tests simulated host and trust changes.
+
+## Supervised verification on 2026-12-20
+
+The user installed the two-name certificate and started the loopback relay.
+Both names passed macOS TLS verification on port 443 and served the exact
+staged leaf. Portal readiness returned HTTP 200. The independent CPython
+3.14.6 client used MCP 2026-07-28. Entra sign-in through the shared return,
+**Skip**, **Finish**, the original loopback return and code redemption
+succeeded. The authenticated request returned an empty tool list.
+
+On a fresh sign-in the user confirmed the intended personal account and
+**Minimal**. Resource and issuer metadata matched the configured values
+and advertised public registration, S256, response issuer support and
+the requested scopes. The dynamic registration and OAuth exchange used
+`https://auth.mcpkoskino.test/signin-backend`. The client verified the
+exact filtered catalog and one successful `cf__whoami` call. The trial
+also exposed a [misleading intermediate Link event](telemetry.md#interpret-the-signals).
 
 ## Verification on 2026-12-19
 
-This run used the former portal-specific callback. Verification of the
-shared return with a live account remains outstanding.
+This older run used the former portal-specific callback.
 
 On Colima, the CPython 3.14.6 standard-library probe used an existing public
 portal registration and MCP 2026-07-28. Verified HTTPS, Entra sign-in, both
