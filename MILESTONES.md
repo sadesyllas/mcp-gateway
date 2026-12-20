@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11f — Browser transaction isolation
-- **Next action:** `spec-exec` aligns the README and guides with [B007](DECISIONS.md) for independent `spec-review` disposition of [R58](REVIEW.md#m11f--browser-transaction-isolation) under the amended M11f criteria.
+- **Next action:** Ask the independent reviewer to check M11f and [R58](REVIEW.md#m11f--browser-transaction-isolation) against the amended criteria with `spec-review`, including the [documented Entra limitation](docs/interactive.md#expired-entra-handoff).
 - **Blocker:** None. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) remains open for M12.
-- **Verification:** At `7f6aeac`, two paired checks reproduced the accepted R58 limitation. All 521 non-browser tests passed on rerun after one admission timeout. [Ten Playwright cases](README.md#verify-from-source) deferred to M14.
+- **Verification:** Documentation links and examples checked without rerunning the application. At `7f6aeac`, two paired checks reproduced [B007](DECISIONS.md) and 521 non-browser tests passed on rerun after one admission timeout. [Ten Playwright cases](README.md#verify-from-source) deferred to M14.
 
 ## Tracking
 

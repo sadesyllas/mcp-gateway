@@ -194,9 +194,9 @@ during provider exchange. Denial and provider failure retire that receipt.
 
 ### Concurrent browser actions
 
-Each tab uses independent one-use forms. A browser mutation joins one
-short PostgreSQL transaction spanning both
-schemas. Pending client kind and ID stay inside each protected login payload.
+Each tab uses independent one-use forms. Browser actions that update both
+schemas use one short PostgreSQL transaction. Pending client kind and ID
+stay inside each protected login payload.
 The protected form records the approvals and pending clients displayed per
 portal. Under the connection lock, removal rechecks the affected set for
 one client, one portal or all portals. Replacement repeats that check after
@@ -217,13 +217,23 @@ a deletion. The replacement, cancellation cutoff and browser result commit
 together. Expiry rolls back changes in both schemas and prevents the
 redirect, sign-out or provider revocation.
 
+The sole exception is the [shared Entra return](interactive.md#expired-entra-handoff).
+If the caller's access expires while PostgreSQL inserts the authenticated
+handoff into `Interactions`, the protected row can commit with its original
+deadline already past. The callback host may send HTTP 302 to
+`/entra/resume`, where every replica returns HTTP 400 before the wizard
+opens. The expired row grants no access and starts no session or backend
+login. Existing sessions, grants and permissions stay unchanged. The
+callback remains consumed. Start a fresh sign-in.
+
 With a [shared callback origin](interactive.md#shared-backend-return),
 Connect stores the original login deadline in the protected handoff.
 It includes any shorter lifetime of the existing grant. Each later request
 consumes its incoming handle once, then stages the next handle in a new
 transaction. The portal checks both handles' deadlines and cancellation
-before committing. A slow write can prevent the next redirect without
-making the incoming handle reusable. No lock spans a browser redirect.
+before committing. On expiry it rolls back the new backend handoff and
+withholds the redirect. The incoming handle stays consumed. No lock spans
+a browser redirect.
 
 The provider exchange consumes the verifier before making the request.
 If the callback then fails, the portal lets the transaction roll back before

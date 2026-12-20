@@ -98,11 +98,30 @@ Each hop carries a random one-use handle valid for at most one minute.
 Entra receives opaque state for the original ten-minute transaction.
 Protected PostgreSQL records bind these handles to the portal, authority,
 registration, browser and request. The sign-in host redeems the code with
-PKCE and verifies identity and nonce. Only a fresh receipt goes back to the
-original portal, which verifies the initiating browser, expiry, cancellation
-and policy before showing the next page. Keep the same browser throughout.
+PKCE and verifies identity and nonce. The browser carries only a one-use
+receipt back to the original portal. The portal checks the browser binding,
+expiry, cancellation and policy before showing the next page.
+Keep the same browser throughout.
 A missing binding or stale request requires restarting. A database outage
 returns a temporary error. No domain-wide sign-in cookie is issued.
+
+### Expired Entra handoff
+
+If your Entra access expires while PostgreSQL saves the authenticated
+handoff back to your portal, the sign-in host can still send an HTTP 302
+redirect to `/entra/resume`. The protected receipt keeps its original
+deadline, which has already passed. Every replica rejects the receipt with
+HTTP 400 before opening the wizard.
+
+**Start a fresh sign-in** in your client or reopen `/connections` on your
+portal. The gateway has already consumed the callback. Reopening its URL
+cannot repeat the Entra exchange.
+
+The late return grants no access. MCPGateway creates no authorization,
+code, token, session, backend login, grant or approval. Existing sessions,
+grants and permissions remain unchanged. This exception applies only to
+the shared Entra return. An expired backend handoff always rolls back
+without a redirect.
 
 ## Shared backend return
 
@@ -338,8 +357,8 @@ expiry, a browser account switch or a conflicting change in another tab.
 If credentials rotate during disconnect or replacement, review a fresh page
 before confirming again. The restart page links to **Connections** so
 you can check which grants remain. A rejected provider return ends only
-that attempt. If the operation expires during a database wait, the portal
-rolls back the change. If a return times out, check Connections before
+that attempt. If the backend operation expires during a database wait,
+the portal rolls back the change. If a return times out, check Connections before
 starting a new sign-in. The portal never repeats the provider exchange.
 A storage outage can leave a failed attempt listed until it expires.
 Check the client and account again before granting access.

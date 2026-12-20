@@ -57,10 +57,18 @@ acquire a shared sign-out guard only after staging grant changes or code
 issuance. A stalled grant does not hold that guard while waiting on its
 row. Keep on a different connection and Finish can proceed independently,
 including for the same portal and user. A wait on the final cutoff or
-provider state write still counts against all applicable deadlines.
+backend state write still counts against all applicable deadlines.
+Expired backend handoffs roll back without a redirect.
 A failed callback releases its transaction before attempting to retire
 its own receipt with a separate one-second budget. This ordering is
 separate from the request limits above.
+
+If caller access expires while PostgreSQL writes the authenticated
+[shared Entra handoff](interactive.md#expired-entra-handoff), the protected
+row may commit with its original deadline already past. An HTTP 302 to
+`/entra/resume` then leads to HTTP 400 before the wizard opens. This grants
+no access, starts no session or backend login and leaves existing sessions,
+grants and permissions unchanged. Start a fresh sign-in.
 
 Admission never waits in a queue. HTTP 429 carries `Retry-After: 1`.
 Partial lists omit a saturated backend while retaining healthy members.
