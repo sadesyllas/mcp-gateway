@@ -1,9 +1,9 @@
 # REVIEW — open and resolved findings
 
-> **Open findings** [R65](#m13--docker-and-openshift-delivery).
-> The thirty-two resolved findings remain under [D040](DECISIONS.md), including [R58](#m11f--browser-transaction-isolation), closed as an accepted limitation.
+> **Open findings** None.
+> The thirty-three resolved findings remain under [D040](DECISIONS.md), including [R58](#m11f--browser-transaction-isolation), closed as an accepted limitation.
 
-**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `a7bd022`, M11g through `45f68be`, M12 through `3326617`, M13 through `6f00883`
+**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `a7bd022`, M11g through `45f68be`, M12 through `3326617`, M13 through `6776494`
 **Reviewer:** Codex
 **Date:** 2026-12-20
 
@@ -291,6 +291,6 @@
 
 - **Severity:** minor
 - **Where:** `docs/deployment.md:72–95`, `docs/local-https.md:219–247`, `scripts/local_https.py:166–175,202–229`
-- **Problem:** The live Compose profile publishes no ports and points to the local guide for a tunnel. Its only private tunnel command, `up --deployment`, first runs Compose again. Rendering both sets of files for the same synthetic project showed that the launcher replaces the pinned image with a source build and omits both previous PFX mounts. The guide warns against switching launchers during overlap but gives no way to reach the running release while keeping those settings. The launcher's `down --deployment` also discards the database.
-- **Resolution:** Document a repeatable way to start, check and close a loopback-only tunnel to the selected running portal without recreating it. Verify with a disposable project that both HTTPS names work, the image and previous certificate mounts remain selected, and closing the tunnel leaves the database intact.
-- **Status:** open
+- **Problem:** The original tunnel instructions led to `up --deployment`, which replaced the pinned image with a source build and omitted both previous PFX mounts. The launcher's `down --deployment` also discarded the database.
+- **Resolution:** Verified the [direct tunnel procedure](docs/deployment.md#reach-the-running-release-on-colima) on two disposable Colima replicas. Both retained the locally pinned image and read-only previous certificate mounts. Each served both HTTPS names and passed 12 concurrent requests. Closing each tunnel left no listener. Both portal containers, PostgreSQL, the key count and a test row survived tunnel closure and a subsequent Compose stop and start.
+- **Status:** resolved
