@@ -108,7 +108,8 @@ def post(path, body, headers):
         connection.close()
 
 
-def check(redemption, tools, call, send):
+def check(redemption, tools, call, send, *, before_empty_relist=None):
+    """Verify one authorized catalog and optionally its removal using the same portal session."""
     reply = send("/token", urlencode(redemption), {"Content-Type": "application/x-www-form-urlencoded"})
     token = reply["access_token"]
     require(reply["token_type"] == "Bearer" and re.fullmatch(r"[a-zA-Z0-9_-]{43}", token))
@@ -125,20 +126,31 @@ def check(redemption, tools, call, send):
         require(message["jsonrpc"] == "2.0" and message["id"] == number and "error" not in message)
         return message["result"]
 
-    listing = rpc("tools/list", 1)
-    names = [tool["name"] for tool in listing["tools"]]
-    require(sorted(names) == sorted(tools) and call in tools and not listing.get("nextCursor"))
-    print("Verified the exact read-only portal list.")
-    result = rpc("tools/call", 2, name=call, arguments={})
-    require(not result.get("isError") and result.get("resultType") != "input_required" and result["content"])
-    print("Read-only call succeeded. Confirm the selected account privately.")
+    def catalog(number, expected):
+        listing = rpc("tools/list", number)
+        require(isinstance(listing["tools"], list) and not listing.get("nextCursor"))
+        require(sorted(tool["name"] for tool in listing["tools"]) == sorted(expected))
+        print("Verified the exact read-only portal list." if expected else "Verified an empty portal list.", flush=True)
+
+    catalog(1, tools)
+    if call is not None:
+        require(call in tools)
+        result = rpc("tools/call", 2, name=call, arguments={})
+        require(not result.get("isError") and result.get("resultType") != "input_required" and result["content"])
+        print("Read-only call succeeded. Confirm the selected account privately.", flush=True)
+    if before_empty_relist:
+        before_empty_relist()
+        catalog(3, ())
 
 
-def run(verify, description):
+def run(verify, description, *, checks=None):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--client-id", choices=("cli", "python"), default="cli")
+    if checks:
+        parser.add_argument("--check", choices=checks, default="call")
     args = parser.parse_args()
     try:
-        verify(authorize(args.client_id, ready=lambda message: print(message, flush=True)))
+        redemption = authorize(args.client_id, ready=lambda message: print(message, flush=True))
+        verify(redemption, **({"mode": args.check} if checks else {}))
     except (Exception, KeyboardInterrupt):
         sys.exit("Verification incomplete. Check the approved redirects, login, consent and portal health.")

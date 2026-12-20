@@ -52,9 +52,12 @@ cp "$source_profile/config/portals/atlassian-mcp.json" "$trial/config/portals/"
 cp config/examples/cloudflare/cloudflare.json "$trial/config/backends/"
 ```
 
-Set `"backends": ["cloudflare"]` only in the temporary
+Edit only the copies in the trial. Set `"callbackOrigin": "https://auth.mcpkoskino.test"`
+in `$trial/config/defaults.json` and `"backends": ["cloudflare"]` in
 `$trial/config/portals/atlassian-mcp.json`. Keep the original policy and
-client registrations. Run each step after the previous succeeds.
+client registrations. Check the [public loopback redirects](client-verification.md#prepare-a-live-run).
+Confirm that the effective session and storage caps are both 24 hours for
+the refresh check. Run each step after the previous succeeds.
 
 Run `new-project` once for this fresh trial directory only. This explicitly
 selects a separate disposable database with the existing secret mounts.
@@ -73,7 +76,7 @@ Use `--client-id cli` instead if that public client permits the numeric
 loopback return address.
 
 ```zsh
-python3 tests/https/cloudflare.py --client-id python
+python3 tests/https/cloudflare.py --client-id python --check call
 ```
 
 Open the printed loopback link in the trusted browser. Sign into Entra,
@@ -88,15 +91,48 @@ arguments. It keeps the portal credential in memory and prints only status.
 A failed or ambiguous call ends the check without a retry. Keep personal
 details, response data and authorization URLs out of logs and reports.
 
-To [verify refresh](interactive.md#refresh-and-recovery), keep the isolated
-stack and its original grant until the access token naturally expires. Use
-the same probe and public client again. Sign in to Entra, approve the existing
-connection and choose **Finish**. Check for a successful `Refresh` event
-on the filtered list and verify the single read-only call. If no refresh
-token was issued, the expired connection is unavailable. Reconnect under
-the same **Minimal** permissions and verify the list and call again.
-Leave the session and storage deadlines unchanged. Do not inspect tokens
-or capture provider responses.
+## Supervised acceptance
+
+Use the check below for each phase. Only the ordinary `--check call` above
+(the default) invokes a tool. All other checks list only. Leave authorization
+and consent to the user. Never paste the browser URL, callback or output into
+chat. If the user is available, also overlap two login tabs for different
+clients. Verify that each shows the expected portal and client and that
+**Finish** returns to the matching client. Never authorize a different
+client to resolve a timeout.
+
+1. Before connecting, run `python3 tests/https/cloudflare.py --client-id python --check skip`.
+   Sign in through the common Entra return, choose **Skip**, then **Finish**.
+   Expect a successful empty list. A failed request does not count.
+2. Connect with the default check above. Use the other [registered clients](client-verification.md#exercise-each-client)
+   in separate disposable profiles. Check Skip before each client's first
+   approval. Approve the retained connection explicitly on the next login.
+   Verify the exact filtered list each time access is granted.
+3. To [verify refresh](interactive.md#refresh-and-recovery), leave the stack,
+   session cap and storage TTL unchanged. Stop client activity until the
+   provider access token expires naturally. Start a fresh portal login with
+   `python3 tests/https/cloudflare.py --client-id python --check list`.
+   Choose **Keep** and **Finish**. Require the exact list and a successful
+   `Refresh` event. If refresh was withheld, verify loss of access instead,
+   then reconnect with the same minimum permissions. Do not inspect tokens
+   or capture provider responses.
+4. Tear down the trial as below. Start a separate project from fresh copies.
+   Before validation, add `"storageTtl": "00:10:00"` inside `settings` in the
+   trial's `cloudflare.json`. Keep the same permissions and tool policy.
+   Run `python3 tests/https/cloudflare.py --client-id python --check expiry`.
+   Connect and finish promptly. Once the list passes, wait ten minutes
+   without using the connection. Press Return to require an empty list with
+   the original portal credential. A portal 401 means the check is incomplete.
+5. Run `python3 tests/https/cloudflare.py --client-id python --check disconnect`.
+   Reconnect and verify the list. Stay signed in, open
+   [Connections](https://atlassian-mcp.mcpkoskino.test/connections) in the same
+   browser and review the impact of **Disconnect all clients**. Confirm only
+   for this trial connection. Press Return before the new TTL elapses.
+   Require an empty list and a successful `Disconnect` event. Check
+   `ProviderRevocation` separately. Local disconnect can succeed even when
+   provider revocation fails.
+
+## Teardown
 
 Stop the relay, then run `scripts/local_https.py down --deployment` in the
 trial shell. This removes its tunnel, containers, database and local image.
