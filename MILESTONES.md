@@ -4,10 +4,10 @@
 
 ## Current work
 
-- **Milestone:** M12 — Replica resilience and capacity
-- **Next action:** Reviewer: review M12 [R64](REVIEW.md#r64--the-shared-callback-test-counts-cleanup-waiters) only with spec-review under [B009](DECISIONS.md).
+- **Milestone:** M13 — Docker and OpenShift delivery
+- **Next action:** Begin M13 with spec-exec when work resumes.
 - **Blocker:** None.
-- **Verification:** Targeted Linux Release check passed with eight blocked callback readers and concurrent cleanup. The previous full review passed 543 of 544 non-browser tests. The targeted run excluded the rest of the suite and capacity measurements.
+- **Verification:** M12 passed review. Only [R64](REVIEW.md#r64--the-shared-callback-test-counts-cleanup-waiters) was rerun at `3326617` and passed. The other 543 non-browser cases and capacity checks passed at `e396cd6`. The ten Playwright cases listed in [README.md](README.md) remain deferred to M14.
 
 ## Tracking
 
@@ -36,7 +36,7 @@
 | M11e | Named connections and portal permissions | ✅ | ✅ | ✅ |
 | M11f | Browser transaction isolation | ✅ | ✅ | ✅ |
 | M11g | Database cleanup after redeployment and expiry | ✅ | ✅ | ✅ |
-| M12 | Replica resilience and capacity | ✅ | ✅ | ⬜ |
+| M12 | Replica resilience and capacity | ✅ | ✅ | ✅ |
 | M13 | Docker and OpenShift delivery | ⬜ | ⬜ | ⬜ |
 | M14 | Client and operator acceptance | ⬜ | ⬜ | ⬜ |
 | M15 | Animated portal screens with custom Rive artwork | ⬜ | ⬜ | ⬜ |
