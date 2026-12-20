@@ -6,7 +6,66 @@ public Python client. It checks the exact filtered list and makes one read-only
 call without printing account data. See the [optional Atlassian trial](atlassian.md)
 for its separate redirect requirements and verification history.
 
-The checks below establish front-door compatibility with an empty catalog.
+## Operator checklist
+
+1. Rehearse [Docker-only startup](deployment.md#docker-only) on fresh volumes.
+   Expect successful validation and readiness on both replicas. The probe
+   stops before sign-in. For personal verification, prepare a separate
+   [private HTTPS deployment](local-https.md#private-local-environment).
+2. Copy the [local graph](../config/examples/local) outside the checkout.
+   Replace the synthetic IDs, API audience, proxy registration, secret
+   reference and policy using [Entra setup](interactive.md#entra-setup).
+   Register exactly `https://auth.mcpkoskino.test/signin-entra` as a Web
+   redirect on the proxy. Register [client redirects](#prepare-a-live-run)
+   separately on the portal. For a different deployment, choose a trusted
+   [return origin](interactive.md#shared-entra-return) and configure its DNS,
+   TLS and ingress before registration.
+3. Assign the [Cloudflare example](cloudflare.md) in a disposable graph.
+   Use one mapping for the live check. Validate the graph and mounts with
+   [`--validate`](configuration.md#validate-a-deployment). Check that the
+   [backend callback](interactive.md#shared-backend-return) for the issuer
+   matches the registration. Use public dynamic registration when advertised.
+   Run [supervised acceptance](cloudflare.md#supervised-acceptance) before
+   opening access. Check `List`, `BackendDiscovery`, `Call` and `BackendCall`
+   outcomes in [telemetry](telemetry.md#interpret-the-signals).
+4. On another portal, the same backend ID and connection name let the same
+   Entra user approve the retained connection without another provider login.
+   Each client needs approval on that portal. Use a distinct name for an
+   independent account. [Sign-out](interactive.md#connections-and-sign-out)
+   ends the selected portal session. Withdrawal removes one client's access
+   here. Removing portal access affects all its clients. Only global disconnect
+   deletes the shared grant and all its approvals. Direct JWTs keep their own
+   lifetime.
+5. Before changing deployments, plan [rotation](deployment.md#rotate-credentials)
+   and [offline publication](grant-storage.md#publish-a-change). Removing one
+   shared mapping leaves the other portal's access intact. Preview and apply
+   [final detach](grant-storage.md#disable-the-last-interactive-portal) before
+   stopping interactive service permanently. Schedule offline sweeps afterward.
+
+An empty list can follow Skip, withdrawal or the [grant deadline](grant-storage.md#expiry-and-refresh).
+The default absolute cap is 24 hours. A shorter storage TTL can end access
+earlier. Check eligibility and the connection status before reconnecting.
+[Cleanup](grant-storage.md#idle-cleanup) is asynchronous. The default 14-day
+minimum age for otherwise eligible OpenIddict records never extends access.
+On a shared database outage check readiness, both storage operations and
+the accepted generation. If a restore could have undone revocation, keep
+traffic closed and [invalidate stale state](grant-storage.md#recovery)
+before requiring fresh sign-in and consent.
+
+### Diagnose a missing tool
+
+| Observation | Operator check |
+| --- | --- |
+| Successful empty list | Verify the prefix, mapping, current policy and approval for this exact client. Look for `Skip`, `Withdraw`, `Disconnect` or expired `Grants`. A workload can use only authorized fixed or mapped credentials. |
+| Some backends missing | Look for `BackendDiscovery` failures and admission limits. Check provider availability before asking users to reconnect. |
+| Portal 401 | Start a new client login or renew the direct token. A backend refresh cannot extend the portal session. |
+| `Refresh` reports `Uncertain` or `InvalidGrant` | Reconnect the affected name. Never resubmit the previous refresh token. |
+| `Store` or `Grants` reports `Unavailable` | Check the writable primary, publication lock and protected keys. A surviving direct call does not prove interactive readiness. |
+| New tool policy after deployment | Relist from page one. Approve the new scope on each affected portal. Check both cleanup operations for lingering backlog or errors. |
+
+Use the [telemetry checklist](telemetry.md#interpret-the-signals) to correlate
+operation outcomes by trace ID. Keep payloads, login links and account
+identifiers out of diagnostics.
 
 ## Using a mapped catalog
 
@@ -19,6 +78,44 @@ browser choices and check the new tool access before approving a retained
 connection. An unavailable tool or rejected continuation gives no assurance
 that a previous request had no effect. Verify the outcome before starting
 a new operation.
+
+## Compatibility and input support
+
+The portal and each backend negotiate independently. With a 2026-07-28
+backend, a complete `input_required` success carrying only `requestState`
+continues inside MCPGateway, even for an older caller. Older backends can
+serve ordinary calls only. A timeout, dropped response, transport failure
+or ambiguous outcome **never** triggers another dispatch.
+
+| Caller | Input available through MCPGateway |
+| --- | --- |
+| 2025-06-18 or 2025-11-25 initialize | No client-assisted inputs. |
+| 2026-07-28 with no elicitation capability, including the independent Cloudflare probe | No client-assisted inputs. |
+| 2026-07-28 with `elicitation.form` or empty `elicitation` on each round | Non-sensitive forms with a modern backend and shared PostgreSQL and Data Protection. Controlled tests cover input requests with and without state, acceptance, decline and invalid replies across replicas. |
+
+[Continuation limits](configuration.md#tool-call-continuations) default to
+four additional rounds and sixteen inputs per logical call. Each backend can
+override them. Waiting for input counts toward the original timeout. The
+response byte limit spans all rounds. Do not expect URL prompts, sampling,
+filesystem roots or forms on a direct-only deployment. The ordinary client
+checks below do not establish interactive form support in the CLIs or SDK.
+
+## Controlled browser coverage
+
+On 2026-12-20 all ten Playwright cases passed with Linux arm64 Chromium
+156.0.8078.159, real Kestrel and PostgreSQL, and controlled providers.
+Browser traffic used separate HTTPS origins. The multi-portal fixtures
+alternated requests between replicas without affinity. These checks cover
+the browser and portal behavior independently of live registration and trust.
+
+| Cases | What passed |
+| ---: | --- |
+| 2 | [Canonical browser POST and provider return](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.cs) before issuing the client code. |
+| 1 | [Concurrent portal logins](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.SharedReturn.cs) through a common Entra return. |
+| 4 | [Backend registration reuse](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.SharedBackend.cs) with dynamic and configured registrations, each with and without advertised response issuer support. |
+| 1 | [Sequential wizard](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.Wizard.cs) separating two clients, users, portals and multiple backends at one endpoint. |
+| 1 | [Named connections](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.Named.cs) with explicit consent and one cross-portal refresh. |
+| 1 | [Stalled connection](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.BrowserIsolation.cs) with independent Keep, Finish and code redemption in four other tabs across two owners and portals. |
 
 ## Controlled evidence on 2026-12-18
 
@@ -135,10 +232,10 @@ example below uses different filenames and a sample backend.
    for the API scope. Allow the proxy and test native Entra client in the
    delegated policy, and the workload in the application policy. Check the
    user's group and role assignments if those filters are enabled.
-4. Copy `config/examples` into a private `/app/config` mount. Keep
-   `defaults.json`, `portals/east.json`, `policies/engineering.json` and
-   the referenced `backends/search.json` and `backends/issues.json`.
-   Exclude unrelated portals and policies. In the retained files replace
+4. For this empty catalog check copy `config/examples/defaults.json`,
+   `portals/east.json` and `policies/engineering.json` into the corresponding
+   paths under a private `/app/config` mount. Create an empty `backends/`
+   directory and set `"backends": []` in the portal file. Replace
    illustrative hostnames, tenant, API and application IDs, roles and groups.
    Update `hosts`, `origin`, `apiAudiences` and the
    [interactive settings](interactive.md). Use these public client entries
@@ -153,10 +250,9 @@ example below uses different filenames and a sample backend.
    ```
 
 5. Mount `/run/secrets/east_proxy_secret` (the `clientSecret` filename),
-   `oauth_database`, `oauth_signing.pfx`, `oauth_encryption.pfx` and
-   `search_token` as described in [shared state](interactive.md#shared-state-and-rollout).
-   Use an inert test value for the sample search backend. This milestone
-   performs no backend calls. Configure `ConfigDirectory=/app/config` and
+   `oauth_database`, `oauth_signing.pfx` and `oauth_encryption.pfx`
+   as described in [shared state](interactive.md#shared-state-and-rollout).
+   Configure `ConfigDirectory=/app/config` and
    `SecretDirectory=/run/secrets`. Run the [validation command](configuration.md#validate-a-deployment)
    with those same mounts. Bring up one replica to migrate, then the second
    against the same primary, certificates and configuration. Check readiness.

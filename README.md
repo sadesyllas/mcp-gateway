@@ -43,8 +43,10 @@ The default stack uses placeholder addresses.
 The [Cloudflare check](docs/cloudflare.md) uses independent OAuth and allows
 only `whoami`, `search` and `docs`. The [Atlassian v2 example](docs/atlassian.md)
 is optional and requires organization approval.
-Use [client setup and verification](docs/client-verification.md) for login,
-empty-catalog connections and logout. Open the repository folder in VS Code
+Use the [operator checklist](docs/client-verification.md#operator-checklist) to onboard a portal,
+then check [client compatibility](docs/client-verification.md#compatibility-and-input-support)
+and [supervised verification](docs/cloudflare.md#supervised-acceptance).
+Open the repository folder in VS Code
 for [offline JSON completion and diagnostics](docs/configuration.md#edit-configuration-offline).
 The [configuration guide](docs/configuration.md) covers validation, secrets,
 ingress trust and [direct authentication](docs/configuration.md#direct-entra-access).
@@ -172,31 +174,20 @@ export DOCKER_HOST="$(docker context inspect colima --format '{{.Endpoints.docke
 export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
 ```
 
-Run the following checks from the repository root in Bash. For the
-[M11f through M13 verification plan](MILESTONES.md#tracking), defer the ten
-Playwright cases in these seven methods. Keep the simulated HTTP flows and
-PostgreSQL barriers in the same classes. For full verification from M14
-onward, set `browser_exclusions=()` instead and run every test.
-
-```bash
-browser_exclusions=(
-  --filter-not-method '*.BackendBrowserCompletesTheProviderRedirectBeforeIssuingACode'
-  --filter-not-method '*.BrowserIsolationStalledGrantDoesNotQueueOtherNamesOwnersPortalsOrFinish'
-  --filter-not-method '*.BrowserPostsCanonicalOriginWithoutDisclosingSignInParameters'
-  --filter-not-method '*.NamedConnectionsShareCredentialsOnlyAfterConsentAndRotateOnceAcrossPortals'
-  --filter-not-method '*.SharedBackendBrowserReusesRegistrationAcrossPortalsAndKeepsGrantsSeparate'
-  --filter-not-method '*.SharedReturnBrowserSeparatesConcurrentPortalsAcrossReplicas'
-  --filter-not-method '*.WizardBrowserSeparatesClientsUsersPortalsAndBackendsAtOneEndpoint'
-)
-```
+Run every test from the repository root, including the
+[controlled browser journeys](docs/client-verification.md#controlled-browser-coverage).
+These use synthetic accounts. Run the [Mac trust simulation and Colima
+smoke checks](docs/local-https.md#test-without-changing-mac-trust-or-dns)
+separately on macOS. Live verification requires a supervised session.
 
 ```sh
 python3 tests/https/atlassian_test.py
 python3 tests/https/cloudflare_test.py
+python3 tests/https/profile_test.py
 dotnet --version
 dotnet restore MCPGateway.slnx
 dotnet build MCPGateway.slnx --configuration Release --no-restore
-dotnet test --solution MCPGateway.slnx --configuration Release --no-build "${browser_exclusions[@]}"
+dotnet test --solution MCPGateway.slnx --configuration Release --no-build
 dotnet format MCPGateway.slnx --verify-no-changes --no-restore
 dotnet package list --project MCPGateway.slnx --vulnerable --include-transitive --no-restore
 dotnet package list --project MCPGateway.slnx --deprecated --include-transitive --no-restore

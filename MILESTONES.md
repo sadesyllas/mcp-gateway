@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M14 — Client and operator acceptance
-- **Next action:** Implementer to run the full suite, repeat the isolated setup and prepare the supervised [Cloudflare check](docs/cloudflare.md).
+- **Next action:** Implementer to finish isolated operator and client checks, then run [supervised acceptance](docs/cloudflare.md#supervised-acceptance).
 - **Blocker:** Live checks await user supervision and two-name local HTTPS. The existing public leaf and DNS cover only the portal.
-- **Verification:** Fresh Linux Release build, format and dependency checks passed. Unfiltered test run in progress.
+- **Verification:** Linux Release build, format and dependency checks passed. All 555 cases matched unfiltered discovery in two batches, including [ten browser cases](docs/client-verification.md#controlled-browser-coverage). First batch passed on rerun after PostgreSQL setup timed out.
 
 ## Tracking
 
