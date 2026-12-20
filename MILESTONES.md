@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11f — Browser transaction isolation
-- **Next action:** Ask a fresh reviewer to review M11f with spec-review, including the [R58](REVIEW.md#m11f--browser-transaction-isolation) fix at `ddc0596`.
-- **Blocker:** None. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) remains open for M12.
-- **Verification:** Linux Release build, format, package checks, 521 non-browser tests, 221 repeats, seven schema checks and three local probes passed. Earlier capacity and telemetry failures passed on rerun without changes. [Ten Playwright cases](README.md#verify-from-source) deferred to M14.
+- **Next action:** Pause for user direction. If authorized, spec-exec fixes [R58](REVIEW.md#m11f--browser-transaction-isolation) before independent re-review.
+- **Blocker:** [B007](DECISIONS.md) pauses implementation and later milestones after takeover review. R59 is resolved. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) remains open for M12.
+- **Verification:** A separate paired Entra return check reproduced R58 twice at `7f6aeac`. Linux Release build, format, packages, 249 repeat tests, seven schema checks and three local probes passed. All 521 non-browser tests passed on rerun after one admission timeout. [Ten Playwright cases](README.md#verify-from-source) deferred to M14.
 
 ## Tracking
 

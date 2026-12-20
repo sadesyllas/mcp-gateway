@@ -3,7 +3,7 @@
 > **Open findings** [R58](#m11f--browser-transaction-isolation) for M11f and [R45](#r45--slow-grant-checks-can-occupy-every-reference-slot) for M12.
 > The twenty-five resolved findings remain under [D040](DECISIONS.md).
 
-**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `5db30c9`, M12 through `718c0e9`
+**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `7f6aeac`, M12 through `718c0e9`
 **Reviewer:** Codex
 **Date:** 2026-12-20
 
@@ -193,18 +193,18 @@
 
 ## M11f — Browser transaction isolation
 
-### R58 — Shared callback origin redirects to the provider after the login expires
+### R58 — Shared Entra return redirects to the wizard after caller expiry
 
 - **Severity:** major
-- **Where:** `src/Libraries/MCPGateway.OAuth/BackendWizard.cs:343–359,405–420`, `src/Libraries/MCPGateway.OAuth/ProviderHandoff.cs:47–57,156–178`, `src/Libraries/MCPGateway.OAuth/InteractionStore.Returns.cs:13–39`, `docs/grant-storage.md:212–218`
-- **Problem:** The new final check passes all 16 expiry and in-time cases, including same-origin Connect. With a shared callback origin, the initiating transaction saves only the first handoff. The later `/backend/challenge` request loses the login and grant deadlines and commits provider state without a final check. On two replicas with a 25-second grant TTL, I held that insert in PostgreSQL two seconds before expiry. Advancing the clock four seconds produced HTTP 302 even though the grant had expired. Advancing one second at the same barrier correctly redirected.
-- **Resolution:** Preserve the applicable deadlines across the shared handoff and check them after the provider state insert, before commit. On expiry roll back that write, withhold the redirect and keep consumed handles single use. Add the paired shared-origin cases to the existing two-replica barrier tests and verify the stored state, redirect and replay outcomes.
+- **Where:** `src/Libraries/MCPGateway.OAuth/InteractionStore.Returns.cs:36–61`, `src/Libraries/MCPGateway.OAuth/ProviderHandoff.cs:74–83,210–215`, [final-write rule](SPEC.md#concurrent-browser-operations).
+- **Problem:** All 16 original cases and six shared backend cases passed. The same writer checks deadlines after the insert only when `flow.Backend` is present. The authenticated Entra return also writes a one-use wizard handoff. In two paired runs across replicas, I held that insert in PostgreSQL after the controlled Entra exchange. Releasing it one second before caller expiry resumed the wizard. One second after expiry the gateway still committed an expired handle and returned HTTP 302 to `/entra/resume`. Following that redirect returned 400. Callback replay also returned 400. Each case used one exchange and created no authorization or backend login.
+- **Resolution:** Apply the final deadline check to the authenticated Entra resume write. On expiry roll back that insert and withhold the redirect. Keep the incoming callback consumed. Add paired cases using `SharedStart`, a short caller lifetime and `BlockBrowserWrite(false)`. Verify the stored handles, redirect, wizard response, replay and exchange count on both sides of expiry.
 - **Status:** open
 
 ### R59 — A timed-out callback still appears as a pending sign-in
 
 - **Severity:** minor
-- **Where:** `src/Libraries/MCPGateway.OAuth/BackendWizard.cs:489–547`, `src/Libraries/MCPGateway.Grants/PostgresGrant.cs:107–133`, `tests/MCPGateway.Portal.Host.Tests/OAuthTests.BrowserDeadlines.cs:112–144`
+- **Where:** `src/Libraries/MCPGateway.OAuth/BackendWizard.cs:489–547`, `src/Libraries/MCPGateway.Grants/PostgresGrant.cs:107–133`, `tests/MCPGateway.Portal.Host.Tests/OAuthTests.BrowserDeadlines.cs:178–209`
 - **Problem:** After a successful provider exchange, locking the existing `connection:` cutoff row through the command timeout caused HTTP 503. The prior grant survived and replay returned 400. Even after releasing the lock, one claimed login remained in `backend_auth.logins` and Connections on the other replica still counted it in the removal impact. The browser has no usable return for this attempt.
 - **Resolution:** Verified that rollback precedes cleanup of the exact claim with a separate one-second budget. After a cutoff timeout only the independent attempt remained in PostgreSQL and on the other replica's Connections page. It accepted a decline. The original approval and grant version survived, and replay returned 400 without repeating the exchange.
 - **Status:** resolved
