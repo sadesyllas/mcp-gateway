@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11f — Browser transaction isolation
-- **Next action:** Have spec-exec implement M11f and preserve [D071](DECISIONS.md) confirmation checks.
+- **Next action:** Implement scoped M11f guards and read-only Keep under [D071 and D072](DECISIONS.md).
 - **Blocker:** None for M11f. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays with M12 under [B005](DECISIONS.md).
-- **Verification:** M11e passed review at `7463296`. Verified 485 Linux tests and seven schema checks. Independently passed format, 73 targeted tests and seven two-replica checks for [R55–R57](REVIEW.md#m11e--named-connections-and-portal-permissions).
+- **Verification:** Not run for M11f.
 
 ## Tracking
 
