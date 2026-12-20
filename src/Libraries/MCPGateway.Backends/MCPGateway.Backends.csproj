@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.Extensions.Http.Resilience" />
+    <PackageReference Include="ModelContextProtocol" />
+    <ProjectReference Include="../MCPGateway.Connections/MCPGateway.Connections.csproj" />
+    <ProjectReference Include="../MCPGateway.Observability/MCPGateway.Observability.csproj" />
+  </ItemGroup>
+</Project>

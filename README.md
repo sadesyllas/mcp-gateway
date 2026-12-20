@@ -1,6 +1,9 @@
-# MCPKoskino
+# MCPGateway
 
-MCPKoskino selects a portal by HTTPS authority and serves stateless MCP
+Upgrading from MCPKoskino? Follow the [rename guide](docs/rename.md)
+before startup to preserve the existing profile, PostgreSQL volume and sessions.
+
+MCPGateway selects a portal by HTTPS authority and serves stateless MCP
 tool lists and calls at `/mcp`. Authorized clients use direct Entra access
 tokens or [interactive reference tokens](docs/interactive.md). Configure
 a [backend with fixed or mapped headers](docs/configuration.md#credentials-and-relay-risk)
@@ -38,7 +41,7 @@ Run `--validate` to see the two possible paths for each assigned provider.
 Portals share compatible provider registrations. Each portal keeps its own
 issuer, clients, sessions, grants and approvals. Before upgrading from
 portal-specific callbacks, follow the [registration cutover](docs/grant-storage.md#registration-cutover).
-This upgrade requires users to reconnect their backends.
+Only the move from portal-specific backend callbacks requires reconnection here.
 Follow the [offline cutover](docs/grant-storage.md#disable-the-last-interactive-portal)
 before disabling the last interactive portal.
 The [private environment](docs/local-https.md#private-local-environment) guide
@@ -68,26 +71,29 @@ changes allow fresh approval of a still usable grant without provider login.
 
 ## Start with Docker Compose
 
-From the repository root, create a disposable PostgreSQL password and example
+For a fresh stack, use Python 3 and Docker Compose. From the repository
+root, create a disposable PostgreSQL password and example
 search credential. Compose mounts the examples and each service's own secrets.
 Docker builds the portal with its own .NET SDK.
 
 ```sh
-export MCPKOSKINO_POSTGRES_PASSWORD="$(docker run --rm postgres:18-alpine cat /proc/sys/kernel/random/uuid)"
-export MCPKOSKINO_SEARCH_TOKEN="Bearer $(docker run --rm postgres:18-alpine cat /proc/sys/kernel/random/uuid)"
-docker compose up --build --wait
-docker compose ps
+export MCPGATEWAY_POSTGRES_PASSWORD="$(docker run --rm postgres:18-alpine cat /proc/sys/kernel/random/uuid)"
+export MCPGATEWAY_SEARCH_TOKEN="Bearer $(docker run --rm postgres:18-alpine cat /proc/sys/kernel/random/uuid)"
+scripts/compose.py up --build --wait
+scripts/compose.py ps
 ```
 
 Open [liveness](http://127.0.0.1:8080/health/live) and
 [readiness](http://127.0.0.1:8080/health/ready) on the loopback interface.
-Set `MCPKOSKINO_PORT` before startup to use another local port.
+Set `MCPGATEWAY_PORT` before startup to use another local port.
 PostgreSQL has no published ports. Use this isolated stack only
-for local development.
+for local development. The launcher checks existing Compose projects before
+using the default `mcp-gateway`. See [project selection](docs/rename.md#direct-compose-stack)
+for existing stacks and direct Docker commands.
 
 To stop the stack and discard its disposable volumes, run
-`docker compose down --volumes` and
-`unset MCPKOSKINO_POSTGRES_PASSWORD MCPKOSKINO_SEARCH_TOKEN`.
+`scripts/compose.py down --volumes --rmi local` and
+`unset MCPGATEWAY_POSTGRES_PASSWORD MCPGATEWAY_SEARCH_TOKEN`.
 
 For an automated check, run `tests/compose-smoke.sh`. It builds a separate
 stack, checks the portal under an arbitrary unprivileged UID, verifies both
@@ -104,7 +110,7 @@ Tests start real Kestrel and use Docker for disposable PostgreSQL instances.
 The [two-replica tests](docs/capacity.md#repeat-the-controlled-measurements)
 measure PostgreSQL resource use through Linux cgroup v2 inside the container.
 The browser test runs installed Google Chrome headlessly via Playwright. To use
-Playwright's installed Chromium instead, set `MCPKOSKINO_BROWSER_CHANNEL=chromium`.
+Playwright's installed Chromium instead, set `MCPGATEWAY_BROWSER_CHANNEL=chromium`.
 The browser uses an isolated profile and maps the test HTTPS domains to loopback.
 With Colima running, configure Testcontainers in the same shell.
 
@@ -119,12 +125,12 @@ Run the following checks from the repository root.
 python3 tests/https/atlassian_test.py
 python3 tests/https/cloudflare_test.py
 dotnet --version
-dotnet restore MCPKoskino.slnx
-dotnet build MCPKoskino.slnx --configuration Release --no-restore
-dotnet test --solution MCPKoskino.slnx --configuration Release --no-build
-dotnet format MCPKoskino.slnx --verify-no-changes --no-restore
-dotnet package list --project MCPKoskino.slnx --vulnerable --include-transitive --no-restore
-dotnet package list --project MCPKoskino.slnx --deprecated --include-transitive --no-restore
+dotnet restore MCPGateway.slnx
+dotnet build MCPGateway.slnx --configuration Release --no-restore
+dotnet test --solution MCPGateway.slnx --configuration Release --no-build
+dotnet format MCPGateway.slnx --verify-no-changes --no-restore
+dotnet package list --project MCPGateway.slnx --vulnerable --include-transitive --no-restore
+dotnet package list --project MCPGateway.slnx --deprecated --include-transitive --no-restore
 ```
 
 After the Release build, run the [configuration checks](docs/configuration.md#check-the-examples)

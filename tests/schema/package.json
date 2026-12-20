@@ -1,5 +1,5 @@
 {
-  "name": "mcpkoskino-schema-tests",
+  "name": "mcpgateway-schema-tests",
   "private": true,
   "scripts": {
     "test": "node --test *.test.mjs"

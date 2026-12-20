@@ -18,7 +18,7 @@ Compose network and synthetic credentials are for local testing only.
 Run [validation](configuration.md#validate-a-deployment), drain older replicas,
 then start one new replica before scaling out. The existing OAuth migration
 and key ring remain in the default schema. The separate
-[grant migrations](../src/Libraries/MCPKoskino.Grants/Migrations) run at
+[grant migrations](../src/Libraries/MCPGateway.Grants/Migrations) run at
 startup and keep their own history in `backend_auth`. The database login
 needs schema creation and migration privileges during setup, and read and
 write access to both sets of tables. Restrict other users' schema privileges.
@@ -223,15 +223,15 @@ create disposable PostgreSQL databases, use synthetic keys and exercise
 the recovery script only against an isolated restore.
 
 ```sh
-dotnet test --solution MCPKoskino.slnx --configuration Release --no-build --filter-method '*Grant*'
+dotnet test --solution MCPGateway.slnx --configuration Release --no-build --filter-method '*Grant*'
 ```
 
-[GrantTests](../tests/MCPKoskino.Portal.Host.Tests/GrantTests.cs) covers
+[GrantTests](../tests/MCPGateway.Portal.Host.Tests/GrantTests.cs) covers
 isolation, expiry, concurrent changes and retention.
-[OAuthTests.Grants](../tests/MCPKoskino.Portal.Host.Tests/OAuthTests.Grants.cs)
+[OAuthTests.Grants](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.Grants.cs)
 covers migration, readiness, key rotation and stale backups across replicas.
 Run the same test command with `--filter-method '*Refresh*'` for
-[controlled rotation and recovery](../tests/MCPKoskino.Portal.Host.Tests/OAuthTests.Refresh.cs)
+[controlled rotation and recovery](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.Refresh.cs)
 across two replicas, including dropped replies, takeover, revocation and
 continuation expiry.
 For [local HTTPS on Colima](local-https.md), run the synthetic profiles

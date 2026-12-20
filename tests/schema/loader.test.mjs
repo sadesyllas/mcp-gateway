@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { checkSchema, defaultsDefinitions, examples, guideExamples, json, root } from './fixtures.mjs';
 
-const host = join(root, 'src/Hosts/MCPKoskino.Portal.Host/bin/Release/net11.0/MCPKoskino.Portal.Host.dll');
+const host = join(root, 'src/Hosts/MCPGateway.Portal.Host/bin/Release/net11.0/MCPGateway.Portal.Host.dll');
 
 function fixture(t) {
     const temp = mkdtempSync(join(tmpdir(), 'schema-'));
@@ -30,7 +30,7 @@ function fixture(t) {
         const output = stdout + stderr;
         assert(!output.includes(seed) && !output.includes(temp) && !output.includes('PRIVATE KEY'), label);
         assert.equal(status, valid ? 0 : 1, label);
-        if (valid) assert.match(stdout, /MCPKoskino configuration valid/);
+        if (valid) assert.match(stdout, /MCPGateway configuration valid/);
         else assert.match(stderr, diagnostic, label);
         return stdout;
     }

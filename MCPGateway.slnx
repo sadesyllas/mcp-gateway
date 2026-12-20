@@ -1,0 +1,19 @@
+<Solution>
+  <Folder Name="/src/Hosts/">
+    <Project Path="src/Hosts/MCPGateway.Portal.Host/MCPGateway.Portal.Host.csproj" />
+  </Folder>
+  <Folder Name="/src/Libraries/">
+    <Project Path="src/Libraries/MCPGateway.Connections/MCPGateway.Connections.csproj" />
+    <Project Path="src/Libraries/MCPGateway.Core/MCPGateway.Core.csproj" />
+    <Project Path="src/Libraries/MCPGateway.Backends/MCPGateway.Backends.csproj" />
+    <Project Path="src/Libraries/MCPGateway.Gateway/MCPGateway.Gateway.csproj" />
+    <Project Path="src/Libraries/MCPGateway.Configuration/MCPGateway.Configuration.csproj" />
+    <Project Path="src/Libraries/MCPGateway.Identity/MCPGateway.Identity.csproj" />
+    <Project Path="src/Libraries/MCPGateway.Grants/MCPGateway.Grants.csproj" />
+    <Project Path="src/Libraries/MCPGateway.OAuth/MCPGateway.OAuth.csproj" />
+    <Project Path="src/Libraries/MCPGateway.Observability/MCPGateway.Observability.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MCPGateway.Portal.Host.Tests/MCPGateway.Portal.Host.Tests.csproj" />
+  </Folder>
+</Solution>

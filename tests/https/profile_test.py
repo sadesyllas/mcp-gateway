@@ -54,8 +54,8 @@ class ProfileTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        base = Path(temp.name) / ".mcpkoskino"
-        self.env = {k: v for k, v in os.environ.items() if not k.startswith("MCPKOSKINO_")}
+        base = Path(temp.name) / ".mcpgateway"
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("MCPGATEWAY_", "MCPKOSKINO_"))}
         self.env["HOME"] = temp.name
         self.old = base / "atlassian-mcp-live"
         self.new = base / "environments/local"
@@ -67,6 +67,86 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(result.returncode == 0, success, result.stderr)
         return result.stdout + result.stderr
 
+    def test_existing_installation_preserves_both_projects_and_credentials(self):
+        old_home = self.old.parent.with_name(".mcpkoskino")
+        self.old.parent.rename(old_home)
+        self.cli("migrate")
+        self.cli("prepare")
+        deployment = old_home / "environments/local"
+        fixture = old_home / "atlassian-mcp"
+        fixture.mkdir()
+        (fixture / "trusted").write_text("fingerprint")
+        (fixture / "project").write_text("mcpkoskino-local-1111111111111111")
+        (deployment / "project").write_text("mcpkoskino-local-2222222222222222")
+        (deployment / "secrets/entra_proxy_secret").write_bytes(secrets.token_bytes(32))
+        (deployment / "client-secrets/entra_test_workload_secret").write_bytes(secrets.token_bytes(32))
+        expected = snapshot(old_home)
+        self.assertEqual(self.cli("home").decode().strip(), str(old_home))
+        self.cli("prepare")
+        for key, path in (("LOCAL", deployment), ("CONFIG", deployment / "config"),
+                          ("SECRET", deployment / "secrets"), ("TLS", fixture)):
+            self.env["MCPKOSKINO_" + key + "_DIR"] = str(path)
+        self.cli("prepare")
+        self.env["MCPGATEWAY_CONFIG_DIR"] = str(deployment / "config")
+        self.cli("prepare")
+        self.assertEqual(snapshot(old_home), expected)
+        self.assertFalse(self.old.parent.exists())
+        for conflict in ("", str(old_home / "other")):
+            self.env["MCPGATEWAY_CONFIG_DIR"] = conflict
+            self.cli("prepare", False)
+            self.cli("down", False)
+            self.assertEqual(snapshot(old_home), expected)
+
+    def test_ambiguous_homes_require_selection_before_changes(self):
+        self.cli("migrate")
+        current = self.old.parent
+        previous = current.with_name(".mcpkoskino")
+        shutil.copytree(current, previous)
+        homes = current.parent
+        before = snapshot(homes)
+        for action in ("home", "migrate", "prepare", "up", "down"):
+            self.assertIn(b"MCPGATEWAY_HOME_DIR", self.cli(action, False))
+        self.assertEqual(snapshot(homes), before)
+        self.env["MCPGATEWAY_HOME_DIR"] = str(current)
+        self.env["MCPKOSKINO_SECRET_DIR"] = str(previous / "other")
+        self.cli("prepare", False)
+        self.assertEqual(snapshot(homes), before)
+        del self.env["MCPKOSKINO_SECRET_DIR"]
+        self.cli("prepare")
+        self.assertRegex((self.new / "project").read_text(), r"^mcpgateway-local-[0-9a-f]{16}$")
+        self.assertFalse((previous / "environments/local/project").exists())
+        del self.env["MCPGATEWAY_HOME_DIR"]
+        self.env.update(MCPGATEWAY_LOCAL_DIR=str(self.new), MCPGATEWAY_TLS_DIR=str(current / "atlassian-mcp"))
+        self.cli("prepare")
+        before = snapshot(homes)
+        self.cli("up", False)
+        self.assertEqual(snapshot(homes), before)
+
+    def test_lost_project_id_does_not_create_another_database(self):
+        self.cli("migrate")
+        self.cli("prepare")
+        project = self.new / "project"
+        for value in (None, "invalid"):
+            if value is None:
+                project.unlink()
+            else:
+                project.write_text(value)
+            before = snapshot(self.new)
+            self.cli("prepare", False)
+            self.assertEqual(snapshot(self.new), before)
+
+    def test_direct_project_provenance(self):
+        from compose import project
+        original = {"Name": "mcp-koskino", "ConfigFiles": str(ROOT / "compose.yaml")}
+        other = {"Name": "mcp-gateway", "ConfigFiles": "/elsewhere/compose.yaml"}
+        self.assertEqual(project([], None), "mcp-gateway")
+        self.assertEqual(project([original], None), "mcp-koskino")
+        with self.assertRaises(SystemExit):
+            project([other], None)
+        with self.assertRaises(SystemExit):
+            project([original, dict(original, Name="second")], None)
+        self.assertEqual(project([original, other], "selected"), "selected")
+
     def test_mac_aliases_block_private_writes_and_controlled_access(self):
         self.cli("migrate")
         client = self.new / "client-secrets"
@@ -77,12 +157,12 @@ class ProfileTests(unittest.TestCase):
             other = path.with_name(path.name.swapcase())
             return other if other.exists() and other.samefile(path) else path
 
-        self.env["MCPKOSKINO_CONFIG_DIR"] = str(alias(client))
+        self.env["MCPGATEWAY_CONFIG_DIR"] = str(alias(client))
         self.cli("prepare", False)
-        del self.env["MCPKOSKINO_CONFIG_DIR"]
+        del self.env["MCPGATEWAY_CONFIG_DIR"]
         checkout = Path(self.env["HOME"]) / "Checkout"
         shutil.copytree(SCRIPT.parent, checkout / "scripts")
-        self.env["MCPKOSKINO_SECRET_DIR"] = str(alias(checkout) / "not-created/secrets")
+        self.env["MCPGATEWAY_SECRET_DIR"] = str(alias(checkout) / "not-created/secrets")
         copy = checkout / "scripts/local_https.py"
         for action in ("prepare", "save-proxy", "save-workload"):
             result = subprocess.run([copy, action], env=self.env, capture_output=True,
@@ -91,13 +171,13 @@ class ProfileTests(unittest.TestCase):
             self.assertIn(b"outside the checkout", result.stderr)
         self.assertFalse((checkout / "not-created").exists())
         self.assertEqual(snapshot(self.new), original)
-        del self.env["MCPKOSKINO_SECRET_DIR"]
+        del self.env["MCPGATEWAY_SECRET_DIR"]
         controlled = self.old.with_name("atlassian-mcp")
         for path in (controlled.with_name("ATLASSIAN-MCP") / "private", controlled):
-            self.env["MCPKOSKINO_LOCAL_DIR"] = str(path)
+            self.env["MCPGATEWAY_LOCAL_DIR"] = str(path)
             self.cli("down", False)
         controlled.mkdir()
-        self.env["MCPKOSKINO_LOCAL_DIR"] = str(alias(controlled))
+        self.env["MCPGATEWAY_LOCAL_DIR"] = str(alias(controlled))
         self.cli("down", False)
         self.assertEqual(snapshot(controlled), {})
 
@@ -107,19 +187,19 @@ class ProfileTests(unittest.TestCase):
         marker = secrets.token_hex(32).encode()
         (client / "entra_test_workload_secret").write_bytes(marker)
         second = self.old.parent / "separate"
-        self.env["MCPKOSKINO_LOCAL_DIR"] = str(second)
+        self.env["MCPGATEWAY_LOCAL_DIR"] = str(second)
         (client / "subdirectory").mkdir()
         misplaced = self.old.parent / "another-graph"
         misplaced.mkdir()
         (misplaced / "ENTRA_TEST_WORKLOAD_SECRET").write_bytes(marker)
         for override in (self.new.parent, self.new, client, client / "subdirectory", misplaced):
             with self.subTest(override=override):
-                self.env["MCPKOSKINO_CONFIG_DIR"] = str(override)
+                self.env["MCPGATEWAY_CONFIG_DIR"] = str(override)
                 result = self.cli("prepare", False)
                 self.assertIn(b"client-only", result)
                 self.assertNotIn(marker, result)
                 self.assertFalse(second.exists())
-        self.env["MCPKOSKINO_CONFIG_DIR"] = str(self.new / "config")
+        self.env["MCPGATEWAY_CONFIG_DIR"] = str(self.new / "config")
         self.cli("prepare")
         self.assertTrue((second / "secrets/oauth_database").exists())
 
@@ -237,9 +317,9 @@ class ProfileTests(unittest.TestCase):
         os.link(self.new / "client-secrets/entra_test_workload_secret", alias)
         self.cli("prepare", False)
         alias.unlink()
-        self.env["MCPKOSKINO_CONFIG_DIR"] = str(self.new)
+        self.env["MCPGATEWAY_CONFIG_DIR"] = str(self.new)
         self.cli("prepare", False)
-        self.env["MCPKOSKINO_CONFIG_DIR"] = str(self.new / "client-secrets")
+        self.env["MCPGATEWAY_CONFIG_DIR"] = str(self.new / "client-secrets")
         self.cli("prepare", False)
 
 

@@ -4,7 +4,7 @@
 
 The portal writes structured Serilog events to stdout. Configuration validation
 also emits bounded diagnostics on stderr. On startup, check the
-`MCPKoskino OTLP export` event's `status` field. An absent endpoint reports
+`MCPGateway OTLP export` event's `status` field. An absent endpoint reports
 `disabled`. A malformed endpoint reports `invalid`. Both leave local logging
 and instrumentation active without network export. The portal never prints
 the supplied endpoint. Setting `OTEL_SDK_DISABLED=true` also reports
@@ -34,7 +34,7 @@ OTLP log stream. Exclude these stdout events from any log shipper feeding
 the same destination to avoid counting them twice.
 
 An `enabled` startup event confirms configuration. Check actual delivery by
-sending a request and looking up service `MCPKoskino` at the Collector.
+sending a request and looking up service `MCPGateway` at the Collector.
 Allow at least one five-second metrics interval.
 
 ## Interpret the signals

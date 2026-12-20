@@ -1,3 +1,4 @@
+name: mcp-gateway
 services:
   portal:
     build: .
@@ -8,7 +9,7 @@ services:
     secrets:
       - search_token
     ports:
-      - "127.0.0.1:${MCPKOSKINO_PORT:-8080}:8080"
+      - "127.0.0.1:${MCPGATEWAY_PORT:-${MCPKOSKINO_PORT:-8080}}:8080"
     depends_on:
       postgres:
         condition: service_healthy
@@ -32,6 +33,6 @@ services:
 
 secrets:
   search_token:
-    environment: MCPKOSKINO_SEARCH_TOKEN
+    environment: MCPGATEWAY_SEARCH_TOKEN
   postgres_password:
-    environment: MCPKOSKINO_POSTGRES_PASSWORD
+    environment: MCPGATEWAY_POSTGRES_PASSWORD

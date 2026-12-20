@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Manage MCPKoskino's local Colima portal. See docs/local-https.md."""
+"""Manage MCPGateway's local Colima portal. See docs/local-https.md."""
 
 import argparse
 import ipaddress
@@ -17,9 +17,9 @@ import sys
 import tempfile
 
 sys.dont_write_bytecode = True
-from local_profile import (CLIENT, CONFIG, DEPLOYMENT, LEGACY, LOCAL, PROXY, ROOT, SECRETS,
+from local_profile import (CLIENT, CONFIG, DEPLOYMENT, HOME, LEGACY, LOCAL, PROXY, ROOT, SECRETS,
                            TLS, WORKLOAD, check_file, check_mount, check_paths, check_profile_roots, install,
-                           migrate, private_directory, save)
+                           migrate, private_directory, require_home, save)
 
 HOST = "atlassian-mcp.mcpkoskino.test"
 CALLBACK = "auth.mcpkoskino.test"
@@ -81,7 +81,7 @@ def check_return(config, tls):
 
 def create_project(folder):
     with (folder / "project").open("x") as stream:
-        stream.write("mcpkoskino-local-" + secrets.token_hex(8))
+        stream.write("mcpgateway-local-" + secrets.token_hex(8))
 
 
 def prepare_credentials(folder):
@@ -127,14 +127,21 @@ def prepare(folder):
 def deployment_project():
     if not CONFIG.is_dir():
         raise SystemExit("Migrate or prepare the private configuration first.")
+    if (DEPLOYMENT / "project").exists():
+        project_id(DEPLOYMENT)
+    elif (DEPLOYMENT / "secrets/oauth_database").exists():
+        raise SystemExit("Restore the original project ID before reusing this database.")
     private_directory(DEPLOYMENT)
     if not (DEPLOYMENT / "project").exists():
         create_project(DEPLOYMENT)
 
 
 def project_id(folder):
+    check_file(folder / "project")
+    if not (folder / "project").exists():
+        raise SystemExit("Missing local project ID. Restore the original file.")
     project = (folder / "project").read_text()
-    if not re.fullmatch("mcpkoskino-local-[a-f0-9]{16}", project):
+    if not re.fullmatch("mcp(?:gateway|koskino)-local-[a-f0-9]{16}", project):
         raise SystemExit("Unrecognized local project.")
     other = {DEPLOYMENT: LOCAL, LOCAL: DEPLOYMENT}.get(folder)
     if other and (other / "project").is_file() and (other / "project").read_text() == project:
@@ -146,10 +153,10 @@ def compose(folder, *args, **kwargs):
     project = project_id(folder)
     normal = folder == DEPLOYMENT
     override = "compose.deployment.yaml" if normal else "tests/https/controlled.yaml"
-    env = dict(os.environ, LOCAL_UID=str(os.getuid()), MCPKOSKINO_LOCAL_DIR=str(folder),
-               MCPKOSKINO_CONFIG_DIR=str(CONFIG if normal else folder / "config"),
-               MCPKOSKINO_SECRET_DIR=str(SECRETS if normal else folder),
-               MCPKOSKINO_TLS_DIR=str(TLS if normal else folder))
+    env = dict(os.environ, LOCAL_UID=str(os.getuid()), MCPGATEWAY_LOCAL_DIR=str(folder),
+               MCPGATEWAY_CONFIG_DIR=str(CONFIG if normal else folder / "config"),
+               MCPGATEWAY_SECRET_DIR=str(SECRETS if normal else folder),
+               MCPGATEWAY_TLS_DIR=str(TLS if normal else folder))
     return run("docker", "--context", "colima", "compose", "-p", project, "-f", "compose.yaml",
                "-f", "compose.https.yaml", "-f", override, *args, env=env, cwd=ROOT, **kwargs)
 
@@ -204,7 +211,7 @@ def up(folder):
         check_return(CONFIG, TLS)
         deployment_project()
     compose(folder, "up", "-d", "--build", "--wait", "--wait-timeout", "90")
-    compose(folder, "exec", "-T", "portal", "dotnet", "MCPKoskino.Portal.Host.dll", "--validate")
+    compose(folder, "exec", "-T", "portal", "dotnet", "MCPGateway.Portal.Host.dll", "--validate")
     forward(folder)
 
 
@@ -218,12 +225,18 @@ def down(folder):
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["migrate", "prepare", "save-proxy", "save-workload",
+    parser.add_argument("action", choices=["home", "migrate", "prepare", "save-proxy", "save-workload",
                                            "validate", "up", "down"])
     parser.add_argument("--deployment", action="store_true", help="Use the normal image and separately prepared private mounts.")
     args = parser.parse_args()
+    if args.action == "home":
+        require_home()
+        print(HOME)
+        return
+    controlled = args.action in ("up", "down") and not args.deployment
+    require_home(private=not controlled and args.action != "migrate")
     check_profile_roots()
-    if args.action in ("up", "down") and not args.deployment:
+    if controlled:
         return (up if args.action == "up" else down)(LOCAL)
     check_paths()
     if args.action == "migrate":

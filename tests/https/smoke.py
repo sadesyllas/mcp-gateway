@@ -18,7 +18,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from local_https import CALLBACK, HOST, LOCAL, OPENSSL, ROOT, compose, down, run, up
+from local_https import CALLBACK, HOST, LOCAL, OPENSSL, ROOT, compose, down, prepare, run, up
 
 ORIGIN = "https://" + HOST
 SHARED = "https://" + CALLBACK
@@ -64,7 +64,7 @@ def check(folder):
     for container in containers:
         published = run("docker", "--context", "colima", "port", container, stdout=subprocess.PIPE)
         assert not published.stdout
-    assert request("/health/ready")[1] == b"MCPKoskino ready"
+    assert request("/health/ready")[1] == b"MCPGateway ready"
     resource = ORIGIN + "/mcp"
     metadata = "/.well-known/oauth-protected-resource"
     challenge = request("/mcp", 401, {"Origin": ORIGIN}, b"")[0]["WWW-Authenticate"]
@@ -144,12 +144,31 @@ def smoke():
     hosts = Path("/etc/hosts").read_bytes()
     with tempfile.TemporaryDirectory(dir=Path.home()) as private:
         folder = Path(private) / "fixture"
+        prepare(folder)
+        # Exercise the stored ID format and marker retained on a renamed installation.
+        project = folder / "project"
+        project.write_text(project.read_text().replace("mcpgateway-", "mcpkoskino-"))
+        original = project.read_bytes()
+        (folder / "trusted").write_text("synthetic-marker")
         for cycle in range(2):
             if cycle:
                 leave_stale_socket(folder)
             try:
                 up(folder)
                 check(folder)
+                if cycle == 0:
+                    def volume():
+                        database = compose(folder, "ps", "-q", "postgres", stdout=subprocess.PIPE,
+                                           text=True).stdout.strip()
+                        return run("docker", "--context", "colima", "inspect", "-f",
+                                   '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}}{{end}}{{end}}',
+                                   database, stdout=subprocess.PIPE).stdout.strip()
+                    before = volume()
+                    up(folder)
+                    assert before and before == volume()
+                    assert project.read_bytes() == original
+                    assert (folder / "trusted").read_text() == "synthetic-marker"
+                    check(folder)
             finally:
                 down(folder)
             assert not (folder / "tunnel.sock").exists()

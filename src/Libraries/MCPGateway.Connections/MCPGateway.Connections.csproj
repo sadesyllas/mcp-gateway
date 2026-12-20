@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../MCPGateway.Observability/MCPGateway.Observability.csproj" />
+    <ProjectReference Include="../MCPGateway.Core/MCPGateway.Core.csproj" />
+    <ProjectReference Include="../MCPGateway.Configuration/MCPGateway.Configuration.csproj" />
+  </ItemGroup>
+</Project>

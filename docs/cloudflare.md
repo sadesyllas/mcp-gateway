@@ -39,11 +39,12 @@ existing secrets read-only.
 
 ```zsh
 umask 077
-source_profile="$HOME/.mcpkoskino/environments/local"
-trial="$(mktemp -d "$HOME/.mcpkoskino/m9cf.XXXXXX")" || exit 1
-export MCPKOSKINO_LOCAL_DIR="$trial"
-export MCPKOSKINO_CONFIG_DIR="$trial/config"
-export MCPKOSKINO_SECRET_DIR="$source_profile/secrets"
+installation="$(scripts/local_https.py home)" || exit 1
+source_profile="$installation/environments/local"
+trial="$(mktemp -d "$installation/m9cf.XXXXXX")" || exit 1
+export MCPGATEWAY_LOCAL_DIR="$trial"
+export MCPGATEWAY_CONFIG_DIR="$trial/config"
+export MCPGATEWAY_SECRET_DIR="$source_profile/secrets"
 mkdir -p "$trial/config"/{backends,portals}
 cp "$source_profile/config/defaults.json" "$trial/config/"
 cp -R "$source_profile/config/policies" "$trial/config/"
@@ -125,6 +126,6 @@ The portal recorded one successful refresh before returning the exact three
 permitted tools. The single read-only `cf__whoami` call succeeded. The
 protected registration count remained one. No new Cloudflare authorization
 or additional permissions were needed. The provider granted refresh, so
-[controlled tests](../tests/MCPKoskino.Portal.Host.Tests/OAuthTests.Refresh.cs)
+[controlled tests](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.Refresh.cs)
 cover reconnection when it is withheld. The isolated local volume, temporary
 profile, listeners, containers, network and local image were removed.

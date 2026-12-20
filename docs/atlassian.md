@@ -15,7 +15,7 @@ redirect policy refuses this address.
 | Atlassian dynamic client otherwise | `https://auth.mcpkoskino.test/signin-backend/0cd98a7b927ac1d455c46a8be02ae09a4eaf2af3c76ea44abefef9b406fe2143` |
 | Existing public portal client | `http://127.0.0.1:38081/return` |
 
-The HTTPS backend callback returns the user from Atlassian to MCPKoskino.
+The HTTPS backend callback returns the user from Atlassian to MCPGateway.
 Select the [one exact callback](interactive.md#shared-backend-return)
 for the configured issuer using its current metadata. The
 loopback address receives a separate portal code in the local client
@@ -44,11 +44,12 @@ the existing secret mounts read-only. Keep the shell open through teardown.
 
 ```zsh
 umask 077
-source_profile="$HOME/.mcpkoskino/environments/local"
-trial="$(mktemp -d "$HOME/.mcpkoskino/m9.XXXXXX")" || exit 1
-export MCPKOSKINO_LOCAL_DIR="$trial"
-export MCPKOSKINO_CONFIG_DIR="$trial/config"
-export MCPKOSKINO_SECRET_DIR="$source_profile/secrets"
+installation="$(scripts/local_https.py home)" || exit 1
+source_profile="$installation/environments/local"
+trial="$(mktemp -d "$installation/m9.XXXXXX")" || exit 1
+export MCPGATEWAY_LOCAL_DIR="$trial"
+export MCPGATEWAY_CONFIG_DIR="$trial/config"
+export MCPGATEWAY_SECRET_DIR="$source_profile/secrets"
 mkdir -p "$trial/config"/{backends,portals}
 cp "$source_profile/config/defaults.json" "$trial/config/"
 cp -R "$source_profile/config/policies" "$trial/config/"

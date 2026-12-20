@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "MCPKoskino version 1 configuration file",
+  "title": "MCPGateway version 1 configuration file",
   "description": "Use the validation command for cross-file and semantic checks, including header safety, secrets and ingress authorities.",
   "oneOf": [
     {"$ref": "#/$defs/defaults"},
@@ -123,7 +123,7 @@
           "description": "Shared backend settings. Omitted values use the built-in defaults. Each backend can replace individual fields."
         }
       },
-      "title": "MCPKoskino defaults"
+      "title": "MCPGateway defaults"
     },
     "headers": {
       "type": "array",
@@ -307,7 +307,7 @@
           "description": "Each omitted field inherits from defaults.json before falling back to built-in values. Lists replace entire lists."
         }
       },
-      "title": "MCPKoskino backend"
+      "title": "MCPGateway backend"
     },
     "policy": {
       "type": "object",
@@ -364,7 +364,7 @@
           "description": "At least one complete alternative must match. Every condition in that alternative must pass."
         }
       },
-      "title": "MCPKoskino policy"
+      "title": "MCPGateway policy"
     },
     "interactive": {
       "type": "object",
@@ -455,7 +455,7 @@
           "description": "Ordered backend IDs or mappings with portal-specific prefixes and narrower tool filters. Use [] for an empty catalog."
         }
       },
-      "title": "MCPKoskino portal"
+      "title": "MCPGateway portal"
     },
     "guid": {
       "type": "string",

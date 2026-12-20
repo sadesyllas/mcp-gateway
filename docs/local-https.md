@@ -22,6 +22,14 @@ Python 3.9+, OpenSSL with `req -addext`, OpenSSH and curl. Run the commands
 from the repository root as the Mac user who owns Colima. No host .NET SDK
 or live account is needed for the Compose checks.
 
+## Select the installation
+
+Run `scripts/local_https.py home` to print the selected installation directory.
+Examples below show fresh paths. A sole `~/.mcpkoskino` installation stays there,
+including the older `atlassian-mcp-live/` migration source. When both roots exist,
+export `MCPGATEWAY_HOME_DIR` with the intended absolute path. Read the
+[rename guide](rename.md) before upgrading. Keep the same settings for teardown.
+
 ## Upgrade a single-name installation
 
 The launcher requires the public leaf in Kestrel’s passwordless `portal.pfx`
@@ -35,7 +43,7 @@ The launcher also refuses a graph missing the local shared return.
    database data before using `down`, which removes disposable volumes.
    If Mac integration was installed, run `scripts/mac_client.py remove`
    while the old fingerprint, certificate and project ID are still in place.
-2. Move the old **controlled** folder `~/.mcpkoskino/atlassian-mcp` to an
+2. Move the old **controlled** folder `~/.mcpgateway/atlassian-mcp` to an
    unused private backup location. Leave the private deployment, OAuth
    certificates and credential files in place. Run `scripts/local_https.py up`
    to generate the two-name leaf and a fresh controlled project. Run
@@ -76,12 +84,13 @@ For a reusable controlled portal, run
 ```sh
 scripts/local_https.py up
 tests/https/smoke.py --running
+installation="$(scripts/local_https.py home)" || exit 1
 host=atlassian-mcp.mcpkoskino.test
-curl -q --noproxy '*' --cacert "$HOME/.mcpkoskino/atlassian-mcp/portal.crt" \
+curl -q --noproxy '*' --cacert "$installation/atlassian-mcp/portal.crt" \
   --connect-to "$host:443:127.0.0.1:18443" -fsS "https://$host/health/ready"
 ```
 
-Expect `MCPKoskino ready`. The private folder `~/.mcpkoskino/atlassian-mcp`
+Expect `MCPGateway ready`. The private folder `~/.mcpgateway/atlassian-mcp`
 holds a copy of the synthetic configuration, separate 30-day TLS, signing,
 encryption and provider keys, disposable secrets and a random Compose project ID.
 Rerunning `up` reuses these files and reestablishes the tunnel. Keep the folder
@@ -125,9 +134,9 @@ CURL_SSL_BACKEND=SecureTransport /usr/bin/curl -q --noproxy '*' -fsS \
   https://atlassian-mcp.mcpkoskino.test/health/ready
 ```
 
-Expect `127.0.0.1` for both names, both listeners only on that address, and `MCPKoskino ready`.
+Expect `127.0.0.1` for both names, both listeners only on that address, and `MCPGateway ready`.
 Clients with their own trust stores may need the public `portal.crt` explicitly.
-For LibreSSL curl, use `--cacert "$HOME/.mcpkoskino/atlassian-mcp/portal.crt"`.
+For LibreSSL curl, use `--cacert "$installation/atlassian-mcp/portal.crt"`.
 Keep certificate checks enabled. Exclude both test names from any outbound proxy.
 
 ## Stop, undo and renew
@@ -150,10 +159,10 @@ aside. The next `up` creates fresh files. Repeat installation for the new leaf.
 
 ## Private local environment
 
-The normal image uses one environment at `~/.mcpkoskino/environments/local/`.
+The normal image uses one environment at `~/.mcpgateway/environments/local/`.
 Multiple portals can reference one policy and share backend definitions here.
 Keep the directory private and outside the checkout. The managed TLS leaf
-remains in `~/.mcpkoskino/atlassian-mcp/` so existing Mac trust and cleanup
+remains in `~/.mcpgateway/atlassian-mcp/` so existing Mac trust and cleanup
 continue to work. Only its `portal.pfx` is shared with the normal container.
 
 ### Move an older profile
@@ -166,7 +175,7 @@ PostgreSQL volume is disposable. With no per-directory overrides, run
 scripts/local_https.py migrate
 ```
 
-This moves `~/.mcpkoskino/atlassian-mcp-live/` on the same filesystem,
+This moves `~/.mcpgateway/atlassian-mcp-live/` on the same filesystem,
 keeps the original graph in the private sibling `local.config-before-migration/`,
 renames `secrets/proxy_secret` to `secrets/entra_proxy_secret` if present
 and updates the corresponding secret references. It verifies the graph and
@@ -252,17 +261,18 @@ Use the launcher for these checks before Compose creates any mounts.
 
 | Variable | Default | Use |
 |---|---|---|
-| `MCPKOSKINO_LOCAL_DIR` | `$HOME/.mcpkoskino/environments/local` | Project ID, SSH tunnel, `client-secrets/` and defaults below |
-| `MCPKOSKINO_CONFIG_DIR` | `$MCPKOSKINO_LOCAL_DIR/config` | Entire graph, read-only at `/app/config` |
-| `MCPKOSKINO_SECRET_DIR` | `$MCPKOSKINO_LOCAL_DIR/secrets` | Selected files only at `/run/secrets` in each service |
-| `MCPKOSKINO_TLS_DIR` | `$HOME/.mcpkoskino/atlassian-mcp` | Two-name leaf and matching bundle. Only the bundle is mounted. |
+| `MCPGATEWAY_LOCAL_DIR` | `$HOME/.mcpgateway/environments/local` | Project ID, SSH tunnel, `client-secrets/` and defaults below |
+| `MCPGATEWAY_CONFIG_DIR` | `$MCPGATEWAY_LOCAL_DIR/config` | Entire graph, read-only at `/app/config` |
+| `MCPGATEWAY_SECRET_DIR` | `$MCPGATEWAY_LOCAL_DIR/secrets` | Selected files only at `/run/secrets` in each service |
+| `MCPGATEWAY_TLS_DIR` | `$HOME/.mcpgateway/atlassian-mcp` | Two-name leaf and matching bundle. Only the bundle is mounted. |
 
 For example, with a second graph and credentials already provisioned,
 
 ```zsh
-export MCPKOSKINO_LOCAL_DIR="$HOME/.mcpkoskino/environments/sandbox"
-export MCPKOSKINO_CONFIG_DIR="$MCPKOSKINO_LOCAL_DIR/graph-v2"
-export MCPKOSKINO_SECRET_DIR="$MCPKOSKINO_LOCAL_DIR/server-files"
+installation="$(scripts/local_https.py home)" || exit 1
+export MCPGATEWAY_LOCAL_DIR="$installation/environments/sandbox"
+export MCPGATEWAY_CONFIG_DIR="$MCPGATEWAY_LOCAL_DIR/graph-v2"
+export MCPGATEWAY_SECRET_DIR="$MCPGATEWAY_LOCAL_DIR/server-files"
 scripts/local_https.py validate
 ```
 
@@ -276,7 +286,7 @@ its top-level `secrets` mapping to retain the selected host source.
 
 ```yaml
   search_token:
-    file: ${MCPKOSKINO_SECRET_DIR:-${MCPKOSKINO_LOCAL_DIR:?}/secrets}/search_token
+    file: ${MCPGATEWAY_SECRET_DIR:-${MCPGATEWAY_LOCAL_DIR:?}/secrets}/search_token
 ```
 
 The launcher merges `compose.yaml` and `compose.https.yaml` with

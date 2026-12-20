@@ -10,6 +10,7 @@ import subprocess
 import sys
 
 sys.dont_write_bytecode = True
+from local_profile import check_profile_roots, require_home
 from local_https import NAMES, LOCAL, check_certificate, project_id, run
 
 HOSTS = Path("/etc/hosts")
@@ -89,6 +90,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["install", "remove"])
     install = parser.parse_args().action == "install"
+    require_home()
+    check_profile_roots()
+    project_id(LOCAL)
     try:
         if install:
             check_certificate(LOCAL)

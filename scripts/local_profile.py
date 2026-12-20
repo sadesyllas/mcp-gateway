@@ -11,22 +11,42 @@ import unicodedata
 import warnings
 
 ROOT = Path(__file__).resolve().parents[1]
-HOME = Path.home() / ".mcpkoskino"
-LOCAL = HOME / "atlassian-mcp"  # Existing synthetic fixture and Mac trust owner.
-LEGACY = HOME / "atlassian-mcp-live"
 PROXY = "entra_proxy_secret"
 WORKLOAD = "entra_test_workload_secret"
 
 
-def setting(name, default):
-    return Path(os.environ.get("MCPKOSKINO_" + name + "_DIR", str(default)))
+def setting(name, default=None):
+    keys = [prefix + name + "_DIR" for prefix in ("MCPGATEWAY_", "MCPKOSKINO_")]
+    values = {os.environ[key] for key in keys if key in os.environ}
+    if not values:
+        return default
+    if len(values) != 1 or not next(iter(values)).strip():
+        raise SystemExit("Set one nonempty path for " + keys[0] + ".")
+    return Path(values.pop())
 
 
+# Select the installation as a unit. Falling back per file would mix private
+# credentials, TLS/trust markers and project IDs from different installations.
+CURRENT = Path.home() / ".mcpgateway"
+PREVIOUS = Path.home() / ".mcpkoskino"
+HOME = setting("HOME")
+AMBIGUOUS = HOME is None and os.path.lexists(PREVIOUS) and os.path.lexists(CURRENT)
+if HOME is None:
+    HOME = PREVIOUS if os.path.lexists(PREVIOUS) else CURRENT
+if not HOME.is_absolute() or ".." in HOME.parts or HOME.is_symlink():
+    raise SystemExit("Use an absolute installation directory without symlinks.")
+LOCAL = HOME / "atlassian-mcp"
+LEGACY = HOME / "atlassian-mcp-live"
 DEPLOYMENT = setting("LOCAL", HOME / "environments/local")
 CONFIG = setting("CONFIG", DEPLOYMENT / "config")
 SECRETS = setting("SECRET", DEPLOYMENT / "secrets")
 CLIENT = DEPLOYMENT / "client-secrets"
 TLS = setting("TLS", LOCAL)
+
+
+def require_home(private=False):
+    if AMBIGUOUS and not (private and setting("LOCAL") and setting("TLS")):
+        raise SystemExit("Multiple installations. Select one with MCPGATEWAY_HOME_DIR.")
 
 
 def ancestry(path):
@@ -52,8 +72,12 @@ def overlaps(a, b):
 def check_profile_roots():
     if LOCAL.is_symlink() or overlaps(LOCAL, ROOT):
         raise SystemExit("Local files must be outside the checkout.")
-    if any(overlaps(LOCAL, path) for path in (DEPLOYMENT, CONFIG, SECRETS)):
-        raise SystemExit("Controlled and private profiles must be separate.")
+    for home in {HOME, CURRENT, PREVIOUS}:
+        if any(overlaps(home / "atlassian-mcp", path) for path in (DEPLOYMENT, CONFIG, SECRETS)):
+            raise SystemExit("Controlled and private profiles must be separate.")
+    sources = (DEPLOYMENT, CONFIG, SECRETS, TLS)
+    if all(any(overlaps(root, path) for path in sources) for root in (CURRENT, PREVIOUS)):
+        raise SystemExit("Do not mix directories from both installations.")
 
 
 def check_paths():
@@ -62,7 +86,8 @@ def check_paths():
     for path in (DEPLOYMENT, CONFIG, SECRETS, CLIENT, TLS):
         if not path.is_absolute() or ".." in path.parts or path.is_symlink() or overlaps(path, ROOT):
             raise SystemExit("Use absolute local paths outside the checkout without symlinks.")
-    if any(overlaps(path, LEGACY) for path in (DEPLOYMENT, CONFIG, SECRETS)):
+    if any(overlaps(path, home / "atlassian-mcp-live") for home in {HOME, CURRENT, PREVIOUS}
+           for path in (DEPLOYMENT, CONFIG, SECRETS)):
         raise SystemExit("Keep private paths separate from the legacy profile.")
     if any(overlaps(a, b) for a, b in combinations((CONFIG, SECRETS, CLIENT, TLS), 2)):
         raise SystemExit("Use separate directories for configuration, secrets, client files and TLS.")

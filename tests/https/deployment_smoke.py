@@ -55,7 +55,7 @@ def projected(root, config, credentials):
         source, = volume["projected"]["sources"]
         if "configMap" in source:
             projection = source["configMap"]
-            assert projection["name"] == "mcpkoskino-graph-v1"
+            assert projection["name"] == "mcpgateway-graph-v1"
             inputs = files
         else:
             projection = source["secret"]
@@ -76,13 +76,13 @@ def ready(container, valid):
     url = "http://127.0.0.1:8080/health/"
     for _ in range(100):
         if subprocess.run([*DOCKER, "exec", container, "wget", "-qO-", url + "live"],
-                          capture_output=True).stdout == b"MCPKoskino live":
+                          capture_output=True).stdout == b"MCPGateway live":
             break
         time.sleep(0.2)
     else:
         raise AssertionError("Container never became live")
     probe = run(*DOCKER, "exec", container, "sh", "-c", "wget -SO- " + url + "ready 2>&1 || true")
-    assert (b"200 OK" in probe and b"MCPKoskino ready" in probe) if valid else b"503" in probe, probe
+    assert (b"200 OK" in probe and b"MCPGateway ready" in probe) if valid else b"503" in probe, probe
 
 
 def path_checks(root, image, network, graph, keys):
@@ -132,7 +132,7 @@ def rejected_overrides(root, env, graph, client):
     probe.write_text('#!/bin/sh\ntouch "$(dirname "$0")/invoked"\nexit 2\n')
     probe.chmod(0o700)
     for path in (other.parent, other, foreign, client.parent.with_name("CLIENT-SECRETS")):
-        invalid = dict(env, MCPKOSKINO_CONFIG_DIR=str(path), PATH=str(root) + os.pathsep + env["PATH"])
+        invalid = dict(env, MCPGATEWAY_CONFIG_DIR=str(path), PATH=str(root) + os.pathsep + env["PATH"])
         for args in (["validate"], ["up", "--deployment"]):
             run(SCRIPT, *args, env=invalid, expected=1)
             assert not called.exists()
@@ -147,8 +147,8 @@ def smoke(root):
     shutil.copytree(fixture / "config", graph)
     portal = graph / "portals/atlassian-mcp.json"
     portal.write_text(portal.read_text().replace("proxy_secret", PROXY))
-    env = dict(os.environ, MCPKOSKINO_LOCAL_DIR=str(deployment), MCPKOSKINO_TLS_DIR=str(fixture),
-               MCPKOSKINO_CONFIG_DIR=str(graph), MCPKOSKINO_SECRET_DIR=str(credentials))
+    env = dict(os.environ, MCPGATEWAY_LOCAL_DIR=str(deployment), MCPGATEWAY_TLS_DIR=str(fixture),
+               MCPGATEWAY_CONFIG_DIR=str(graph), MCPGATEWAY_SECRET_DIR=str(credentials))
 
     def local(*args):
         return run(SCRIPT, *args, env=env)
@@ -157,6 +157,9 @@ def smoke(root):
     proxy, workload = (secrets.token_hex(32).encode() for _ in range(2))
     markers.extend([proxy, workload, (credentials / "postgres_password").read_bytes()])
     (credentials / PROXY).write_bytes(proxy)
+    # Simulate an existing profile and alternate old and current path settings.
+    project_path = deployment / "project"
+    project_path.write_text(project_path.read_text().replace("mcpgateway-", "mcpkoskino-"))
     project = project_id(deployment)
     assert project != project_id(fixture)
     client = deployment / "client-secrets" / WORKLOAD
@@ -169,13 +172,20 @@ def smoke(root):
     portal.write_text(json.dumps(definition))
     try:
         local("validate")
+        legacy = {key.replace("MCPGATEWAY_", "MCPKOSKINO_"): value for key, value in env.items()}
+        run(SCRIPT, "up", "--deployment", env=legacy)
+        def sql(statement):
+            return run(*DOCKER, "exec", project + "-postgres-1", "psql", "-U", "postgres",
+                       "-v", "ON_ERROR_STOP=1", "-Atc", statement)
+        sql("CREATE TABLE rename_probe AS SELECT 42 AS value")
         local("up", "--deployment")
+        assert sql("SELECT value FROM rename_probe") == b"42"
         assert not client.exists()
         client.write_bytes(workload)
         rejected_overrides(root, env, graph, client)
         local("validate")
         assert run("curl", "-q", "--noproxy", "*", "--cacert", fixture / "portal.crt", "--connect-to",
-                   f"{HOST}:443:127.0.0.1:18443", "-fsS", f"https://{HOST}/health/ready") == b"MCPKoskino ready"
+                   f"{HOST}:443:127.0.0.1:18443", "-fsS", f"https://{HOST}/health/ready") == b"MCPGateway ready"
         expected = {"portal": {"/app/config": graph, "/run/secrets/portal.pfx": fixture / "portal.pfx",
                                **{"/run/secrets/" + name: credentials / name for name in (
                                    PROXY, "oauth_database", "oauth_signing.pfx", "oauth_encryption.pfx")}},

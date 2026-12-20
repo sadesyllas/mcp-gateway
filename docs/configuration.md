@@ -1,4 +1,4 @@
-# Configure MCPKoskino
+# Configure MCPGateway
 
 Start with the [examples](../config/examples) and the [version 1 JSON Schema](../config/schema.json).
 Every file must have `"version": 1`. The loader also checks references, secret files,
@@ -48,7 +48,7 @@ Deploy only the graph and separate secrets. No editor files need mounting.
 
 From the repository root, follow [Verify from source](../README.md#verify-from-source).
 For a configuration-only check on Linux, build the host with
-`dotnet build src/Hosts/MCPKoskino.Portal.Host --configuration Release`,
+`dotnet build src/Hosts/MCPGateway.Portal.Host --configuration Release`,
 then run the two npm commands there. After installation, the tests run
 offline. To check just authoring, run `node --test tests/schema/editor.test.mjs`
 after `npm ci`. That check also works without .NET.
@@ -79,7 +79,7 @@ With the [local Compose stack](../README.md#start-with-docker-compose) running,
 check the mounted graph from inside the portal container.
 
 ```sh
-docker compose exec portal dotnet MCPKoskino.Portal.Host.dll --validate
+docker compose exec portal dotnet MCPGateway.Portal.Host.dll --validate
 ```
 
 With a .NET SDK, prepare a disposable example credential outside the checkout
@@ -88,7 +88,7 @@ and run the same check from the repository root.
 ```sh
 secret_dir="$(mktemp -d)"
 printf 'Bearer %s\n' "$(uuidgen)" > "$secret_dir/search_token"
-dotnet run --project src/Hosts/MCPKoskino.Portal.Host -- \
+dotnet run --project src/Hosts/MCPGateway.Portal.Host -- \
   --validate --ConfigDirectory "$PWD/config/examples" --SecretDirectory "$secret_dir"
 ```
 
@@ -203,7 +203,7 @@ the same access token must never work on two portals.
   All scopes and at least one member of each configured role or group set
   must match within a single alternative. Scope and role names are case-sensitive.
 
-A 401 challenge advertises MCPKoskino's `mcp.access` scope. The metadata URL in the
+A 401 challenge advertises MCPGateway's `mcp.access` scope. The metadata URL in the
 challenge is available on portals configured for [interactive sign-in](interactive.md). Direct clients use the configured Entra permissions. A 403 means
 the verified caller failed policy. A scope hint is included only when
 requesting those scopes could satisfy a delegated alternative.
@@ -378,7 +378,7 @@ named `portal-vault` authorized to read the portal's KV path.
    origin and exact ingress trust settings. Set `graph` to its source directory.
 
    ```sh
-   oc create configmap mcpkoskino-graph-v1 \
+   oc create configmap mcpgateway-graph-v1 \
      --from-file="$graph/defaults.json" \
      --from-file="$graph/policies/local.json" \
      --from-file="$graph/portals/atlassian-mcp.json" \
@@ -388,11 +388,11 @@ named `portal-vault` authorized to read the portal's KV path.
    The `empty` key projects as `backends/.keep` to create the required
    directory. Add separate keys and item paths for additional JSON files.
 2. Apply the first document as an [ExternalSecret](https://external-secrets.io/latest/api/externalsecret/).
-   Vault KV entry `mcpkoskino/portal` holds text properties `proxy` and
+   Vault KV entry `mcpgateway/portal` holds text properties `proxy` and
    `database` and Base64-encoded passwordless PKCS#12 properties `signing`
    and `encryption`. The operator decodes the latter into binary files.
-   Wait for `oc wait --for=condition=Ready externalsecret/mcpkoskino-portal`.
-   Its target Secret `mcpkoskino-portal-files` supplies exactly the four
+   Wait for `oc wait --for=condition=Ready externalsecret/mcpgateway-portal`.
+   Its target Secret `mcpgateway-portal-files` supplies exactly the four
    filenames listed in the manifest. Workload credentials stay with the client.
 3. Merge the second document into the Deployment pod template. Validate
    the candidate revision with the same image, UID, environment and read-only
@@ -400,15 +400,15 @@ named `portal-vault` authorized to read the portal's KV path.
    commands select the same paths. Omit `--validate` for ordinary startup.
 
    ```sh
-   export ConfigDirectory=/etc/mcpkoskino/graph
-   export SecretDirectory=/var/run/mcpkoskino/credentials
-   dotnet MCPKoskino.Portal.Host.dll --validate
-   dotnet MCPKoskino.Portal.Host.dll --validate --ConfigDirectory /etc/mcpkoskino/graph --SecretDirectory /var/run/mcpkoskino/credentials
+   export ConfigDirectory=/etc/mcpgateway/graph
+   export SecretDirectory=/var/run/mcpgateway/credentials
+   dotnet MCPGateway.Portal.Host.dll --validate
+   dotnet MCPGateway.Portal.Host.dll --validate --ConfigDirectory /etc/mcpgateway/graph --SecretDirectory /var/run/mcpgateway/credentials
    ```
 
 4. Use a new versioned ConfigMap name for a changed graph. For credential
    rotation, verify the expected Secret revision has synced first. Restart
-   after validation with `oc rollout restart deployment/mcpkoskino` and check
-   `oc rollout status deployment/mcpkoskino` and readiness. Mounted updates
+   after validation with `oc rollout restart deployment/mcpgateway` and check
+   `oc rollout status deployment/mcpgateway` and readiness. Mounted updates
    alone do not reload the startup snapshot. Drain previous replicas first
    for sensitive changes. Follow the [shared key and database rollout](interactive.md#shared-state-and-rollout).

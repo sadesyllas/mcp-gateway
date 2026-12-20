@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <ProjectReference Include="../MCPGateway.Identity/MCPGateway.Identity.csproj" />
+    <ProjectReference Include="../MCPGateway.Observability/MCPGateway.Observability.csproj" />
+    <InternalsVisibleTo Include="MCPGateway.Portal.Host.Tests" />
+  </ItemGroup>
+</Project>

@@ -14,7 +14,7 @@ services:
     ports: !override []
     volumes: !override
       - type: bind
-        source: ${MCPKOSKINO_CONFIG_DIR:-${MCPKOSKINO_LOCAL_DIR:?}/config}
+        source: ${MCPGATEWAY_CONFIG_DIR:-${MCPKOSKINO_CONFIG_DIR:-${MCPGATEWAY_LOCAL_DIR:-${MCPKOSKINO_LOCAL_DIR:?}}/config}}
         target: /app/config
         read_only: true
         bind:
@@ -27,12 +27,12 @@ services:
 
 secrets: !override
   postgres_password:
-    file: ${MCPKOSKINO_SECRET_DIR:-${MCPKOSKINO_LOCAL_DIR:?}/secrets}/postgres_password
+    file: ${MCPGATEWAY_SECRET_DIR:-${MCPKOSKINO_SECRET_DIR:-${MCPGATEWAY_LOCAL_DIR:-${MCPKOSKINO_LOCAL_DIR:?}}/secrets}}/postgres_password
   oauth_database:
-    file: ${MCPKOSKINO_SECRET_DIR:-${MCPKOSKINO_LOCAL_DIR:?}/secrets}/oauth_database
+    file: ${MCPGATEWAY_SECRET_DIR:-${MCPKOSKINO_SECRET_DIR:-${MCPGATEWAY_LOCAL_DIR:-${MCPKOSKINO_LOCAL_DIR:?}}/secrets}}/oauth_database
   oauth_signing.pfx:
-    file: ${MCPKOSKINO_SECRET_DIR:-${MCPKOSKINO_LOCAL_DIR:?}/secrets}/oauth_signing.pfx
+    file: ${MCPGATEWAY_SECRET_DIR:-${MCPKOSKINO_SECRET_DIR:-${MCPGATEWAY_LOCAL_DIR:-${MCPKOSKINO_LOCAL_DIR:?}}/secrets}}/oauth_signing.pfx
   oauth_encryption.pfx:
-    file: ${MCPKOSKINO_SECRET_DIR:-${MCPKOSKINO_LOCAL_DIR:?}/secrets}/oauth_encryption.pfx
+    file: ${MCPGATEWAY_SECRET_DIR:-${MCPKOSKINO_SECRET_DIR:-${MCPGATEWAY_LOCAL_DIR:-${MCPKOSKINO_LOCAL_DIR:?}}/secrets}}/oauth_encryption.pfx
   portal.pfx:
-    file: ${MCPKOSKINO_TLS_DIR:?}/portal.pfx
+    file: ${MCPGATEWAY_TLS_DIR:-${MCPKOSKINO_TLS_DIR:?}}/portal.pfx

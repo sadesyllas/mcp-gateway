@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <InternalsVisibleTo Include="MCPGateway.OAuth" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
+    <PackageReference Include="Microsoft.Identity.Web" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+    <ProjectReference Include="../MCPGateway.Core/MCPGateway.Core.csproj" />
+    <ProjectReference Include="../MCPGateway.Configuration/MCPGateway.Configuration.csproj" />
+    <ProjectReference Include="../MCPGateway.Observability/MCPGateway.Observability.csproj" />
+  </ItemGroup>
+</Project>

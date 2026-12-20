@@ -22,7 +22,8 @@ a new operation.
 
 ## Controlled evidence on 2026-12-18
 
-These checks used the installed CLIs in disposable profiles and Python in a
+The dated checks below report the server name at the time, before the
+[rename](rename.md). These checks used the installed CLIs in disposable profiles and Python in a
 temporary virtual environment. HTTPS terminated on an isolated loopback test
 proxy with a private test CA. The Kestrel portal, PostgreSQL, client discovery,
 PKCE and code redemption were real. The Entra exchanges and the client
@@ -171,9 +172,9 @@ codes expire within a minute. Transactions expire after ten minutes.
 ### Claude Code
 
 ```sh
-claude mcp add --transport http --client-id claude --callback-port 37841 koskino https://east.example.org/mcp
-claude mcp login koskino
-claude mcp get koskino
+claude mcp add --transport http --client-id claude --callback-port 37841 gateway https://east.example.org/mcp
+claude mcp login gateway
+claude mcp get gateway
 ```
 
 Expect Connected and an empty tool list. For a separate direct JWT entry,
@@ -193,10 +194,10 @@ Put the following in the isolated `$CODEX_HOME/config.toml`. Populate
 ```toml
 mcp_oauth_credentials_store = "file"
 
-[mcp_servers.koskino]
+[mcp_servers.gateway]
 url = "https://east.example.org/mcp"
 
-[mcp_servers.koskino.oauth]
+[mcp_servers.gateway.oauth]
 client_id = "codex"
 callback_url = "http://127.0.0.1/callback"
 
@@ -205,7 +206,7 @@ url = "https://east.example.org/mcp"
 bearer_token_env_var = "M4_BEARER"
 ```
 
-Run `codex mcp login koskino --scopes mcp.access`. Check the MCP server
+Run `codex mcp login gateway --scopes mcp.access`. Check the MCP server
 list using `/mcp` in Codex or the app-server's `mcpServerStatus/list` after
 initialization. Expect authenticated entries and zero tools.
 
@@ -223,7 +224,7 @@ with the original code, state and issuer. Supply the provider as the
 
 Run separate `ClientSession` instances over that transport. Run
 `await session.discover()` in one and `await session.initialize()` in the
-other. Check `session.server_info.name == "MCPKoskino"`, the protocol
+other. Check `session.server_info.name == "MCPGateway"`, the protocol
 version and `(await session.list_tools()).tools == []`. Repeat using direct
 Bearer headers without an OAuth handler. Use independently acquired
 delegated and client-credentials tokens. The delegated client requests
@@ -245,6 +246,6 @@ grant and should see no wizard instructions.
   expiry. A 503 indicates temporary unavailability. Retry later.
 - Record client versions, registration paths, negotiated protocols, server
   identity and outcomes, including failures, without request data. Clear
-  temporary credentials with `claude mcp logout koskino` and
-  `codex mcp logout koskino`, unset `M4_BEARER` and discard only the
+  temporary credentials with `claude mcp logout gateway` and
+  `codex mcp logout gateway`, unset `M4_BEARER` and discard only the
   disposable profiles, mounts and test database.

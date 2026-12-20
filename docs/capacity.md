@@ -104,15 +104,15 @@ The second command also tests offline restore, including fencing the former
 database, two callers, and two reopened hosts.
 
 ```sh
-dotnet test --solution MCPKoskino.slnx --configuration Release --no-build --filter-method '*ReplicaCapacity*'
-dotnet test --solution MCPKoskino.slnx --configuration Release --no-build --filter-method '*GrantRecoveryPurges*'
-dotnet test --solution MCPKoskino.slnx --configuration Release --no-build --filter-method '*Admission*'
-cat tests/MCPKoskino.Portal.Host.Tests/bin/Release/net11.0/TestResults/{capacity,recovery}.tsv
+dotnet test --solution MCPGateway.slnx --configuration Release --no-build --filter-method '*ReplicaCapacity*'
+dotnet test --solution MCPGateway.slnx --configuration Release --no-build --filter-method '*GrantRecoveryPurges*'
+dotnet test --solution MCPGateway.slnx --configuration Release --no-build --filter-method '*Admission*'
+cat tests/MCPGateway.Portal.Host.Tests/bin/Release/net11.0/TestResults/{capacity,recovery}.tsv
 ```
 
-[Workload](../tests/MCPKoskino.Portal.Host.Tests/OAuthTests.Capacity.cs),
-[faults](../tests/MCPKoskino.Portal.Host.Tests/OAuthTests.CapacityFaults.cs)
-and [measurement code](../tests/MCPKoskino.Portal.Host.Tests/CapacityMeasurements.cs)
+[Workload](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.Capacity.cs),
+[faults](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.CapacityFaults.cs)
+and [measurement code](../tests/MCPGateway.Portal.Host.Tests/CapacityMeasurements.cs)
 run as assertions in the normal test suite too. Use only a successful,
 isolated run for timing. Other tests share the process. Do not copy raw
 service or database logs into reports.
@@ -237,13 +237,13 @@ independent fixed call and then the probes. The fixed call still completed
 with all connections held. Its elapsed time includes scheduling and
 transport. This test does not isolate the cause of the delay.
 
-The [admission tests](../tests/MCPKoskino.Portal.Host.Tests/OAuthTests.AdmissionDependencies.cs)
+The [admission tests](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.AdmissionDependencies.cs)
 also hold 16 interactive sign-ins and 32 direct validations open on
 one host. Reference lists and readiness continue while excess sign-ins
 and validation requests receive 429. These tests check refusal and
 recovery separately from the workload measurements.
 
-The [grant admission tests](../tests/MCPKoskino.Portal.Host.Tests/OAuthTests.AdmissionGrants.cs)
+The [grant admission tests](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.AdmissionGrants.cs)
 lock grant rows in PostgreSQL while four principals send 32 managed
 requests. At most 16 checks wait on locks. With 16 calls already stalled
 at the provider, only four checks wait. Excess calls receive 429. Another
@@ -251,7 +251,7 @@ reference client can still discover the server, call the fixed backend
 and list its tools. The tests cancel one blocked request, unlock the
 rows and confirm that a refused form can resume exactly once.
 
-The [mixed admission tests](../tests/MCPKoskino.Portal.Host.Tests/OAuthTests.AdmissionMixed.cs)
+The [mixed admission tests](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.AdmissionMixed.cs)
 submit 16 browser actions and 16 managed calls to one replica. They hold
 grant locks during Keep actions and calls from two principals, then test
 a stalled issuer metadata endpoint during Connect actions and 16 distinct

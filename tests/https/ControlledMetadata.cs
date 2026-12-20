@@ -5,9 +5,9 @@ using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
 
-[assembly: HostingStartup(typeof(MCPKoskino.Portal.Host.Tests.ControlledMetadata))]
+[assembly: HostingStartup(typeof(MCPGateway.Portal.Host.Tests.ControlledMetadata))]
 
-namespace MCPKoskino.Portal.Host.Tests;
+namespace MCPGateway.Portal.Host.Tests;
 
 /// <summary>Only compiled into the controlled Compose target. No discovery or code exchange reaches Entra.</summary>
 public sealed class ControlledMetadata : IHostingStartup

@@ -335,7 +335,7 @@ their own validation rules.
 
 The SDK transport's OAuth callback awaits browser completion inside the client
 operation. Its token cache can persist credentials, but that cannot transfer a
-waiting callback between replicas. MCPKoskino handles authorization separately
+waiting callback between replicas. MCPGateway handles authorization separately
 and supplies only the approved bearer to each MCP transport send.
 See the [Cloudflare guide](cloudflare.md) and [optional Atlassian example](atlassian.md).
 

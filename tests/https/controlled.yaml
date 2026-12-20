@@ -8,6 +8,6 @@ services:
       - proxy_secret
 secrets:
   proxy_secret:
-    file: ${MCPKOSKINO_LOCAL_DIR}/proxy_secret
+    file: ${MCPGATEWAY_LOCAL_DIR:-${MCPKOSKINO_LOCAL_DIR}}/proxy_secret
   provider.crt:
-    file: ${MCPKOSKINO_LOCAL_DIR}/provider.crt
+    file: ${MCPGATEWAY_LOCAL_DIR:-${MCPKOSKINO_LOCAL_DIR}}/provider.crt

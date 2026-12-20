@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="JsonSchema.Net" />
+    <ProjectReference Include="../MCPGateway.Backends/MCPGateway.Backends.csproj" />
+    <PackageReference Include="ModelContextProtocol" />
+    <ProjectReference Include="../MCPGateway.Configuration/MCPGateway.Configuration.csproj" />
+    <ProjectReference Include="../MCPGateway.Identity/MCPGateway.Identity.csproj" />
+    <ProjectReference Include="../MCPGateway.Observability/MCPGateway.Observability.csproj" />
+  </ItemGroup>
+</Project>

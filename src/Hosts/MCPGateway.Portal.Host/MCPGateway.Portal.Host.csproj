@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <InternalsVisibleTo Include="MCPGateway.Portal.Host.Tests" />
+    <PackageReference Include="ModelContextProtocol.AspNetCore" />
+    <ProjectReference Include="../../Libraries/MCPGateway.Gateway/MCPGateway.Gateway.csproj" />
+    <ProjectReference Include="../../Libraries/MCPGateway.Identity/MCPGateway.Identity.csproj" />
+    <ProjectReference Include="../../Libraries/MCPGateway.Core/MCPGateway.Core.csproj" />
+    <ProjectReference Include="../../Libraries/MCPGateway.Configuration/MCPGateway.Configuration.csproj" />
+    <ProjectReference Include="../../Libraries/MCPGateway.Grants/MCPGateway.Grants.csproj" />
+    <ProjectReference Include="../../Libraries/MCPGateway.OAuth/MCPGateway.OAuth.csproj" />
+    <ProjectReference Include="../../Libraries/MCPGateway.Observability/MCPGateway.Observability.csproj" />
+  </ItemGroup>
+</Project>
