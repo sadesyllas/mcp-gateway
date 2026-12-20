@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M12 — Replica resilience and capacity
-- **Next action:** Finish M12 verification and publish the isolated capacity and recovery samples.
+- **Next action:** Reviewer: review M12 with spec-review, including [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) under [B005](DECISIONS.md).
 - **Blocker:** None.
-- **Verification:** Linux Release admission checks and both isolated two-replica matrices passed. Aggregate and routing checks added for the full rerun.
+- **Verification:** Linux Release, format, package checks, 544 non-browser .NET tests, [isolated capacity and recovery runs](docs/capacity.md), 17 Python tests, 7 schema checks and telemetry scan passed. [Ten browser cases](README.md#verify-from-source) deferred to M14.
 
 ## Tracking
 
@@ -36,7 +36,7 @@
 | M11e | Named connections and portal permissions | ✅ | ✅ | ✅ |
 | M11f | Browser transaction isolation | ✅ | ✅ | ✅ |
 | M11g | Database cleanup after redeployment and expiry | ✅ | ✅ | ✅ |
-| M12 | Replica resilience and capacity | ⬜ | ⬜ | ⬜ |
+| M12 | Replica resilience and capacity | ✅ | ✅ | ⬜ |
 | M13 | Docker and OpenShift delivery | ⬜ | ⬜ | ⬜ |
 | M14 | Client and operator acceptance | ⬜ | ⬜ | ⬜ |
 | M15 | Animated portal screens with custom Rive artwork | ⬜ | ⬜ | ⬜ |
