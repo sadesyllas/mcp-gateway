@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11f — Browser transaction isolation
-- **Next action:** Have spec-exec fix [R58 and R59](REVIEW.md#m11f--browser-transaction-isolation) and repeat M11f verification.
-- **Blocker:** [M11f review findings](REVIEW.md#m11f--browser-transaction-isolation). [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays with M12 under [B005](DECISIONS.md).
-- **Verification:** At `78c379e`, Linux build, format and 136 focused tests passed. Eight additional expiry and timeout cases failed. All seven in-time controls passed.
+- **Next action:** When unblocked, the implementer resumes the first fix cycle for [R58 and R59](REVIEW.md#m11f--browser-transaction-isolation) using the draft regression tests.
+- **Blocker:** Automated cybersecurity checks interrupted both implementers ([B006](DECISIONS.md)). [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) remains open for M12.
+- **Verification:** At `78c379e`, Linux build, format, 136 focused tests and seven in-time controls passed. Eight expiry and timeout cases failed. No production fix, verified handoff or independent re-review followed.
 
 ## Tracking
 
@@ -34,7 +34,7 @@
 | M11d | Shared backend returns and registration binding | ✅ | ✅ | ✅ |
 | M11d1 | Rename the application to MCPGateway | ✅ | ✅ | ✅ |
 | M11e | Named connections and portal permissions | ✅ | ✅ | ✅ |
-| M11f | Browser transaction isolation | ✅ | ✅ | ⬜ |
+| M11f | Browser transaction isolation | ⬜ | ⬜ | ⬜ |
 | M11g | Database cleanup after redeployment and expiry | ⬜ | ⬜ | ⬜ |
 | M12 | Replica resilience and capacity | ✅ | ✅ | ⬜ |
 | M13 | Docker and OpenShift delivery | ⬜ | ⬜ | ⬜ |
