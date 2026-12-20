@@ -323,7 +323,7 @@ public sealed class ConfigurationTests : IDisposable
             Assert.Contains("opaqueHeaderRelay", warning);
             Assert.DoesNotContain("seeded-", warning);
         });
-        graph.Edit("backends/issues", f => f["auth"] = Relay());
+        graph.UseIssueHeaders(Relay());
         graph.Invalid("backends");
     }
 

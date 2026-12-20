@@ -13,9 +13,7 @@ public sealed partial class OAuthTests
         var exchanges = provider.Exchanges;
         WireBackend.Relay(graph);
         graph.Edit("portals/atlassian-mcp", p => p["backends"] = new JsonArray("search", "issues"));
-        graph.Edit("backends/issues", f => f["auth"] = JsonNode.Parse("""
-            {"mode":"fixedHeaders","headers":[{"name":"Authorization","secret":"search_token"}]}
-            """));
+        graph.UseIssueHeaders();
         await using var target = new WireBackend();
         await using var other = new WireBackend();
         await target.StartAsync();

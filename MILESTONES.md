@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11e — Named connections and portal permissions
-- **Next action:** Run the M11e browser, isolation, migration and full Linux verification suites.
+- **Next action:** Rerun Linux verification after updating fixtures that convert the OAuth example to headers.
 - **Blocker:** None for M11e. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
-- **Verification:** First Linux Release run passed 475 tests. All seven schema checks and new browser and grant cases passed. Rerun after extending cancellation coverage.
+- **Verification:** Named browser, grant, upgrade and schema checks passed. The full run caught an OAuth-only field in a header fixture.
 
 ## Tracking
 

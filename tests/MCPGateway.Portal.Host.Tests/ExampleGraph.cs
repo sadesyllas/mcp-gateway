@@ -35,6 +35,16 @@ internal sealed class ExampleGraph : IDisposable
         File.WriteAllText(path, node.ToJsonString());
     }
 
+    // Tests converting the example OAuth backend to headers must also update
+    // every assignment that explicitly selects a provider connection.
+    internal void UseIssueHeaders(JsonNode? auth = null)
+    {
+        Edit("portals/internal", p => p["backends"]![0]!.AsObject().Remove("connection"));
+        Edit("backends/issues", f => f["auth"] = auth ?? JsonNode.Parse("""
+            {"mode":"fixedHeaders","headers":[{"name":"Authorization","secret":"search_token"}]}
+            """));
+    }
+
     internal void Invalid(string location)
     {
         var error = Assert.Throws<ConfigurationException>(() => Load());
