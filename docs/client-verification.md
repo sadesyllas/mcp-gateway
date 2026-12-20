@@ -100,6 +100,35 @@ response byte limit spans all rounds. Do not expect URL prompts, sampling,
 filesystem roots or forms on a direct-only deployment. The ordinary client
 checks below do not establish interactive form support in the CLIs or SDK.
 
+### Isolated workload matrix
+
+On 2026-12-20 the following Linux arm64 clients used a synthetic direct
+Entra application token on a real HTTPS portal. A controlled backend
+advertised two tools. The policy allowed only `find__search`. The clients
+needed no OAuth registration, sign-in or model turn. These checks cover
+the workload path independently of the [live Cloudflare test](cloudflare.md).
+
+| Client | Observed protocol and input capability | Result |
+| --- | --- | --- |
+| Claude Code 2.1.332 | 2026-07-28 discover and list, elicitation advertised | `mcp get` reported Connected. Observed the list request. The command did not expose its contents or invoke a tool. |
+| Codex CLI 0.172.0 | 2025-06-18 initialize, no multi-round forms | App-server status returned only the allowed tool. One explicit `mcpServer/tool/call` succeeded. |
+| Python `mcp` 2.3.0 | 2026-07-28 discover without an elicitation handler, then 2025-11-25 initialize | Both sessions listed only the allowed tool and called it successfully once each. |
+
+Run [`tests/clients/check.sh`](../tests/clients/check.sh) from the checkout
+root with Bash, Git, tar, npm and a Linux Docker engine. It tests committed
+`HEAD`, installs the pinned clients and .NET dependencies in a disposable
+setup, then disconnects the container network before launching clients.
+Only loopback is used during the test. The temporary server certificate
+and test profiles never enter system trust or a real client profile.
+Allow space for the SDK image and caches. The script removes its temporary
+container and downloaded archives on exit.
+
+The [controlled browser checks](#controlled-browser-coverage) and the older
+[live tenant results](#live-tenant-checks-on-2026-12-19) do not verify
+personal OAuth through the current common callback. Fresh supervised
+Entra and Cloudflare checks with the target clients remain outstanding.
+The [optional Atlassian trial](atlassian.md) remains unverified separately.
+
 ## Controlled browser coverage
 
 On 2026-12-20 all ten Playwright cases passed with Linux arm64 Chromium
