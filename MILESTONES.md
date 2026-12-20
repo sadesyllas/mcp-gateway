@@ -4,10 +4,10 @@
 
 ## Current work
 
-- **Milestone:** M11d1 — Rename the application to MCPGateway
-- **Next action:** Reviewer: re-review M11d1 and verify [R51–R54](REVIEW.md#m11d1--rename-the-application-to-mcpgateway) with `spec-review`.
-- **Blocker:** None for M11d1. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
-- **Verification:** `59a9ca7` passed 474 Release, 7 schema, 24 Python and 2 populated upgrade tests, formatting and package checks. Colima verified profile recovery, override and volume reuse, scoped teardown and launcher validation. Name and link audits passed.
+- **Milestone:** M11e — Named connections and portal permissions
+- **Next action:** Use `spec-exec` to implement and test M11e, including the offline grant cutover.
+- **Blocker:** None for M11e. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
+- **Verification:** M11d1 passed review at `72e8e7f`. Verified [R51–R54](REVIEW.md#m11d1--rename-the-application-to-mcpgateway), Linux Release and schema results, both populated upgrades, 24 Python tests, Colima volume continuity and scoped teardown.
 
 ## Tracking
 
@@ -32,7 +32,7 @@
 | M11b | Portal mappings and tool policy | ✅ | ✅ | ✅ |
 | M11c | Common Entra return and browser handoff | ✅ | ✅ | ✅ |
 | M11d | Shared backend returns and registration binding | ✅ | ✅ | ✅ |
-| M11d1 | Rename the application to MCPGateway | ✅ | ✅ | ⬜ |
+| M11d1 | Rename the application to MCPGateway | ✅ | ✅ | ✅ |
 | M11e | Named connections and portal permissions | ⬜ | ⬜ | ⬜ |
 | M11f | Browser transaction isolation | ⬜ | ⬜ | ⬜ |
 | M11g | Database cleanup after redeployment and expiry | ⬜ | ⬜ | ⬜ |
