@@ -1,12 +1,12 @@
-# MILESTONES — MCPKoskino
+# MILESTONES — MCPGateway
 
 > Derived from [SPEC.md](SPEC.md). Work proceeds in order. Each milestone must be Done and Tested before the next begins. Under `spec-iterate`, each milestone must also pass independent review before advancing.
 
 ## Current work
 
 - **Milestone:** M11d — Shared backend returns and registration binding
-- **Next action:** Reviewer: review M11d with spec-review when the user resumes.
-- **Blocker:** Paused before review at the user's request. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
+- **Next action:** Reviewer to run the first independent M11d review with `spec-review`.
+- **Blocker:** None for M11d. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
 - **Verification:** All 471 Release tests, formatting, dependency checks, 7 schema tests, 18 Python tests and Colima HTTPS, deployment and Compose checks passed. Live sign-in remains in M14.
 
 ## Tracking
@@ -32,6 +32,7 @@
 | M11b | Portal mappings and tool policy | ✅ | ✅ | ✅ |
 | M11c | Common Entra return and browser handoff | ✅ | ✅ | ✅ |
 | M11d | Shared backend returns and registration binding | ✅ | ✅ | ⬜ |
+| M11d1 | Rename the application to MCPGateway | ⬜ | ⬜ | ⬜ |
 | M11e | Named connections and portal permissions | ⬜ | ⬜ | ⬜ |
 | M11f | Browser transaction isolation | ⬜ | ⬜ | ⬜ |
 | M11g | Database cleanup after redeployment and expiry | ⬜ | ⬜ | ⬜ |
@@ -267,6 +268,22 @@ Repeat M8's shared endpoint scenario with a controlled OAuth provider and indepe
 
 - Capture registration, authorization, exchange, refresh and revocation using two portals, two replicas, dynamic and preconfigured clients, issuers with and without advertised support and distinct backend IDs at one URL. Confirm reuse of compatible registrations and isolation of incompatible ones. Repeat schema, controlled HTTPS, Cloudflare and optional Atlassian fixture checks.
 - Repeat M11c browser and failure cases for backend returns including callback during logout or disconnect. Test success and denial with present, missing, duplicated, mismatched and unadvertised issuer, wrong callback path, cross-flow substitution, changed binding, concurrent registration and lost responses. Count exchanges and inspect sanitized outcomes.
+
+## M11d1 — Rename the application to MCPGateway
+
+**Scope.** Apply the [product rename and upgrade rules](SPEC.md#product-rename-and-upgrade) after M11d review and before M11e changes grant ownership. Cover every repository-owned name and internal path. Update the README, deployment and client guides, examples and upgrade instructions with [D066](DECISIONS.md) compatibility details. Leave the checkout root to the user. Work only with isolated synthetic deployments.
+
+**Acceptance criteria.**
+
+- Use `MCPGateway.slnx`, root namespace `MCPGateway` and matching project, assembly, folder, test and host entry point names. Replace `mcp-koskino` with `mcp-gateway`. Update build and package references, scripts, configuration, schemas, containers, deployment examples, MCP identity, UI, probes, logs, metrics and traces. Use the new defaults on fresh installs. Account for all old spellings in tracked paths and contents.
+- Preserve configurable domains, the exact local HTTPS origins, Entra IDs, registrations and redirects. Reuse existing profiles, secret and TLS mounts, Compose projects and volumes across the rename and a later checkout folder change. Document old and new variable precedence, path overrides, conflicts, scoped teardown and a non-destructive upgrade. No silent fallback to a new deployment, changes to real profiles or credentials, or external changes.
+- Keep the Data Protection discriminator stable when the display name changes. Preserve PostgreSQL schemas and EF migration history, keys, protected records, sessions and logout across replicas. No reconnect, privilege changes or lifetime extension on account of the rename. Retain the later M11e cutover as a distinct operation.
+
+**Required tests.**
+
+- Build and run the renamed solution from a clean tree under an unrelated folder name. Run the full Release suite, formatting and dependency checks, M11a schema, editor and loader checks, Python tests and Colima Compose, HTTPS and deployment smoke tests. Check MCP initialization, new registration display name, health, browser pages, telemetry, docs links and sample commands. Search tracked paths and contents case-insensitively for `koskino`. Explain each remaining use by compatibility contract, external configuration or history.
+- With temporary homes, exercise fresh and old profiles, legacy and new environment settings, explicit overrides and conflicts. Check graph, credentials, TLS and project identity reuse, volume continuity, repeated startup and isolated teardown. Verify the same exact redirects and authority checks. Ensure ambiguous setups fail safely without creating or replacing user data.
+- Populate disposable PostgreSQL with the M11d build and controlled providers. Drain it and run two renamed replicas on the same stores, keys and old configuration. Check both migration histories and record continuity. Use pre-upgrade cookies, pending handoffs, reference tokens, grants and permissions. Confirm registration reuse, refresh, original deadlines, denial of replay and unauthorized access, logout and revocation across replicas. Scan evidence for seeded secrets.
 
 ## M11e — Named connections and portal permissions
 
