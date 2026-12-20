@@ -22,6 +22,15 @@ internal sealed partial class InteractionStore(OAuthStore store, IDataProtection
     internal Task<DateTimeOffset> NowAsync(CancellationToken ct) =>
         store.Database.SqlQueryRaw<DateTimeOffset>("""SELECT clock_timestamp() AS "Value" """).SingleAsync(ct);
 
+    // Cutoffs use the primary alone. For expiry a faster local clock may only
+    // shorten authority, including after a wait inside a transaction.
+    internal async Task<DateTimeOffset> AuthorityTimeAsync(CancellationToken ct)
+    {
+        var primary = await NowAsync(ct);
+        var local = time.GetUtcNow();
+        return local > primary ? local : primary;
+    }
+
     // A provider or Entra request may be outside the database when the user cancels.
     // Keep an opaque cutoff for one maximum interaction lifetime. Check it again under
     // the same principal lock as logout/disconnect before committing a browser mutation.
@@ -42,11 +51,17 @@ internal sealed partial class InteractionStore(OAuthStore store, IDataProtection
         var connection = pending.Selection is { } selected ? Connection(pending.Caller!, selected) : null;
         if (store.Database.CurrentTransaction != null)
         {
-            await store.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({owner}, 1))", ct);
-            if (connection != null)
-                await store.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({connection}, 1))", ct);
+            // Logout alone takes this guard exclusively. Grant actions reach this point
+            // after locking a single grant and staging their changes. Never queue while
+            // holding login rows that logout might need. Losing work rolls back.
+            if (pending.Session != null)
+                await store.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({owner}, 1))", ct);
+            else if (!await store.Database.SqlQuery<bool>($"""
+                SELECT pg_try_advisory_xact_lock_shared(hashtextextended({owner}, 1)) AS "Value"
+                """).SingleAsync(ct))
+                return false;
         }
-        var now = await NowAsync(ct);
+        var now = await AuthorityTimeAsync(ct);
         var cutoff = pending.Started + OAuthProxy.InteractionLifetime;
         var target = owner + connection;
         var withdrawal = connection == null || pending.Management
@@ -54,6 +69,7 @@ internal sealed partial class InteractionStore(OAuthStore store, IDataProtection
         // Only the successful initiator can consume its receipt after its own global fence.
         var completed = pending.Selection?.Completed;
         return pending.Started != default && now < pending.Deadline && now < cutoff &&
+            now < pending.Caller!.ExpiresAt && (pending.Direct == null || now < pending.Direct.ExpiresAt) &&
             !await store.Interactions.AnyAsync(row =>
                 (row.Id == owner || row.Id == target || row.Id == withdrawal) && row.ExpiresAt >= cutoff ||
                 row.Id == connection && row.ExpiresAt >= cutoff && row.ExpiresAt != completed, ct);
@@ -139,7 +155,13 @@ internal sealed partial class InteractionStore(OAuthStore store, IDataProtection
 
     private async Task InsertAsync(string id, DateTimeOffset expires, string payload, CancellationToken ct)
     {
-        await store.Interactions.Where(row => row.ExpiresAt <= DateTimeOffset.UtcNow).ExecuteDeleteAsync(ct);
+        // Saving one tab must never wait for expired state locked by another request.
+        if (store.Database.CurrentTransaction == null)
+            await store.Database.ExecuteSqlRawAsync("""
+                DELETE FROM "Interactions" WHERE ctid IN (
+                    SELECT ctid FROM "Interactions" WHERE "ExpiresAt" <= now()
+                    ORDER BY "ExpiresAt" LIMIT 100 FOR UPDATE SKIP LOCKED)
+                """, ct);
         store.Interactions.Add(new OAuthStore.Interaction
         {
             Id = id,

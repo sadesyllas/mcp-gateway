@@ -2,6 +2,7 @@ using System.Data.Common;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
+using OpenIddict.Abstractions;
 
 namespace MCPGateway.OAuth;
 
@@ -9,6 +10,18 @@ internal sealed class OAuthStore(DbContextOptions<OAuthStore> options) : DbConte
 {
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
     public DbSet<Interaction> Interactions => Set<Interaction>();
+
+    // After OpenIddict validates a code, acquire the same authorization row logout
+    // updates first. A winning logout fails this predicate on wake. A winning
+    // redemption makes its new reference visible to logout's next statement.
+    internal Task<bool> GuardAuthorizationAsync(string authorization, CancellationToken ct) =>
+        Database.SqlQuery<bool>($"""
+            SELECT EXISTS (
+                SELECT FROM "OpenIddictAuthorizations"
+                WHERE "Id" = {authorization} AND "Status" = {OpenIddictConstants.Statuses.Valid}
+                FOR SHARE
+            ) AS "Value"
+            """).SingleAsync(ct);
 
     // OIDC and EF can wrap database errors. A missing or expired interaction returns
     // no row and must remain distinct from an unavailable store.

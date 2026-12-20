@@ -43,13 +43,21 @@ its limit across backend IDs. A user can receive 429 even if their own
 backend is healthy. Refusal leaves the form or callback available until
 its original expiry, subject to normal checks.
 
-One stalled backend can hold up to 16 MCP operations, four extra
-eligibility checks and at most eight browser requests per portal or 16
-per replica. Even if every MCP request uses a reference token, this
-accounts for at most 28 of 32 shared store slots per portal and 36 of 64
-per replica. Other reference clients retain room for discovery, fixed
-tools and other managed backends. Simultaneous stalls on several backend
-IDs or exhaustion of the PostgreSQL pool can still affect all references.
+One stalled backend can directly occupy up to 16 MCP operations, four
+extra eligibility checks and eight managed browser requests per portal
+or 16 per replica. These groups account for up to 28 of the 32 shared
+slots per portal and 36 of 64 per replica. **Finish** still uses the
+interactive limit outside the two managed browser groups. These counts
+do not establish a reservation for independent reference traffic under
+mixed load. Additional waits and PostgreSQL pool exhaustion can affect
+other clients.
+
+[Browser transactions](grant-storage.md#concurrent-browser-actions)
+acquire a shared sign-out guard only after staging grant changes or code
+issuance. A stalled grant does not hold that guard while waiting on its
+row. Keep on a different connection and Finish can proceed independently,
+including for the same portal and user. This ordering is separate from
+the request limits above.
 
 Admission never waits in a queue. HTTP 429 carries `Retry-After: 1`.
 Partial lists omit a saturated backend while retaining healthy members.

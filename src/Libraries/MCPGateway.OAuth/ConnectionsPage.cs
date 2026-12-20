@@ -147,12 +147,15 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
         {
             if (form["logout"] != "yes" || Read(http, portal, SessionCookie + subject, caller.Identity) is null)
                 return;
-            if (BackendWizard.Enabled(portal) &&
+            // Match redemption order. Do not retain any connection login row
+            // while waiting for an in-flight token exchange on this session.
+            await authorizations.RevokeBySubjectAsync(subject, ct);
+            await tokens.RevokeBySubjectAsync(subject, ct);
+            if (!await interactions.CurrentAsync(portal, pending, ct) ||
+                BackendWizard.Enabled(portal) &&
                 !await http.RequestServices.GetRequiredService<BackendWizard>().LogoutAsync(http, portal, pending))
                 return;
             await interactions.CancelAsync(portal, caller, null, ct);
-            await authorizations.RevokeBySubjectAsync(subject, ct);
-            await tokens.RevokeBySubjectAsync(subject, ct);
             summary = "Signed out of this portal session. Pending connections cancelled. Backend grants were kept. Direct Entra credentials keep their own expiry.";
         }
         else

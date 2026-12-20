@@ -230,7 +230,12 @@ Each sign-out revokes the chosen session's authorization and tokens on
 the shared primary. It cancels pending connection requests for your identity
 on this portal, including other tabs and pending direct clients. Start those
 requests again if needed. Other issued sessions, direct Entra JWTs and valid
-backend grants retain their own lifetimes. A failed sign-out can be retried.
+backend grants retain their own lifetimes. If the selected code is being
+redeemed, sign-out either prevents redemption or revokes the resulting
+reference too. Check for any separate login that already finished and
+sign it out individually. If a busy pending sign-in causes HTTP 503, you
+can retry sign-out while its original form is still valid. Reopen
+Connections to confirm the final status.
 The browser cookie alone never authenticates an MCP call.
 
 The page shows each interactive backend. **Connected** reflects the local
@@ -302,7 +307,9 @@ differ. A prefix changes tool names only.
   you can explicitly let this client use it instead.
 - **Allow this client to use the existing connection** gives this portal and
   verified client access without another provider login.
-- **Keep** preserves this client's existing access on this portal. To opt out, remove this
+- **Keep** checks your existing approval without changing it. Routine token
+  refresh leaves that approval intact. After withdrawal or replacement,
+  a stale Keep cannot grant access. To opt out, remove this
   client's access across its sessions. This cancels its earlier choices and
   pending sign-ins for this connection, including in other tabs. Other clients
   keep their approvals and pending sign-ins. Start a fresh login to grant
@@ -320,8 +327,10 @@ of the connections. Review the summary and choose **Finish** to return a
 code to the portal client, then list tools again. Direct clients can relist
 as soon as they complete their choices. Cancelling login issues no portal
 code. If the client stops waiting, cancel and restart from the client.
-Restart after expiry, a browser account switch or a change to the same
-connection in another tab. The restart page links to **Connections** so
+Tabs can advance independently on different connections. Restart after
+expiry, a browser account switch or a conflicting change in another tab.
+If credentials rotate during disconnect or replacement, review a fresh page
+before confirming again. The restart page links to **Connections** so
 you can check which grants remain. A rejected provider return ends only
 that attempt. Check the client and account again before granting access.
 

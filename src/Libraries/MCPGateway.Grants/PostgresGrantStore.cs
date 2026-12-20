@@ -17,7 +17,7 @@ internal sealed class PostgresGrantStore(DbContextOptions<GrantDatabase> options
         .DistinctBy(p => p.Id).Where(p => p.OAuth != null).ToDictionary(p => p.Id);
 
     internal sealed class Enlisted(PostgresGrantStore store, DbTransaction transaction,
-        IReadOnlyList<ConnectionStatus.Access> displayed) : IGrantStore
+        GrantStorage.Confirmation displayed) : IGrantStore
     {
         public IBackendGrant Open(string portalId, string backendId, CallerContext caller, string connection = "default") =>
             store.Open(portalId, backendId, caller, connection, transaction, displayed);
@@ -27,7 +27,7 @@ internal sealed class PostgresGrantStore(DbContextOptions<GrantDatabase> options
         Open(portalId, backendId, caller, connection, null, null);
 
     private IBackendGrant Open(string portalId, string backendId, CallerContext caller, string connection, DbTransaction? transaction,
-        IReadOnlyList<ConnectionStatus.Access>? displayed)
+        GrantStorage.Confirmation? displayed)
     {
         if (caller.InteractivePrincipal is not { } principal || !portals.TryGetValue(portalId, out var portal) ||
             !PortalAccess.Evaluate(portal, caller).Allowed ||

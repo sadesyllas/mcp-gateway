@@ -17,7 +17,11 @@ to inspect grants, remove one portal’s access, disconnect a named account
 across portals or end one portal session. Review the approved clients and
 pending sign-ins listed for each portal. If another client gains access or
 starts signing in before removal or replacement finishes, reopen the page to
-confirm the updated impact.
+confirm the updated impact. Each tab has independent one-use forms.
+[Keep and Finish](docs/grant-storage.md#concurrent-browser-actions) can
+proceed while a different named connection is waiting. Keep checks existing
+consent and cannot restore withdrawn access. After a conflict, reopen
+Connections or restart authorization in the client.
 The portal [refreshes eligible backend grants](docs/interactive.md#refresh-and-recovery)
 on demand. A lost rotation requires reconnecting that backend.
 The default stack uses placeholder addresses.

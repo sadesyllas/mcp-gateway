@@ -18,8 +18,13 @@ namespace MCPGateway.OAuth;
 internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth provider, IGrantStore grants,
     IDataProtectionProvider protection, TimeProvider time, OAuthStore database, ProviderHandoff handoff)
 {
-    internal sealed record Selection(string Backend, string Connection, string Binding, Guid? Generation, bool Approved,
-        IReadOnlyList<ConnectionStatus.Access> Displayed, BackendOAuth.Provider? Provider = null, string? Summary = null, DateTimeOffset? Completed = null);
+    internal sealed record Selection(string Backend, string Connection, string Binding, Guid? Generation, Guid? Approval,
+        IReadOnlyList<ConnectionStatus.Access> Displayed, Guid? Version, BackendOAuth.Provider? Provider = null,
+        string? Summary = null, DateTimeOffset? Completed = null)
+    {
+        internal GrantStorage.Confirmation Confirmation => new(Displayed, Version);
+        internal bool Approved => Approval.HasValue;
+    }
 
     private const string PrincipalCookie = "__Host-portal-user";
     private const string Complete = "/connections/complete/";
@@ -30,7 +35,7 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
 
     private static BackendDefinition? Selected(PortalDefinition portal, Pending pending)
     {
-        if (pending.Selection is not { Displayed: not null } selection)
+        if (pending.Selection is not { Displayed: not null } selection || selection.Generation.HasValue != selection.Version.HasValue)
             return null;
         var backend = pending.Management ? Steps(portal).SingleOrDefault(b => b.Id == selection.Backend && b.Connection == selection.Connection)
             : Steps(portal).ElementAtOrDefault(pending.Step);
@@ -82,7 +87,7 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
             return null;
         var limit = new[] { pending.Deadline, browser.ExpiresAt, client.ExpiresAt }.Min();
         var store = database.Database.CurrentTransaction is { } tx
-            ? GrantStorage.Enlist(grants, tx.GetDbTransaction(), pending.Selection?.Displayed ?? []) : grants;
+            ? GrantStorage.Enlist(grants, tx.GetDbTransaction(), pending.Selection?.Confirmation ?? new([], null)) : grants;
         return store.Open(portal.Id, backend.Id, client with { ExpiresAt = limit }, backend.Connection);
     }
 
@@ -206,7 +211,7 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
             return details;
         var csrf = await interactions.IssueFormAsync(http, portal, "backend", pending with
         {
-            Selection = new(backend.Id, backend.Connection, Binding(backend), current?.Generation, current?.Approved == true, status.Portals)
+            Selection = new(backend.Id, backend.Connection, Binding(backend), current?.Generation, current?.Approval, status.Portals, current?.Version)
         });
         return $"""
             {details}
@@ -291,36 +296,43 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
 
         DisconnectedGrant? removed = null;
         string summary;
+        Removal? cancellation = null;
         await using (var tx = await database.Database.BeginTransactionAsync(ct))
         {
-            if (!await interactions.CurrentAsync(portal, pending, ct) || Open(portal, backend, pending) is not { } grant)
+            if (Open(portal, backend, pending) is not { } grant)
                 return;
             switch (action)
             {
                 case "keep" when selection.Approved:
-                case "approve" when !selection.Approved:
-                    if (selection.Generation is not { } generation ||
-                        (await grant.ReadAsync(ct))?.Approved != selection.Approved || !await grant.ApproveAsync(generation, ct))
+                    // Keep never writes permissions. A credential rotation is harmless, but
+                    // even the same client cannot keep a withdrawn and recreated consent.
+                    if (await grant.ReadAsync(ct) is not { } live || live.Generation != selection.Generation ||
+                        live.Approval != selection.Approval)
                         return;
-                    summary = selection.Approved ? "Kept." : "Existing connection approved.";
+                    summary = "Kept.";
+                    break;
+                case "approve" when !selection.Approved:
+                    if (selection.Generation is not { } generation || !await grant.ApproveAsync(generation, ct))
+                        return;
+                    summary = "Existing connection approved.";
                     break;
                 case "withdraw" when selection.Approved:
                     if (!await grant.WithdrawAsync(selection.Generation!.Value, ct))
                         return;
-                    await interactions.CancelAsync(portal, pending.Direct ?? pending.Caller!, selection, ct, Removal.Client);
+                    cancellation = Removal.Client;
                     summary = "Access removed for this client.";
                     break;
                 case "remove-portal":
                     if (!await grant.RemovePortalAsync(selection.Generation, ct))
                         return;
-                    await interactions.CancelAsync(portal, pending.Caller!, selection, ct);
+                    cancellation = Removal.Portal;
                     summary = "Access removed for all clients on this portal.";
                     break;
                 case "disconnect":
                     removed = await grant.DisconnectAsync(selection.Generation, ct);
                     if (removed == null)
                         return;
-                    await interactions.CancelAsync(portal, pending.Caller!, selection, ct, Removal.Global);
+                    cancellation = Removal.Global;
                     summary = "Disconnected locally for all clients.";
                     break;
                 case "connect":
@@ -329,12 +341,26 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
                     if (await grant.BeginIfCurrentAsync(selection.Generation, discovered!.Registration, browser, verifier, ct) is not { } state)
                         return;
                     var flow = interactions.Start(portal, pending with { Selection = selection with { Provider = discovered } });
+                    // Start stages the one-use return and redirect headers only.
                     await handoff.StartAsync(http, portal, flow with { Backend = new(state, browser, verifier) });
+                    if (http.Response.StatusCode != StatusCodes.Status302Found ||
+                        !await interactions.CurrentAsync(portal, pending, ct))
+                    {
+                        http.Response.Headers.Remove("Location");
+                        http.Response.StatusCode = StatusCodes.Status400BadRequest;
+                        return;
+                    }
                     await tx.CommitAsync(ct);
                     return;
                 default:
                     return;
             }
+            // The grant store still holds the named connection lock. Recheck all
+            // cancellation scopes before publishing any change or its own cutoff.
+            if (!await interactions.CurrentAsync(portal, pending, ct))
+                return;
+            if (cancellation is { } scope)
+                await interactions.CancelAsync(portal, pending.Direct ?? pending.Caller!, selection, ct, scope);
             await tx.CommitAsync(ct);
         }
         using (var audit = PortalTelemetry.Begin(action switch
@@ -375,7 +401,10 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
         if (flow.Backend is not { Verifier: { } verifier } step || flow.Pending.Selection?.Provider is not { } discovered ||
             Selected(portal, flow.Pending) is not { } backend || Open(portal, backend, flow.Pending) == null)
         {
-            await ConnectionsPage.RestartAsync(http);
+            // The same-origin path can still be staging a login. Let HandleAsync
+            // render the failure after rollback, with no locks held during output.
+            if (database.Database.CurrentTransaction == null)
+                await ConnectionsPage.RestartAsync(http);
             return;
         }
 
@@ -432,8 +461,8 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
             {
                 var (tokens, scopes) = await provider.ExchangeAsync(backend, discovered, code, transaction, ct);
                 await using var tx = await database.Database.BeginTransactionAsync(ct);
-                if (!await interactions.CurrentAsync(portal, pending, ct) ||
-                    !await GrantStorage.Enlist(transaction, tx.GetDbTransaction(), selection.Displayed).CommitAsync(tokens, scopes, null, ct))
+                if (!await GrantStorage.Enlist(transaction, tx.GetDbTransaction(), selection.Confirmation).CommitAsync(tokens, scopes, null, ct) ||
+                    !await interactions.CurrentAsync(portal, pending, ct))
                 {
                     await tx.RollbackAsync(ct);
                     await transaction.AbandonAsync(ct);

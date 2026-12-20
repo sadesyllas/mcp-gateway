@@ -192,15 +192,22 @@ at most ten minutes, bounded by the initiating caller's expiry and any
 shorter remaining grant lifetime. A single-use receipt replaces its verifier
 during provider exchange. Denial and provider failure retire that receipt.
 
-A browser mutation can join one short PostgreSQL transaction spanning both
+### Concurrent browser actions
+
+Each tab uses independent one-use forms. A browser mutation joins one
+short PostgreSQL transaction spanning both
 schemas. Pending client kind and ID stay inside each protected login payload.
 The protected form records the approvals and pending clients displayed per
 portal. Under the connection lock, removal rechecks the affected set for
 one client, one portal or all portals. Replacement repeats that check after
 provider I/O, excluding its own receipt. A new consent ID or pending client
 in scope prevents the change. Expired and cancelled attempts drop out.
-The [D071](../DECISIONS.md) check and mutation must remain atomic when
-browser locking changes in M11f.
+Disconnect and replacement also compare the displayed credential version,
+including at the final replacement write. After rotation, reopen the page and
+confirm the current impact. **Keep** only reads the live grant and compares
+its generation and this client’s consent ID. Rotation can preserve both.
+Replacing the connection or withdrawing and granting access again cannot
+make an old Keep valid.
 
 Withdrawal removes one client's approval, cancels its earlier
 forms and deletes its pending replacements by an opaque prefix scoped to
@@ -213,11 +220,36 @@ revokes the selected authorization and its tokens, cancels pending logins
 and direct requests on that portal, and preserves independent grants. The OAuth
 `Interactions` table holds a cancellation cutoff for at most one interaction
 lifetime of authority. This fences forms even during discovery and first
-login when no grant exists. A portal principal lock serializes changes with
-sign-out. A connection guard orders global cancellation and replacement
-across portals, even during discovery. No provider request runs under this lock. The old forms lose
-authority immediately and expire through normal cleanup. Drain old versions
-and restart in-progress browser visits when rolling out this change.
+login when no grant exists. Old forms lose authority immediately. Drain
+older replicas and restart pending visits when upgrading.
+
+The gateway orders database work as follows.
+
+- A grant action locks only the selected named connection, including when
+  creating a first login. It stages changes, then tries a shared guard for
+  this user on this portal and checks expiry and all applicable cancellation
+  cutoffs. The connection lock remains held through commit. If sign-out has
+  the exclusive guard or cancellation won, the entire change rolls back.
+- Finish stages a new authorization and code independently of grant work.
+  It takes the same shared guard and rechecks the pending interaction before
+  committing and returning the code. A winning sign-out prevents issuance.
+  A completed login is a distinct session until selected for sign-out.
+- Sign-out takes the exclusive guard on this portal for this user. It revokes
+  the selected authorization before its tokens. It cancels pending logins
+  without acquiring each grant lock. A busy login row can abort sign-out
+  with HTTP 503. That transaction rolls back ticket consumption too.
+- Redemption serializes uses of the same code. It takes a shared row lock on
+  the still-valid authorization before updating tokens and checks the
+  deadlines again before returning the reference. If redemption wins,
+  sign-out also revokes the new reference. Otherwise redemption fails.
+
+No provider request runs under these locks. Runtime pool acquisition and
+database commands are bounded as described in the [capacity guide](capacity.md).
+Reload Connections or restart authorization after an interrupted action.
+A stale or consumed form cannot be replayed. Check current status before
+confirming a new change.
+
+### Expiry and refresh
 
 The session ends after `maxSessionTime` (24 hours by default). A successful
 credential write resets `storageTtl` (the session cap by default), subject to
@@ -303,7 +335,11 @@ covers migration, readiness, key rotation and stale backups across replicas.
 Run the same test command with `--filter-method '*Refresh*'` for
 [controlled rotation and recovery](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.Refresh.cs)
 across two replicas, including dropped replies, takeover, revocation and
-continuation expiry.
+continuation expiry. Use `--filter-method '*BrowserIsolation*'` to repeat the
+[two-replica browser checks](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.BrowserIsolation.cs).
+They hold PostgreSQL rows and inserts, inspect actual waits and exercise
+sign-out, issuance, redemption and concurrent changes to the same account.
+
 For [local HTTPS on Colima](local-https.md), run the synthetic profiles
 individually from the repository root with loopback port 18443 available.
 

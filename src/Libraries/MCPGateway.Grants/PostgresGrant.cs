@@ -16,7 +16,7 @@ namespace MCPGateway.Grants;
 internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, TimeProvider time,
     BackendDefinition backend, string key, string binding, IDataProtector protector, IDataProtectionProvider protection, CallerContext caller,
     DbTransaction? transaction, string registrationKey, Guid revision, string portalRevision,
-    Func<IEnumerable<PostgresGrant.Mapping>> mappings, IReadOnlyList<ConnectionStatus.Access>? displayedAccess) : IBackendGrant
+    Func<IEnumerable<PostgresGrant.Mapping>> mappings, GrantStorage.Confirmation? displayedAccess) : IBackendGrant
 {
     internal sealed record Mapping(string Authority, string Wizard, Guid Revision);
     private sealed record Permission(Guid Revision, string Client, Guid Approval);
@@ -101,12 +101,12 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
             return await slot.SaveAsync(found.Login.End) ? new TransactionClaim(this, id, verifier, claim) : null;
         }, ct);
 
-    private PostgresGrant Enlisted(DbTransaction tx, IReadOnlyList<ConnectionStatus.Access> displayed) =>
+    private PostgresGrant Enlisted(DbTransaction tx, GrantStorage.Confirmation displayed) =>
         new(options, time, backend, key, binding, protector, protection, caller, tx, registrationKey, revision, portalRevision, mappings, displayed);
 
     internal sealed class TransactionClaim(PostgresGrant owner, string id, string verifier, Guid claim) : IGrantTransaction
     {
-        internal TransactionClaim Enlist(DbTransaction tx, IReadOnlyList<ConnectionStatus.Access> displayed) =>
+        internal TransactionClaim Enlist(DbTransaction tx, GrantStorage.Confirmation displayed) =>
             new(owner.Enlisted(tx, displayed), id, verifier, claim);
 
         public string Verifier() => verifier;
@@ -167,8 +167,10 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
     {
         if (transaction == null)
             return true;
+        if (scope == Scope.Global && displayedAccess!.Version != slot.Current?.Version)
+            return false;
         var current = await AccessAsync(slot, scope, ct, receipt);
-        return current.All(access => displayedAccess!.Any(seen =>
+        return current.All(access => displayedAccess!.Access.Any(seen =>
             seen.Authority == access.Authority && seen.Covers(access)));
     }
 
@@ -236,7 +238,10 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
     {
         if (slot.Current is not { } current || current.Generation != generation)
             return false;
-        slot.Clients.TryAdd(client, Consent());
+        // An enlisted approval came from an unapproved form. Reject a second
+        // tab if consent has since changed. Store-only callers allow idempotence.
+        if (!slot.Clients.TryAdd(client, Consent()))
+            return transaction == null;
         slot.Row!.Permissions = Protect(PermissionPurpose(current), slot.Clients);
         return await slot.SaveAsync(slot.Until);
     }, ct);
@@ -332,8 +337,15 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
 
     private Task<int> CancelPortalLoginsAsync(Slot slot, CancellationToken ct)
     {
+        // Browser logout already owns the exclusive portal guard. Lock only its existing
+        // attempts, never unrelated grant slots. A conflicting cross-portal delete must
+        // abort this logout (including ticket consumption) instead of forming a lock cycle.
         var prefix = PortalPrefix(portalRevision);
-        return slot.Db.Logins.Where(l => l.Owner == key && l.Id.StartsWith(prefix)).ExecuteDeleteAsync(ct);
+        return slot.Db.Database.ExecuteSqlAsync($"""
+            DELETE FROM backend_auth.logins WHERE "Id" IN (
+                SELECT "Id" FROM backend_auth.logins
+                WHERE "Owner" = {key} AND starts_with("Id", {prefix}) FOR UPDATE NOWAIT)
+            """, ct);
     }
 
     public Task<bool> CancelLoginsAsync(CancellationToken ct) => Run(async slot =>
@@ -392,7 +404,8 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
                 : await db.Database.UseTransactionAsync(transaction, ct);
             // The advisory lock also serializes first logins where no row exists. Hash collisions
             // only serialize unrelated operations. Row locks coordinate with SKIP LOCKED cleanup.
-            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
+            if (!loginsOnly || transaction == null)
+                await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
             // Sign-out cancels transactions without depending on decrypting the retained credentials.
             var row = loginsOnly ? null : await db.Grants.FromSql($"""
                 SELECT * FROM backend_auth.named_grants WHERE "Owner" = {key} FOR UPDATE

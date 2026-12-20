@@ -123,8 +123,23 @@ public static class OAuthProxy
                     {
                         var http = context.Transaction.GetHttpRequest()!.HttpContext;
                         var db = http.RequestServices.GetRequiredService<OAuthStore>().Database;
-                        if (db.CurrentTransaction is { } tx && context.Response.Code != null)
-                            await tx.CommitAsync(http.RequestAborted);
+                        if (db.CurrentTransaction is not { } tx)
+                            return;
+                        var pending = http.Features.GetRequiredFeature<InteractionStore.Pending>();
+                        var portal = http.Features.GetRequiredFeature<PortalDefinition>();
+                        // OpenIddict has staged the code. Fence logout only at publication,
+                        // after any waits on the authorization and token tables.
+                        if (context.Response.Code == null || !await http.RequestServices.GetRequiredService<InteractionStore>()
+                            .CurrentAsync(portal, pending, http.RequestAborted))
+                        {
+                            await tx.RollbackAsync(http.RequestAborted);
+                            context.HandleRequest();
+                            await ConnectionsPage.RestartAsync(http);
+                            return;
+                        }
+                        await tx.CommitAsync(http.RequestAborted);
+                        http.RequestServices.GetRequiredService<ConnectionsPage>().Remember(http, portal,
+                            pending.Caller!, http.Features.GetRequiredFeature<OAuthEndpoints.Issuance>().Subject);
                     }));
                 options.AddEventHandler<OpenIddictServerEvents.ApplyTokenResponseContext>(builder => builder
                     .SetOrder(int.MinValue)
@@ -133,6 +148,15 @@ public static class OAuthProxy
                         // Commit both successful exchanges and OpenIddict's replay revocations.
                         var http = context.Transaction.GetHttpRequest()!.HttpContext;
                         var db = http.RequestServices.GetRequiredService<OAuthStore>().Database;
+                        if (http.Features.Get<OAuthEndpoints.Redemption>() is { } redemption &&
+                            redemption.Deadline <= await http.RequestServices.GetRequiredService<InteractionStore>()
+                                .AuthorityTimeAsync(http.RequestAborted))
+                        {
+                            await db.CurrentTransaction!.RollbackAsync(http.RequestAborted);
+                            context.HandleRequest();
+                            await OAuthEndpoints.ErrorAsync(http, "invalid_grant");
+                            return;
+                        }
                         await db.CurrentTransaction!.CommitAsync(http.RequestAborted);
                     }));
                 options.AddEventHandler<OpenIddictServerEvents.ValidateRevocationRequestContext>(builder => builder

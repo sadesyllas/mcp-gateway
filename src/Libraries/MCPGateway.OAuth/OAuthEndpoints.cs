@@ -325,34 +325,44 @@ public static class OAuthEndpoints
             // logout only after that network work, then commit before returning the code.
             var store = http.RequestServices.GetRequiredService<OAuthStore>();
             await using var tx = await store.Database.BeginTransactionAsync(http.RequestAborted);
-            if (!await http.RequestServices.GetRequiredService<InteractionStore>()
-                .CurrentAsync(portal, pending, http.RequestAborted) || owner.ExpiresAt <=
-                http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow())
-            {
-                await ConnectionsPage.RestartAsync(http);
-                return;
-            }
             var session = PortalSession.Create(owner, portal);
-            http.RequestServices.GetRequiredService<ConnectionsPage>().Remember(http, portal, owner,
-                session.GetClaim(OpenIddictConstants.Claims.Subject)!);
+            http.Features.Set(new Issuance(session.GetClaim(OpenIddictConstants.Claims.Subject)!));
             await http.SignInAsync(Server, session);
             return;
         }
 
         var result = await http.AuthenticateAsync(Server);
+        var storeForCode = http.RequestServices.GetRequiredService<OAuthStore>();
         if (result.Principal is not { } principal ||
             PortalSession.Read(principal, portal, now, access: false) is not { } caller ||
             caller.OAuthClientId != request.ClientId || !PortalAccess.Evaluate(portal, caller).Allowed ||
-            caller.ExpiresAt - now <= TimeSpan.FromSeconds(1))
+            principal.GetExpirationDate() is not { } expires ||
+            !await storeForCode.GuardAuthorizationAsync(principal.GetAuthorizationId()!, http.RequestAborted))
         {
+            await storeForCode.Database.CurrentTransaction!.RollbackAsync(http.RequestAborted);
             await ErrorAsync(http, "invalid_grant");
             return;
         }
+
+        // Expiry can also win during the token insert. Recheck before publication.
+        now = await http.RequestServices.GetRequiredService<InteractionStore>().AuthorityTimeAsync(http.RequestAborted);
+        var deadline = expires < caller.ExpiresAt ? expires : caller.ExpiresAt;
+        if (deadline <= now || caller.ExpiresAt - now <= TimeSpan.FromSeconds(1))
+        {
+            await storeForCode.Database.CurrentTransaction!.RollbackAsync(http.RequestAborted);
+            await ErrorAsync(http, "invalid_grant");
+            return;
+        }
+        http.Features.Set(new Redemption(deadline));
         principal.SetAccessTokenLifetime(caller.ExpiresAt - now - TimeSpan.FromSeconds(1));
         await http.SignInAsync(Server, principal);
     }
 
-    private static Task ErrorAsync(HttpContext http, string error)
+    internal sealed record Issuance(string Subject);
+
+    internal sealed record Redemption(DateTimeOffset Deadline);
+
+    internal static Task ErrorAsync(HttpContext http, string error)
     {
         http.Response.StatusCode = 400;
         return http.Response.WriteAsJsonAsync(new { error }, http.RequestAborted);
