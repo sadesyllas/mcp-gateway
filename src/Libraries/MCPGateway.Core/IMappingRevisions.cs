@@ -4,7 +4,7 @@ namespace MCPGateway.Core;
 public interface IMappingRevisions
 {
     /// <summary>Stable while this portal assignment and its policy remain continuously configured.</summary>
-    Guid Assignment(string portal, string backend);
+    Guid Assignment(string portal, string backend, string connection);
 
     /// <summary>Bind a multi-step interaction to the portal's ordered assignments.</summary>
     string Portal(string portal);

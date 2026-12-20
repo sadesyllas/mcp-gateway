@@ -2,6 +2,9 @@
 
 Upgrading from MCPKoskino? Follow the [rename guide](docs/rename.md)
 before startup to preserve the existing profile, PostgreSQL volume and sessions.
+**Upgrading any interactive deployment from portal-bound grants requires an
+[offline migration](docs/grant-storage.md#named-connection-cutover).**
+Users must reconnect and grant access again.
 
 MCPGateway selects a portal by HTTPS authority and serves stateless MCP
 tool lists and calls at `/mcp`. Authorized clients use direct Entra access
@@ -10,7 +13,8 @@ a [backend with fixed or mapped headers](docs/configuration.md#credentials-and-r
 or [connect OAuth backends](docs/interactive.md#connect-backends)
 to expose permitted tools. Review each connection during login and finish
 with any subset, including none. Use [connections and sign-out](docs/interactive.md#connections-and-sign-out)
-to inspect grants, disconnect a backend for every client or end one portal session.
+to inspect grants, remove one portal’s access, disconnect a named account
+across portals or end one portal session.
 The portal [refreshes eligible backend grants](docs/interactive.md#refresh-and-recovery)
 on demand. A lost rotation requires reconnecting that backend.
 The default stack uses placeholder addresses.
@@ -38,10 +42,10 @@ before reusing a single-name certificate. For multiple interactive portals,
 configure a [shared Entra return](docs/interactive.md#shared-entra-return)
 in `defaults.json`. The same origin serves [backend OAuth returns](docs/interactive.md#shared-backend-return).
 Run `--validate` to see the two possible paths for each assigned provider.
-Portals share compatible provider registrations. Each portal keeps its own
-issuer, clients, sessions, grants and approvals. Before upgrading from
+Portals share compatible provider registrations. For the same Entra user,
+a backend ID and connection name select one retained OAuth grant across
+portals. Each portal keeps its own issuer, clients, sessions and approvals. Before upgrading from
 portal-specific callbacks, follow the [registration cutover](docs/grant-storage.md#registration-cutover).
-Only the move from portal-specific backend callbacks requires reconnection here.
 Follow the [offline cutover](docs/grant-storage.md#disable-the-last-interactive-portal)
 before disabling the last interactive portal.
 The [private environment](docs/local-https.md#private-local-environment) guide
@@ -58,13 +62,18 @@ In a portal file, use an ordered list of trusted backend IDs and optional
 {
   "backends": [
     {"backend": "search", "prefix": "library", "allow": ["read"]},
-    "issues"
+    "issues",
+    {"backend": "issues", "connection": "work", "prefix": "office"}
   ]
 }
 ```
 
 East now offers only `library__read` from the sample search backend when
 the service returns it. West still uses `find__search` and `find__read`.
+The two issues mappings select `default` and `work` independently. Enable
+interactive sign-in to use them. Different names let users choose separate
+accounts, even if they sign in to the same provider twice. Each portal and
+verified client needs explicit approval for each connection.
 A mapping can only narrow access. Follow the [rollout steps](docs/grant-storage.md#mapping-changes)
 before upgrading or changing a live portal. Subsequent tool policy
 changes allow fresh approval of a still usable grant without provider login.

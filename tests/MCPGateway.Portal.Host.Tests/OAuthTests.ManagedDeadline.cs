@@ -44,10 +44,10 @@ public sealed partial class OAuthTests
         // Wait for selection itself to block. Both delays individually fit the configured
         // timeout. Restoring a fresh budget after lookup would permit an extra tool POST.
         await using var tx = await db.BeginTransactionAsync(Ct);
-        await Sql("LOCK TABLE backend_auth.grants IN ACCESS EXCLUSIVE MODE");
+        await Sql("LOCK TABLE backend_auth.named_grants IN ACCESS EXCLUSIVE MODE");
         var initial = Call(a, token);
         const string waiting = """
-            SELECT EXISTS (SELECT FROM pg_locks WHERE relation = 'backend_auth.grants'::regclass
+            SELECT EXISTS (SELECT FROM pg_locks WHERE relation = 'backend_auth.named_grants'::regclass
                 AND mode = 'RowShareLock' AND NOT granted)
             """;
         for (var i = 0; i < 80 && await Sql(waiting) is false; i++)

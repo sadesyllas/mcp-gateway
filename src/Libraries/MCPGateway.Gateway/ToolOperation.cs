@@ -40,14 +40,14 @@ internal sealed class ToolOperation(HttpContext http, PortalDefinition portal, B
         portal.Hosts,
         portal.ApiAudiences,
         portal.Policy,
-        Revision = http.RequestServices.GetRequiredService<IMappingRevisions>().Assignment(portal.Id, backend.Id),
+        Revision = http.RequestServices.GetRequiredService<IMappingRevisions>().Assignment(portal.Id, backend.Id, backend.Connection),
         Proxy = portal.OAuth?.ClientId,
         reference?.AuthorizationId,
         caller.Identity,
         caller.ApiAudience,
         caller.EntraApplicationId,
         caller.ClientKey,
-        Backend = new { backend.Id, backend.Code, backend.Endpoint, backend.AllowPrivate, backend.Options, Auth = (object)backend.Auth },
+        Backend = new { backend.Id, backend.Connection, backend.Code, backend.Endpoint, backend.AllowPrivate, backend.Options, Auth = (object)backend.Auth },
         name,
         Arguments = Ordered(JsonSerializer.SerializeToElement(original.Arguments))
     })));

@@ -157,16 +157,22 @@ test('portal mappings share structural constraints and loader-only graph checks'
     const file = 'portals/east.json';
     const portal = json(join(graph, file));
     const mapping = { backend: 'issues' };
+    compare(file, { ...portal, backends: ['issues', { ...mapping, connection: 'work', prefix: 'office' },
+        { ...mapping, connection: 'Work', prefix: 'office2' }] }, true);
     for (const fields of [{}, { allow: [], deny: [] }, { prefix: 'foo_A', allow: ['search'], deny: ['search'] }])
         compare(file, { ...portal, backends: ['search', { ...mapping, ...fields }] }, true);
     for (const entry of [null, 1, {}, { backend: null }, ...[
         { prefix: null }, { prefix: 'a__b' }, { prefix: 'a_' }, { prefix: '_a' }, { prefix: 'x'.repeat(65) },
         { deny: null }, { allow: null }, { allow: [null] }, { allow: ['a', 'a'] }, { deny: ['bad name'] },
         { endpoint: 'https://other.example.org' }, { auth: {} }, { allowAll: true }, { settings: {} },
-        { connection: 'work' }, { allowPrivate: true }, { unknown: false }
+        { connection: null }, { connection: 'bad.id' }, { connection: 'x'.repeat(65) }, { allowPrivate: true }, { unknown: false }
     ].map(fields => ({ ...mapping, ...fields }))])
         compare(file, { ...portal, backends: [entry] }, false, JSON.stringify(entry));
     for (const backends of [[{ backend: 'none' }], ['issues', { ...mapping, prefix: 'different' }],
+        [{ backend: 'search', connection: 'default' }],
+        ['issues', { ...mapping, connection: 'default', prefix: 'work' }],
+        ['issues', { ...mapping, connection: 'work', prefix: 'ISSUE' }],
+        [{ ...mapping, connection: 'work' }, { ...mapping, connection: 'work', prefix: 'other' }],
         ['search', { ...mapping, prefix: 'FIND' }], [{ backend: 'search', prefix: 's' }, { ...mapping, prefix: 's' }]]) {
         const value = { ...portal, backends };
         checkSchema(file, value);

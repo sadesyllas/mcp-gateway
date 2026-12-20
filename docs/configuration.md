@@ -139,18 +139,20 @@ Unknown or repeated properties and explicit nulls fail validation.
 
 ## Portal mappings
 
-Assign each backend ID at most once in a portal's `backends` array.
+Use a backend ID and connection name pair at most once per portal.
+For header modes use each ID once and omit the connection field.
 An ID such as `"search"` and the object `{"backend":"search"}` both use
 the backend's code and effective policy. You can mix either form with
 [more restrictive assignments](../README.md#choose-the-tools-for-each-portal).
-The [internal portal](../config/examples/portals/internal.json) uses
-`tracker__get_issue` for the same backend that east assigns as `issue__get_issue`.
+The [internal portal](../config/examples/portals/internal.json) explicitly selects
+`default` and uses `tracker__get_issue` for the same backend that east assigns as `issue__get_issue`.
 An interactive backend needs [interactive sign-in](interactive.md#connect-backends)
 on that portal to contribute any tools.
 
 | Field | Rule |
 | --- | --- |
 | `backend` | Required exact ID from `backends/`. The definition owns destination, trust, credentials and limits. |
+| `connection` | Interactive OAuth only. Exact case-sensitive ID, 1–64 ASCII letters, digits, hyphens or underscores, starting with a letter or digit. Omission and string shorthand select `default`. |
 | `prefix` | Optional public code for this portal. Use 1–64 ASCII letters, digits, hyphens or underscores, starting with a letter or digit. No `__` or trailing underscore. Default codes must be unique across definitions. Effective prefixes must be unique within the portal, ignoring case. |
 | `allow` | Optional additional list of exact, case-sensitive original names. A tool must pass both allowlists, even when the backend allows all. Omit for no additional restriction. An empty list permits nothing. |
 | `deny` | Optional additional list of original names to exclude. A deny on either side wins. An empty list leaves all backend exclusions in place. |
@@ -158,8 +160,11 @@ on that portal to contribute any tools.
 Use unique nonblank entries without whitespace. Unknown properties, nulls and
 overrides such as `allowAll`, `auth` and `settings` fail validation. Mappings
 keep the same backend ID for [capacity limits](capacity.md) across portals.
-A single URL can host several IDs with separate credentials. OAuth grants
-remain separate per portal. Follow the [cutover procedure](grant-storage.md#mapping-changes)
+A single URL can host several IDs with separate credentials. Matching backend
+IDs and connection names share a user's OAuth grant across portals.
+Select distinct names and prefixes for independent logins, as in the
+[example](../README.md#choose-the-tools-for-each-portal). A prefix alone
+cannot separate accounts. Each portal and client needs its own approval. Follow the [cutover procedure](grant-storage.md#mapping-changes)
 when changing assignments or filters.
 
 ## Ingress

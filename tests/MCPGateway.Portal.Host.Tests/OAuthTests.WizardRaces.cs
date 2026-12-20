@@ -26,7 +26,7 @@ public sealed partial class OAuthTests
         Assert.Equal(HttpStatusCode.OK, result.StatusCode);
         Assert.Contains(logout ? "Signed out" : "Disconnected locally", await result.Content.ReadAsStringAsync(Ct));
         Assert.Equal(logout ? 1L : 0L, await Sql("""SELECT count(*) FROM "OpenIddictAuthorizations" WHERE "Status" = 'revoked' """));
-        Assert.Equal(logout ? 1L : 0L, await Sql("SELECT count(*) FROM backend_auth.grants"));
+        Assert.Equal(logout ? 1L : 0L, await Sql("SELECT count(*) FROM backend_auth.named_grants"));
         Assert.Equal(0L, await Sql("SELECT count(*) FROM backend_auth.logins"));
     }
 
@@ -248,6 +248,6 @@ public sealed partial class OAuthTests
             Assert.Equal(3, (await WireBackend.SendAsync(a, original))["result"]!["tools"]!.AsArray().Count);
         }
         Assert.Equal(1L, await Sql("""SELECT count(*) FROM "OpenIddictAuthorizations" """));
-        Assert.Equal(3L, await Sql("SELECT count(*) FROM backend_auth.grants"));
+        Assert.Equal(3L, await Sql("SELECT count(*) FROM backend_auth.named_grants"));
     }
 }

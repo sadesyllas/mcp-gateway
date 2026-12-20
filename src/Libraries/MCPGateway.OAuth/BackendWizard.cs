@@ -18,8 +18,8 @@ namespace MCPGateway.OAuth;
 internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth provider, IGrantStore grants,
     IDataProtectionProvider protection, TimeProvider time, OAuthStore database, ProviderHandoff handoff)
 {
-    internal sealed record Selection(string Backend, string Binding, Guid? Generation, bool Approved,
-        BackendOAuth.Provider? Provider = null, string? Summary = null);
+    internal sealed record Selection(string Backend, string Connection, string Binding, Guid? Generation, bool Approved,
+        BackendOAuth.Provider? Provider = null, string? Summary = null, DateTimeOffset? Completed = null);
 
     private const string PrincipalCookie = "__Host-portal-user";
     private const string Complete = "/connections/complete/";
@@ -32,9 +32,9 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
     {
         if (pending.Selection is not { } selection)
             return null;
-        var backend = pending.Management ? Steps(portal).SingleOrDefault(b => b.Id == selection.Backend)
+        var backend = pending.Management ? Steps(portal).SingleOrDefault(b => b.Id == selection.Backend && b.Connection == selection.Connection)
             : Steps(portal).ElementAtOrDefault(pending.Step);
-        return backend?.Id == selection.Backend && selection.Binding == Binding(backend) ? backend : null;
+        return backend?.Id == selection.Backend && backend.Connection == selection.Connection && selection.Binding == Binding(backend) ? backend : null;
     }
 
     private static string Binding(BackendDefinition backend) =>
@@ -82,14 +82,15 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
             return null;
         var limit = new[] { pending.Deadline, browser.ExpiresAt, client.ExpiresAt }.Min();
         var store = database.Database.CurrentTransaction is { } tx ? GrantStorage.Enlist(grants, tx.GetDbTransaction()) : grants;
-        return store.Open(portal.Id, backend.Id, client with { ExpiresAt = limit });
+        return store.Open(portal.Id, backend.Id, client with { ExpiresAt = limit }, backend.Connection);
     }
 
     internal async Task<bool> LogoutAsync(HttpContext http, PortalDefinition portal, Pending pending)
     {
         if (!Matches(http, portal, pending.Caller!))
             return false;
-        foreach (var backend in Steps(portal))
+        // Portals can present shared connections in different orders.
+        foreach (var backend in Steps(portal).OrderBy(b => b.Id, StringComparer.Ordinal).ThenBy(b => b.Connection, StringComparer.Ordinal))
             if (Open(portal, backend, pending) is not { } grant ||
                 !await grant.CancelLoginsAsync(http.RequestAborted))
                 return false;
@@ -129,6 +130,7 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
     {
         var heading = $"""
             <h2>{Encode(backend.Id)} · {Encode(backend.Code)}</h2>
+            <p>Connection <code>{Encode(backend.Connection)}</code>. Different names can use the same provider account.</p>
             <p>Portal <code>{Encode(portal.Origin.Authority)}</code>. Tool prefix <code>{Encode(backend.Code)}__</code>.</p>
             <p>{ToolAccess(backend)}. Availability also depends on the provider account.</p>
             """;
@@ -153,11 +155,19 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
                 """;
         if (status.LoginPending)
             details += "<p>A connection attempt is pending.</p>";
+        details += "<p>This connection is shared by name across portals. Each client needs approval on each portal.</p>";
+        foreach (var access in status.Portals)
+        {
+            if (access.Clients.Count == 0 && !access.Pending && access.Authority != portal.Origin.Authority)
+                continue;
+            var clients = access.Clients.Count == 0 ? "no approved clients" : string.Join(", ", access.Clients.Select(Encode));
+            details += $"<p>{Encode(access.Authority)} — {clients}.{(access.Pending ? " Sign-in pending." : "")}</p>";
+        }
         var choices = "";
         if (!pending.Management)
         {
             var auth = (BackendAuthentication.OAuth)backend.Auth;
-            var client = pending.ClientId ?? $"Entra application {pending.Direct!.EntraApplicationId:D}";
+            var client = pending.ClientId is { } id ? $"OAuth client {id}" : $"Entra application {pending.Direct!.EntraApplicationId:D}";
             details += $"""
                 <p>Only allow <strong>{Encode(client)}</strong> if you recognize it.</p>
                 <p>Connecting lets this client use permitted tools on {Encode(backend.Endpoint.AbsoluteUri)}.
@@ -166,7 +176,7 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
                 """;
             if (current != null)
             {
-                details += "<p>Reconnecting replaces the shared connection and removes all other clients’ permissions.</p>";
+                details += "<p>Reconnecting cancels pending sign-ins and replaces access across every portal. Only this client here will be approved.</p>";
                 choices = current.Approved ? """
                     <p>Removing access also cancels this client's pending sign-ins for this connection.</p>
                     <button name="action" value="keep">Keep this client's access</button>
@@ -180,14 +190,21 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
         }
         if (current != null || status.LoginPending)
         {
-            details += "<p>Disconnect removes this connection and pending attempts for every client on this portal. It does not sign you out of the provider.</p>";
-            choices += $"""<button name="action" value="disconnect">Disconnect all clients from {Encode(backend.Id)}</button>""";
+            details += """
+                <p>Removing portal access cancels approvals and pending attempts for all clients here. Other portals keep access.</p>
+                <p>Disconnect deletes this connection, approvals and pending attempts for every client on every portal.
+                We will try to revoke provider access. This does not sign you out of the provider.</p>
+                """;
+            choices += $"""
+                <button name="action" value="remove-portal">Remove portal access for {Encode(backend.Id)}/{Encode(backend.Connection)}</button>
+                <button name="action" value="disconnect">Disconnect all clients from {Encode(backend.Id)}/{Encode(backend.Connection)} globally</button>
+                """;
         }
         if (choices.Length == 0)
             return details;
         var csrf = await interactions.IssueFormAsync(http, portal, "backend", pending with
         {
-            Selection = new(backend.Id, Binding(backend), current?.Generation, current?.Approved == true)
+            Selection = new(backend.Id, backend.Connection, Binding(backend), current?.Generation, current?.Approved == true)
         });
         return $"""
             {details}
@@ -239,7 +256,7 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
             return;
         ClearForm(http, "backend", form);
         var action = form["action"].ToString();
-        if (pending.Management && action != "disconnect")
+        if (pending.Management && action is not ("disconnect" or "remove-portal"))
             return;
         if (action == "cancel")
         {
@@ -288,14 +305,20 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
                 case "withdraw" when selection.Approved:
                     if (!await grant.WithdrawAsync(selection.Generation!.Value, ct))
                         return;
-                    await interactions.CancelAsync(portal, pending.Direct ?? pending.Caller!, backend.Id, ct, clientOnly: true);
+                    await interactions.CancelAsync(portal, pending.Direct ?? pending.Caller!, selection, ct, Removal.Client);
                     summary = "Access removed for this client.";
+                    break;
+                case "remove-portal":
+                    if (!await grant.RemovePortalAsync(selection.Generation, ct))
+                        return;
+                    await interactions.CancelAsync(portal, pending.Caller!, selection, ct);
+                    summary = "Access removed for all clients on this portal.";
                     break;
                 case "disconnect":
                     removed = await grant.DisconnectAsync(selection.Generation, ct);
                     if (removed == null)
                         return;
-                    await interactions.CancelAsync(portal, pending.Caller!, backend.Id, ct);
+                    await interactions.CancelAsync(portal, pending.Caller!, selection, ct, Removal.Global);
                     summary = "Disconnected locally for all clients.";
                     break;
                 case "connect":
@@ -315,7 +338,7 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
         using (var audit = PortalTelemetry.Begin(action switch
         {
             "disconnect" => Operation.Disconnect,
-            "withdraw" => Operation.Withdraw,
+            "withdraw" or "remove-portal" => Operation.Withdraw,
             _ => Operation.Link
         }, backend: backend))
             audit?.Complete(Outcome.Success);
@@ -406,12 +429,18 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
             try
             {
                 var (tokens, scopes) = await provider.ExchangeAsync(backend, discovered, code, transaction, ct);
-                if (!await transaction.CommitAsync(tokens, scopes, null, ct))
+                await using var tx = await database.Database.BeginTransactionAsync(ct);
+                if (!await interactions.CurrentAsync(portal, pending, ct) ||
+                    !await GrantStorage.Enlist(transaction, tx.GetDbTransaction()).CommitAsync(tokens, scopes, null, ct))
                 {
+                    await tx.RollbackAsync(ct);
                     await transaction.AbandonAsync(ct);
                     link?.Complete(Outcome.Stale);
                     return;
                 }
+                var fence = await interactions.CancelAsync(portal, pending.Caller!, selection, ct, Removal.Global);
+                await tx.CommitAsync(ct);
+                selection = selection with { Completed = fence };
                 summary = "Connected.";
                 link?.Complete(Outcome.Success);
             }
@@ -451,7 +480,7 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
 
     private async Task AdvanceAsync(HttpContext http, PortalDefinition portal, Pending pending, string result, int status = 200)
     {
-        var summary = $"{pending.Summary} {pending.Selection!.Backend} — {result}".Trim();
+        var summary = $"{pending.Summary} {pending.Selection!.Backend}/{pending.Selection.Connection} — {result}".Trim();
         if (pending.Management)
         {
             await ConnectionsPage.PageAsync(http, $"<p>{Encode(summary)}</p><a href='/connections'>Manage connections</a>");

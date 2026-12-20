@@ -598,7 +598,7 @@ public sealed partial class OAuthTests
         switch (change)
         {
             case "expiry":
-                await Sql("""UPDATE backend_auth.grants SET "ExpiresAt" = clock_timestamp()""");
+                await Sql("""UPDATE backend_auth.named_grants SET "ExpiresAt" = clock_timestamp()""");
                 break;
             case "withdrawn":
                 await Replace(SearchGrant(right, Document));

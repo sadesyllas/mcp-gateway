@@ -25,10 +25,10 @@ public interface IBackendGrant
     Task<bool> ApproveAsync(Guid generation, CancellationToken ct);
 
     /// <summary>Claim a single refresh for an approved, refreshable version. Re-read after contention.</summary>
-    Task<IRefreshLease?> TryLeaseAsync(Guid version, TimeSpan duration, CancellationToken ct);
+    Task<IRefreshLease?> TryLeaseAsync(Guid version, TimeSpan duration, CancellationToken ct, Guid? approval = null);
 
     /// <summary>Stop using a refused bearer only if the submitted credential version is still current.</summary>
-    Task<bool> RejectAccessAsync(Guid version, CancellationToken ct);
+    Task<bool> RejectAccessAsync(Guid version, CancellationToken ct, Guid? approval = null);
 
     /// <summary>Read connection status for the signed-in owner without exposing unapproved credentials.</summary>
     Task<ConnectionStatus?> InspectAsync(CancellationToken ct);
@@ -36,7 +36,10 @@ public interface IBackendGrant
     /// <summary>Remove this client's access and pending replacements while preserving the shared grant.</summary>
     Task<bool> WithdrawAsync(Guid generation, CancellationToken ct);
 
-    /// <summary>Cancel all login attempts for this owner without changing the grant.</summary>
+    /// <summary>Withdraw all clients and pending logins for this portal only, including during first login.</summary>
+    Task<bool> RemovePortalAsync(Guid? generation, CancellationToken ct);
+
+    /// <summary>Cancel this portal's login attempts for this owner without changing the grant.</summary>
     Task<bool> CancelLoginsAsync(CancellationToken ct);
 
     /// <summary>Remove the displayed grant and pending attempts. Return null if stale, otherwise a revocation receipt.</summary>

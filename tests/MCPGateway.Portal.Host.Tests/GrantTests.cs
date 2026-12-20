@@ -7,6 +7,8 @@ using MCPGateway.Grants;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 using Xunit;
 
@@ -75,9 +77,46 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
     }
 
     private IBackendGrant Open(CallerContext? caller = null, string portal = "east", string backend = "alpha",
-        IDataProtectionProvider? protection = null) =>
+        IDataProtectionProvider? protection = null, string connection = "default") =>
         new PostgresGrantStore(options, protection ?? ring, graph.Load(), clock, revisions)
-            .Open(portal, backend, caller ?? user);
+            .Open(portal, backend, caller ?? user, connection);
+
+    [Fact]
+    public async Task NamedGrantUpgradeIsAtomicAndRejectsLegacyReadersAndRollback()
+    {
+        await using var old = new GrantDatabase(GrantDatabase.Options(await database.CreateAsync(Ct)));
+        var migrator = old.GetService<IMigrator>();
+        const string previous = "20261220010000_RegistrationBinding";
+        await migrator.MigrateAsync(previous, Ct);
+        await old.Database.ExecuteSqlRawAsync("""
+            INSERT INTO backend_auth.grants
+            SELECT portal, 'legacy', account::bytea, 'permission'::bytea, now() + interval '1 day'
+            FROM (VALUES ('east','account-a'),('west','account-b')) old(portal,account);
+            INSERT INTO backend_auth.logins VALUES ('login','east','pending',now() + interval '1 hour');
+            INSERT INTO backend_auth.continuations ("Id","Payload","ExpiresAt") VALUES ('handle','pending',now() + interval '1 hour');
+            INSERT INTO backend_auth.mappings VALUES ('portal:old',gen_random_uuid());
+            CREATE TABLE backend_auth.named_grants (conflict integer);
+            """, Ct);
+
+        // A failure after truncation must roll back the entire transition. Keep traffic closed.
+        await Assert.ThrowsAsync<PostgresException>(() => migrator.MigrateAsync(cancellationToken: Ct));
+        Assert.Equal(previous, (await old.Database.GetAppliedMigrationsAsync(Ct)).Last());
+        Assert.Equal(2, await old.Database.SqlQueryRaw<int>("""SELECT count(*)::int AS "Value" FROM backend_auth.grants""").SingleAsync(Ct));
+        Assert.True(await old.Logins.AnyAsync(Ct));
+        await old.Database.ExecuteSqlRawAsync("DROP TABLE backend_auth.named_grants", Ct);
+        await migrator.MigrateAsync(cancellationToken: Ct);
+        Assert.False(await old.Grants.AnyAsync(Ct));
+        Assert.False(await old.Logins.AnyAsync(Ct));
+        Assert.False(await old.Mappings.AnyAsync(Ct));
+        Assert.False(await old.Continuations.AnyAsync(Ct));
+        await Assert.ThrowsAsync<PostgresException>(() => old.Database.ExecuteSqlRawAsync("SELECT 1 FROM backend_auth.grants", Ct));
+        await Assert.ThrowsAsync<PostgresException>(() => old.Database.ExecuteSqlRawAsync("SELECT 1 FROM backend_auth.mappings", Ct));
+        await Assert.ThrowsAsync<NotSupportedException>(() => migrator.MigrateAsync(previous, Ct));
+        await migrator.MigrateAsync(cancellationToken: Ct);
+        Assert.False(await old.Grants.AnyAsync(Ct));
+        await old.Database.ExecuteSqlRawAsync("CREATE TABLE backend_auth.grants (legacy integer)", Ct);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => new MappingRevisions(graph.Load()).InitializeAsync(old, Ct));
+    }
 
     private Task<GrantDatabase.Grant> Row() => db.Grants.AsNoTracking().SingleAsync(Ct);
 
@@ -111,6 +150,11 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
     public async Task SharedEndpointIsolatesBothPortalsBothBackendsPrincipalsAndClientApprovals()
     {
         var other = user with { Identity = user.Identity with { ObjectId = Guid.NewGuid() } };
+        graph.Edit("portals/west", p => p["backends"] = JsonNode.Parse("""[{"backend":"alpha","connection":"west"}]"""));
+        revisions = new MappingRevisions(graph.Load());
+        await revisions.InitializeAsync(db, Ct);
+        IBackendGrant Separate(CallerContext client, string portal, string backend) =>
+            Open(client, portal, backend, connection: portal == "west" ? "west" : "default");
         var connections = new[]
         {
             (user, "east", "alpha", "A1", 24), (user, "east", "beta", "A2", 8),
@@ -119,7 +163,7 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
         var before = new Dictionary<string, GrantSnapshot>();
         foreach (var (caller, portal, backend, name, hours) in connections)
         {
-            var record = await Connect(Open(caller, portal, backend), name);
+            var record = await Connect(Separate(caller, portal, backend), name);
             Assert.Equal("seeded-access-" + name, record.Access(Now));
             Assert.Equal("seeded-refresh-" + name, record.Refresh(Now));
             before.Add(name, record);
@@ -127,21 +171,21 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
             Assert.Equal(record.Deadline, record.StoredUntil);
             Assert.Equal(["issues.read"], record.Scopes);
             if (name is "A1" or "B1")
-                Assert.True(await Open(OtherClient, portal, backend).ApproveAsync(record.Generation, Ct));
+                Assert.True(await Separate(OtherClient, portal, backend).ApproveAsync(record.Generation, Ct));
         }
 
         async Task Verify()
         {
             foreach (var (caller, portal, backend, name, _) in connections)
             {
-                var record = (await Open(caller, portal, backend).ReadAsync(Ct))!;
+                var record = (await Separate(caller, portal, backend).ReadAsync(Ct))!;
                 Assert.Equal(before[name].Version, record.Version);
                 Assert.Equal(before[name].Deadline, record.Deadline);
                 Assert.Equal(before[name].Account, record.Account);
                 Assert.Equal(before[name].Access(Now), record.Access(Now));
                 Assert.Equal(before[name].Refresh(Now), record.Refresh(Now));
                 var otherClient = caller with { OAuthClientId = OtherClient.OAuthClientId };
-                var separate = (await Open(otherClient, portal, backend).ReadAsync(Ct))!;
+                var separate = (await Separate(otherClient, portal, backend).ReadAsync(Ct))!;
                 Assert.Equal(separate.Approved ? record.Access(Now) : null, separate.Access(Now));
                 Assert.Equal(separate.Approved ? record.Refresh(Now) : null, separate.Refresh(Now));
                 Assert.Equal(record.Account is "seeded-A1" or "seeded-B1", separate.Approved);
@@ -164,10 +208,85 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
     }
 
     [Fact]
+    public async Task SharedApprovalSeparatesCollidingClientIdsAcrossPortalsAndCancelsOnlyItsOwnWork()
+    {
+        var client = user.EntraApplicationId.ToString();
+        var proxy = user with { OAuthClientId = client };
+        foreach (var portal in new[] { "east", "west" })
+            graph.Edit($"portals/{portal}", p => p["oauth"]!["clients"]![0]!["id"] = client);
+        revisions = new MappingRevisions(graph.Load());
+        await revisions.InitializeAsync(db, Ct);
+        var east = Open();
+        var west = Open(portal: "west");
+        var eastProxy = Open(proxy);
+        var westProxy = Open(proxy, "west");
+        var before = await Connect(east);
+        foreach (var grant in new[] { eastProxy, west, westProxy })
+        {
+            var retained = (await grant.ReadAsync(Ct))!;
+            Assert.Equal(before.Generation, retained.Generation);
+            Assert.Null(retained.Access(Now));
+            Assert.Null(retained.Refresh(Now));
+            Assert.Null(await grant.TryLeaseAsync(before.Version, TimeSpan.FromMinutes(1), Ct));
+            Assert.True(await grant.ApproveAsync(before.Generation, Ct));
+        }
+        var a = await Pending(east);
+        var b = await Pending(eastProxy);
+        var c = await Pending(westProxy);
+        var old = await east.TryLeaseAsync(before.Version, TimeSpan.FromMinutes(1), Ct);
+        Assert.NotNull(old);
+        Assert.True(await east.WithdrawAsync(before.Generation, Ct));
+        Assert.False(await a.CommitAsync(Tokens(), [], null, Ct));
+        Assert.True((await eastProxy.ReadAsync(Ct))!.Approved);
+        Assert.True(await east.ApproveAsync(before.Generation, Ct));
+        Assert.NotEqual(before.Approval, (await east.ReadAsync(Ct))!.Approval);
+        Assert.False(await old.StartExchangeAsync(Ct));
+        Assert.True(await east.RemovePortalAsync(before.Generation, Ct));
+        Assert.False(await b.CommitAsync(Tokens(), [], null, Ct));
+        Assert.False((await east.ReadAsync(Ct))!.Approved);
+        Assert.False((await eastProxy.ReadAsync(Ct))!.Approved);
+        Assert.True((await west.ReadAsync(Ct))!.Approved);
+        Assert.True((await westProxy.ReadAsync(Ct))!.Approved);
+        Assert.True(await c.CommitAsync(Tokens("west"), [], null, Ct));
+        Assert.False((await west.ReadAsync(Ct))!.Approved);
+        Assert.Equal("seeded-access-west", (await westProxy.ReadAsync(Ct))!.Access(Now));
+        Assert.False(await east.RemovePortalAsync(before.Generation, Ct));
+    }
+
+    [Fact]
+    public async Task SharedFirstLoginIsFencedAcrossPortalsAndSurvivesOnlyUnrelatedRemoval()
+    {
+        var east = Open();
+        var west = Open(portal: "west");
+        var old = await Pending(east);
+        var other = await Pending(west);
+        Assert.True(await east.RemovePortalAsync(null, Ct));
+        Assert.False(await old.CommitAsync(Tokens(), [], null, Ct));
+        Assert.True(await other.CommitAsync(Tokens(), [], null, Ct));
+        var generation = (await west.ReadAsync(Ct))!.Generation;
+        Assert.True(await east.RemoveAsync(generation, Ct));
+        var first = await Pending(west);
+        var second = await Pending(east);
+        Assert.True(await west.RemoveAsync(null, Ct));
+        Assert.False(await first.CommitAsync(Tokens(), [], null, Ct));
+        Assert.False(await second.CommitAsync(Tokens(), [], null, Ct));
+        Assert.Null(await east.ReadAsync(Ct));
+        first = await Pending(west);
+        second = await Pending(east);
+        Assert.True(await first.CommitAsync(Tokens("west"), [], null, Ct));
+        Assert.False(await second.CommitAsync(Tokens(), [], null, Ct));
+        Assert.False((await east.ReadAsync(Ct))!.Approved);
+        Assert.Equal("seeded-access-west", (await west.ReadAsync(Ct))!.Access(Now));
+    }
+
+    [Fact]
     public async Task MappingRevisionsPreserveEquivalentAssignmentsAndOtherPortalApprovals()
     {
         var east = await Connect(Open());
-        var west = await Connect(Open(portal: "west"));
+        var west = (await Open(portal: "west").ReadAsync(Ct))!;
+        Assert.False(west.Approved);
+        Assert.Equal(east.Generation, west.Generation);
+        Assert.True(await Open(portal: "west").ApproveAsync(west.Generation, Ct));
         async Task Reload(string assignment)
         {
             graph.Edit("portals/east", p => p["backends"]![0] = JsonNode.Parse(assignment));
@@ -207,7 +326,8 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
             revisions = new MappingRevisions(graph.Load());
             await revisions.InitializeAsync(db, Ct);
             Assert.True((await Open().ReadAsync(Ct))!.Approved);
-            Assert.Equal(eastPending, (await Open().InspectAsync(Ct))!.LoginPending);
+            var status = (await Open().InspectAsync(Ct))!;
+            Assert.Equal(eastPending, status.Portals.Single(p => p.Authority == "east.example.org").Pending);
             Assert.True((await Open(portal: "west").InspectAsync(Ct))!.LoginPending);
         }
 
@@ -219,7 +339,7 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
     }
 
     [Fact]
-    public async Task MappingLegacyApprovalCannotReleaseTokensBeforeReapproval()
+    public async Task NamedGrantRejectsLegacyProtection()
     {
         var current = await Connect(Open());
         var row = await Row();
@@ -229,9 +349,8 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
             .Protect(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new[] { PostgresGrantStore.Digest(user.ClientKey) }));
         await db.Grants.ExecuteUpdateAsync(update => update.SetProperty(g => g.Permissions, legacy), Ct);
         var grant = Open();
-        Assert.False((await grant.ReadAsync(Ct))!.Approved);
-        Assert.True(await grant.ApproveAsync(current.Generation, Ct));
-        Assert.Equal(current.Access(Now), (await Open().ReadAsync(Ct))!.Access(Now));
+        await Assert.ThrowsAsync<GrantStoreException>(() => grant.ReadAsync(Ct));
+        await Assert.ThrowsAsync<GrantStoreException>(() => grant.ApproveAsync(current.Generation, Ct));
     }
 
     [Fact]
@@ -640,7 +759,7 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
             clock.Advance(TimeSpan.FromSeconds(5));
             var count = GrantCleanup.BatchSize * 2 + 5;
             await db.Database.ExecuteSqlAsync($"""
-                INSERT INTO backend_auth.grants
+                INSERT INTO backend_auth.named_grants
                 SELECT i::text, 'old', 'old'::bytea, 'old'::bytea, now()
                 FROM generate_series(1, {count}) AS i;
                 """, Ct);
@@ -698,7 +817,12 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
         var pending = await Open().BeginAsync("browser", "seeded-verifier", Ct);
         Assert.NotNull(pending);
         graph.Edit("policies/engineering", p => p["anyOf"]![0]!["anyRole"] = new JsonArray("Engineer"));
-        Assert.Null(await Open().ReadAsync(Ct));
+        revisions = new MappingRevisions(graph.Load());
+        await revisions.InitializeAsync(db, Ct);
+        var retained = (await Open().ReadAsync(Ct))!;
+        Assert.Equal(current.Version, retained.Version);
+        Assert.False(retained.Approved);
+        Assert.Null(retained.Access(Now));
         Assert.Null(await Open().TakeAsync("browser", pending, Ct));
         var fresh = await Connect(Open(), "replacement");
         Assert.Equal("seeded-access-replacement", fresh.Access(Now));

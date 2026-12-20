@@ -33,11 +33,62 @@ complete graph. Migration `20261220010000_RegistrationBinding` clears
 `backend_auth.grants` (including permissions and leases), `logins` and
 `registrations`. Old records cannot prove which registration issued their
 credentials. Check this migration in `backend_auth."__EFMigrationsHistory"`
-and verify those three tables are empty before opening traffic. Pending
+and verify retirement at the [named connection cutover](#named-connection-cutover)
+before opening traffic. Pending
 wizard work loses its mapping revision. Users must reconnect and consent
 again. OpenIddict sessions and the protected key ring survive. Never restore
 old credential rows or mix readers. Roll back configuration only on a host
 supporting the new registration format.
+
+### Named connection cutover
+
+Upgrade every interactive database offline, even if the configuration uses
+only shorthand or no backend currently has grants. A direct-only graph does
+not migrate a detached database. Apply these steps before reattachment.
+
+1. Validate the complete graph, including both callback origins and the
+   intended [connection names](configuration.md#portal-mappings). Take a
+   protected backup. Close ingress, drain requests, stop all old replicas
+   and jobs, disable automatic restarts and fence old database writers.
+   Never mix binaries. The new table names also prevent older grant readers
+   from silently using the new data.
+2. Start one isolated new replica on the designated writable primary.
+   Migration `20261220084651_NamedConnections` transactionally clears grants,
+   approvals, leases, logins, continuations and mapping revisions. It renames
+   the grant and mapping tables. Fresh revisions invalidate pending browser
+   interactions and direct requests. The new protection purpose rejects
+   legacy payloads. No accounts are merged. Compatible shared registrations,
+   OpenIddict sessions and keys remain. Provider-side permissions are unchanged.
+3. Before allowing requests, require readiness, check the selected graph
+   and require this query to return true on the same primary.
+
+```sql
+SELECT NOT pg_is_in_recovery() AND current_setting('transaction_read_only') = 'off'
+    AND EXISTS (SELECT FROM backend_auth."__EFMigrationsHistory"
+                WHERE "MigrationId" = '20261220084651_NamedConnections')
+    AND to_regclass('backend_auth.grants') IS NULL
+    AND to_regclass('backend_auth.mappings') IS NULL
+    AND EXISTS (SELECT FROM backend_auth.named_mappings WHERE "Id" LIKE 'portal:%')
+    AND NOT EXISTS (SELECT FROM backend_auth.named_grants)
+    AND NOT EXISTS (SELECT FROM backend_auth.logins)
+    AND NOT EXISTS (SELECT FROM backend_auth.continuations) AS retired;
+```
+
+4. Verify a surviving session can list without seeing the former managed
+   tools. Confirm an old pending login cannot resume. Add identical replicas
+   and reopen only after these checks. Users reconnect once per name and
+   approve each portal and client. Later restarts retain new connections.
+   The empty-table check applies before the first reconnect only.
+
+On interruption, leave traffic closed. A failure during migration rolls
+back its changes, so legacy credentials can still exist. Fix the cause
+and restart that one isolated replica. A committed migration is recorded
+and skips retirement on restart. Never edit migration history to retry.
+Down migration is unsupported. Roll back configuration or binary only to
+a version supporting this storage and consent model. For a restored
+pre-cutover database, migrate it in isolation first, stop the replica,
+then follow [recovery](#recovery) before opening any access. Never restore
+a backup to regain prior credentials or resume an old fleet.
 
 ## Mapping changes
 
@@ -48,9 +99,9 @@ Use a dedicated database for one complete graph. Never start a partial graph
 or a different revision against the serving database, even for a test.
 `--validate` does not publish changes.
 
-On startup the portal reconciles `backend_auth.mappings` under a transaction
+On startup the portal reconciles `backend_auth.named_mappings` under a transaction
 lock, including when a portal has no assignments. Each continuously present
-assignment keeps a random revision keyed by a digest of portal, backend,
+assignment keeps a random revision keyed by a digest of portal, backend, name,
 trust, effective prefix and tool policy. Removed or changed assignments lose
 their revision. Rolling the configuration back or adding a mapping again
 creates a fresh revision. Other portals keep their own approvals.
@@ -126,9 +177,14 @@ For client-assisted calls, `backend_auth.continuations` stores only the digest
 of a random handle, the expiry and a protected payload. Only the replica
 that consumes the row may proceed. Restore invalidation clears these rows too.
 
-Each delegated principal, portal and backend ID owns one opaque row in
-`backend_auth.grants`. Separate protected fields hold credentials and client
-approvals. Replacing the account or scopes starts a new generation and
+Each delegated principal (Entra environment, principal kind, tenant and
+object ID), backend ID and exact connection name owns one opaque row in
+`backend_auth.named_grants`. Portals share its registration, credentials,
+refresh lineage, version, lease and deadlines. Separate protected fields
+hold the grant and approvals. An approval binds the generation, account,
+scopes, portal assignment revision and verified client kind and ID.
+Fresh consent after removal assigns a new ID so an earlier cursor,
+continuation or unsent lease cannot resume. Replacing the account or scopes starts a new generation and
 invalidates other approvals. A transaction in `backend_auth.logins` lasts
 at most ten minutes, bounded by the initiating caller's expiry and any
 shorter remaining grant lifetime. A single-use receipt replaces its verifier
@@ -138,14 +194,17 @@ A browser mutation can join one short PostgreSQL transaction spanning both
 schemas. Withdrawal removes one client's approval, cancels its earlier
 forms and deletes its pending replacements by an opaque prefix scoped to
 that connection and client. A late provider reply cannot restore access.
-Disconnect deletes the shared grant, approvals and pending logins
+Portal removal cancels this portal's attempts and approvals for this
+connection. Disconnect deletes the shared grant, approvals and pending logins
+across every portal
 before attempting provider revocation outside the transaction. Sign-out
 revokes the selected authorization and its tokens, cancels pending logins
-and direct requests, and preserves independent grants. The OAuth
+and direct requests on that portal, and preserves independent grants. The OAuth
 `Interactions` table holds a cancellation cutoff for at most one interaction
 lifetime of authority. This fences forms even during discovery and first
-login when no grant exists. A principal lock serializes changes with
-sign-out. No provider request runs under this lock. The old forms lose
+login when no grant exists. A portal principal lock serializes changes with
+sign-out. A connection guard orders global cancellation and replacement
+across portals, even during discovery. No provider request runs under this lock. The old forms lose
 authority immediately and expire through normal cleanup. Drain old versions
 and restart in-progress browser visits when rolling out this change.
 

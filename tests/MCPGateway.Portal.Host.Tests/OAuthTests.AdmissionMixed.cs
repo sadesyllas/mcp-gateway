@@ -83,7 +83,7 @@ public sealed partial class OAuthTests
         // Lock only the affected rows. Install the unrelated grant afterwards.
         await using var transaction = await db.BeginTransactionAsync(Ct);
         if (grantLock)
-            await Sql("SELECT 1 FROM backend_auth.grants FOR UPDATE");
+            await Sql("SELECT 1 FROM backend_auth.named_grants FOR UPDATE");
         await Replace(app.Services.GetRequiredService<IGrantStore>().Open("atlassian-mcp", "healthy", SearchCaller()));
         await Independent();
 

@@ -16,7 +16,7 @@ partial class GrantDatabaseModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219214144_MappingRevisions";
+    public override string LastMigrationId => "20261220084651_NamedConnections";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -71,7 +71,7 @@ partial class GrantDatabaseModelSnapshot : ModelSnapshot
 
                 b.HasIndex("ExpiresAt");
 
-                b.ToTable("grants", "backend_auth");
+                b.ToTable("named_grants", "backend_auth");
             });
 
         modelBuilder.Entity("MCPGateway.Grants.GrantDatabase+Login", b =>
@@ -109,7 +109,7 @@ partial class GrantDatabaseModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
-                b.ToTable("mappings", "backend_auth");
+                b.ToTable("named_mappings", "backend_auth");
             });
 
         modelBuilder.Entity("MCPGateway.Grants.GrantDatabase+Registration", b =>

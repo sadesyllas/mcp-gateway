@@ -8,7 +8,7 @@ BEGIN
     END IF;
 END $$;
 
-TRUNCATE backend_auth.registrations, backend_auth.continuations, backend_auth.logins, backend_auth.grants, public."Interactions",
+TRUNCATE backend_auth.registrations, backend_auth.continuations, backend_auth.logins, backend_auth.named_grants, public."Interactions",
     public."OpenIddictTokens", public."OpenIddictAuthorizations", public."DataProtectionKeys";
 COMMIT;
 
@@ -17,7 +17,7 @@ SELECT NOT pg_is_in_recovery() AND current_setting('transaction_read_only') = 'o
     AND NOT EXISTS (SELECT FROM backend_auth.registrations)
     AND NOT EXISTS (SELECT FROM backend_auth.continuations)
     AND NOT EXISTS (SELECT FROM backend_auth.logins)
-    AND NOT EXISTS (SELECT FROM backend_auth.grants)
+    AND NOT EXISTS (SELECT FROM backend_auth.named_grants)
     AND NOT EXISTS (SELECT FROM public."Interactions")
     AND NOT EXISTS (SELECT FROM public."OpenIddictTokens")
     AND NOT EXISTS (SELECT FROM public."OpenIddictAuthorizations")

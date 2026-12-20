@@ -33,37 +33,57 @@ internal sealed partial class InteractionStore(OAuthStore store, IDataProtection
     private static string Withdrawal(string target, CallerContext client) =>
         "withdraw:" + Digest(target + "|" + client.ClientKey);
 
+    private static string Connection(CallerContext caller, BackendWizard.Selection selection) =>
+        "connection:" + Digest(JsonSerializer.Serialize(new { caller.Identity, selection.Backend, selection.Connection }));
+
     internal async Task<bool> CurrentAsync(PortalDefinition portal, Pending pending, CancellationToken ct)
     {
         var owner = Owner(portal, pending.Caller!);
+        var connection = pending.Selection is { } selected ? Connection(pending.Caller!, selected) : null;
         if (store.Database.CurrentTransaction != null)
+        {
             await store.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({owner}, 1))", ct);
+            if (connection != null)
+                await store.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({connection}, 1))", ct);
+        }
         var now = await NowAsync(ct);
         var cutoff = pending.Started + OAuthProxy.InteractionLifetime;
-        var target = owner + pending.Selection?.Backend;
-        var withdrawal = pending.Selection == null || pending.Management
+        var target = owner + connection;
+        var withdrawal = connection == null || pending.Management
             ? null : Withdrawal(target, pending.Direct ?? pending.Caller!);
+        // Only the successful initiator can consume its receipt after its own global fence.
+        var completed = pending.Selection?.Completed;
         return pending.Started != default && now < pending.Deadline && now < cutoff &&
-            !await store.Interactions.AnyAsync(row => (row.Id == owner || row.Id == target || row.Id == withdrawal) &&
-                row.ExpiresAt >= cutoff, ct);
+            !await store.Interactions.AnyAsync(row =>
+                (row.Id == owner || row.Id == target || row.Id == withdrawal) && row.ExpiresAt >= cutoff ||
+                row.Id == connection && row.ExpiresAt >= cutoff && row.ExpiresAt != completed, ct);
     }
 
-    // Only call inside the transaction that obtained the owner lock in CurrentAsync.
-    internal async Task CancelAsync(PortalDefinition portal, CallerContext caller, string? backend, CancellationToken ct,
-        bool clientOnly = false)
+    internal enum Removal { Client, Portal, Global }
+
+    // Only call inside the transaction that obtained the corresponding locks in CurrentAsync.
+    internal async Task<DateTimeOffset> CancelAsync(PortalDefinition portal, CallerContext caller,
+        BackendWizard.Selection? selection, CancellationToken ct, Removal scope = Removal.Portal)
     {
-        var target = Owner(portal, caller) + backend;
-        var id = clientOnly ? Withdrawal(target, caller) : target;
+        var connection = selection == null ? null : Connection(caller, selection);
+        var target = Owner(portal, caller) + connection;
+        var id = scope switch
+        {
+            Removal.Client => Withdrawal(target, caller),
+            Removal.Global => connection!,
+            _ => target
+        };
         var expires = await NowAsync(ct) + OAuthProxy.InteractionLifetime;
         await store.Database.ExecuteSqlAsync($"""
             INSERT INTO "Interactions" ("Id", "ExpiresAt", "Payload") VALUES ({id}, {expires}, '')
             ON CONFLICT ("Id") DO UPDATE SET "ExpiresAt" = EXCLUDED."ExpiresAt"
             """, ct);
-        if (backend == null)
+        if (selection == null)
         {
             var prefix = DirectRequests.Prefix(portal, caller.Identity);
             await store.Interactions.Where(row => row.Id.StartsWith(prefix)).ExecuteDeleteAsync(ct);
         }
+        return expires;
     }
 
     internal static string RandomValue() => WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));

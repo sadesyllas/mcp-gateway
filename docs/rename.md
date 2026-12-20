@@ -43,7 +43,9 @@ purposes, key ring, default schema, `backend_auth` and both EF migration
 histories stay in place. No database reset, permission changes, new lifetime
 or reconnect is part of this rename. The earlier
 [registration cutover](grant-storage.md#registration-cutover) and the later
-change to named connections have separate upgrade requirements.
+[named connection cutover](grant-storage.md#named-connection-cutover)
+have separate upgrade requirements. When upgrading directly to this version,
+perform that offline cutover before reopening traffic.
 
 ## HTTPS profiles
 

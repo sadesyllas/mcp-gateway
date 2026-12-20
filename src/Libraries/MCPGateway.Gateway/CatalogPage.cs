@@ -31,7 +31,7 @@ internal sealed class CatalogPage
             portal.ApiAudiences,
             portal.Policy,
             Revision = revisions?.Portal(portal.Id),
-            Backends = portal.Backends.Select(b => new { b.Id, b.Code, b.Endpoint, b.AllowPrivate, b.Options, Auth = (object)b.Auth }),
+            Backends = portal.Backends.Select(b => new { b.Id, b.Connection, b.Code, b.Endpoint, b.AllowPrivate, b.Options, Auth = (object)b.Auth }),
             caller.Identity,
             caller.ApiAudience,
             caller.EntraApplicationId,

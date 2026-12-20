@@ -141,7 +141,7 @@ public sealed partial class OAuthTests
             await Sql("""ALTER TABLE inaccessible RENAME TO "OpenIddictTokens" """);
             await Restored("reference table");
 
-            await Sql("ALTER TABLE backend_auth.grants RENAME TO inaccessible");
+            await Sql("ALTER TABLE backend_auth.named_grants RENAME TO inaccessible");
             pair.Target.Messages.Clear();
             timer.Restart();
             foreach (var token in new[] { direct, pair.Reference })
@@ -150,7 +150,7 @@ public sealed partial class OAuthTests
             Assert.Empty(pair.Target.Messages);
             await Probes(false);
             await Success(pair.Reference, Fixed);
-            await Sql("ALTER TABLE backend_auth.inaccessible RENAME TO grants");
+            await Sql("ALTER TABLE backend_auth.inaccessible RENAME TO named_grants");
             await Restored("grant table");
 
             var held = new List<NpgsqlConnection>();

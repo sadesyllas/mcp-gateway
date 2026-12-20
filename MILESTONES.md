@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11e — Named connections and portal permissions
-- **Next action:** Implement named ownership, scoped permission changes and the offline cutover under [D069–D070](DECISIONS.md).
+- **Next action:** Run the M11e browser, isolation, migration and full Linux verification suites.
 - **Blocker:** None for M11e. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays open for M12 under [B005](DECISIONS.md).
-- **Verification:** M11d1 passed review at `72e8e7f`. Verified [R51–R54](REVIEW.md#m11d1--rename-the-application-to-mcpgateway), Linux Release and schema results, both populated upgrades, 24 Python tests, Colima volume continuity and scoped teardown.
+- **Verification:** First Linux Release run passed 475 tests. All seven schema checks and new browser and grant cases passed. Rerun after extending cancellation coverage.
 
 ## Tracking
 

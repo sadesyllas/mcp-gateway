@@ -55,7 +55,7 @@ public sealed partial class OAuthTests
                 await barrier.FullAsync();
             var before = target.Messages.Count;
             await using var transaction = await db.BeginTransactionAsync(Ct);
-            await Sql("SELECT 1 FROM backend_auth.grants FOR UPDATE");
+            await Sql("SELECT 1 FROM backend_auth.named_grants FOR UPDATE");
             waiting = Enumerable.Range(stalledCalls, checks).Select(i =>
                 WireBackend.SendAsync(client, Bearer(i), Managed, ct: i == stalledCalls ? cancelled.Token : Ct,
                     expected: stalledCalls == 0 ? HttpStatusCode.OK : HttpStatusCode.TooManyRequests)).ToArray();

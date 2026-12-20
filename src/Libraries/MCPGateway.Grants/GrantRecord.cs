@@ -11,7 +11,7 @@ internal sealed record GrantRecord(Guid Generation, Guid Version, DateTimeOffset
     string Access, DateTimeOffset AccessExpiresAt, string? Refresh, DateTimeOffset? GrantExpiresAt, GrantRecord.Lease? RefreshLease = null,
     DateTimeOffset? WrittenAt = null, BackendRegistration? Registration = null)
 {
-    internal sealed record Lease(Guid Fence, string Client, DateTimeOffset End, bool Dispatched);
+    internal sealed record Lease(Guid Fence, Guid Approval, DateTimeOffset End, bool Dispatched);
 
     internal static GrantRecord? Write(DateTimeOffset now, BackendDefinition.Settings settings, BackendTokens tokens,
         ImmutableArray<string> scopes, string? account, GrantRecord? previous = null)
@@ -45,9 +45,9 @@ internal sealed record GrantRecord(Guid Generation, Guid Version, DateTimeOffset
 
     internal static DateTimeOffset Min(DateTimeOffset left, DateTimeOffset right) => left < right ? left : right;
 
-    internal GrantSnapshot Snapshot(bool approved, DateTimeOffset observedAt) =>
+    internal GrantSnapshot Snapshot(Guid? approval, DateTimeOffset observedAt) =>
         new(Generation, Version, AuthorizedAt, Deadline, StoredUntil, AccessExpiresAt, GrantExpiresAt, Scopes, Account,
-            approved ? Credentials() : null, observedAt, WrittenAt ?? AuthorizedAt, RefreshLease?.End);
+            approval.HasValue ? Credentials() : null, observedAt, WrittenAt ?? AuthorizedAt, RefreshLease?.End, approval);
 
     internal BackendTokens Credentials() => new(Access, AccessExpiresAt, Refresh, GrantExpiresAt, Registration);
 

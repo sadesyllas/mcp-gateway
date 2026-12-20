@@ -36,6 +36,10 @@ public static class GrantStorage
     public static IGrantStore Enlist(IGrantStore grants, System.Data.Common.DbTransaction transaction) =>
         new PostgresGrantStore.Enlisted((PostgresGrantStore)grants, transaction);
 
+    /// <summary>Commit a consumed provider result with its browser cancellation fence, after all external calls.</summary>
+    public static IGrantTransaction Enlist(IGrantTransaction claim, System.Data.Common.DbTransaction transaction) =>
+        ((PostgresGrant.TransactionClaim)claim).Enlist(transaction);
+
     /// <summary>Check backend tables without reading credential payloads.</summary>
     public static async Task<bool> ReadyAsync(IServiceProvider services, CancellationToken ct)
     {
@@ -44,9 +48,9 @@ public static class GrantStorage
         await using var db = new GrantDatabase(options);
         try
         {
-            await db.Database.ExecuteSqlRawAsync("SELECT 1 FROM backend_auth.continuations, backend_auth.mappings WHERE false FOR UPDATE", ct);
+            await db.Database.ExecuteSqlRawAsync("SELECT 1 FROM backend_auth.continuations, backend_auth.named_mappings WHERE false FOR UPDATE", ct);
             if (services.GetService<IGrantStore>() != null)
-                await db.Database.ExecuteSqlRawAsync("SELECT 1 FROM backend_auth.grants, backend_auth.logins, backend_auth.registrations WHERE false FOR UPDATE", ct);
+                await db.Database.ExecuteSqlRawAsync("SELECT 1 FROM backend_auth.named_grants, backend_auth.logins, backend_auth.registrations WHERE false FOR UPDATE", ct);
             return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

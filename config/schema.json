@@ -20,7 +20,8 @@
       "additionalProperties": false,
       "required": ["backend"],
       "properties": {
-        "backend": {"$ref": "#/$defs/id", "description": "Trusted ID from backends/. Use each backend at most once per portal."},
+        "backend": {"$ref": "#/$defs/id", "description": "Trusted ID from backends/. Use each backend and connection pair at most once per portal."},
+        "connection": {"$ref": "#/$defs/id", "default": "default", "description": "Interactive OAuth only. Exact name shared across portals for this backend and user. Each portal and client needs consent."},
         "prefix": {"$ref": "#/$defs/toolCode", "description": "Defaults to the backend code. Use a unique prefix within this portal, without __ or a trailing underscore."},
         "allow": {"$ref": "#/$defs/tokens", "description": "Further restrict the backend to these exact original names. Omit for no extra restriction. [] permits nothing."},
         "deny": {"$ref": "#/$defs/tokens", "description": "Exclude additional original names. Omission or [] preserves all backend exclusions."}

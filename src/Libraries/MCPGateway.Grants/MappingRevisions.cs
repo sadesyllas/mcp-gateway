@@ -10,16 +10,22 @@ namespace MCPGateway.Grants;
 // No grant rows, user identifiers or credentials are needed during this transition.
 internal sealed class MappingRevisions(PortalConfiguration graph) : IMappingRevisions
 {
-    private readonly Dictionary<(string Portal, string Backend), Guid> assignments = [];
+    private readonly Dictionary<(string Portal, string Backend, string Connection), Guid> assignments = [];
     private readonly Dictionary<string, string> portals = [];
 
-    public Guid Assignment(string portal, string backend) => assignments[(portal, backend)];
+    public Guid Assignment(string portal, string backend, string connection) => assignments[(portal, backend, connection)];
     public string Portal(string portal) => portals[portal];
 
     internal async Task InitializeAsync(GrantDatabase db, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlRawAsync("LOCK TABLE backend_auth.mappings IN SHARE ROW EXCLUSIVE MODE", ct);
+        await db.Database.ExecuteSqlRawAsync("LOCK TABLE backend_auth.named_mappings IN SHARE ROW EXCLUSIVE MODE", ct);
+        // A mixed restore must not leave the old tables usable by a legacy reader.
+        if (await db.Database.SqlQueryRaw<bool>("""
+            SELECT to_regclass('backend_auth.grants') IS NOT NULL OR
+                to_regclass('backend_auth.mappings') IS NOT NULL AS "Value"
+            """).SingleAsync(ct))
+            throw new InvalidOperationException("Legacy backend storage is still present.");
         var previous = await db.Mappings.ToDictionaryAsync(m => m.Id, ct);
 
         Guid RetainOrCreate(string id)
@@ -40,8 +46,9 @@ internal sealed class MappingRevisions(PortalConfiguration graph) : IMappingRevi
                     Portal = portal.Id,
                     backend.Id,
                     backend.Code,
+                    backend.Connection,
                     Trust = portal.OAuth != null && backend.Auth is BackendAuthentication.OAuth oauth
-                        ? TrustBinding(graph, portal, backend, oauth)
+                        ? AssignmentBinding(graph, portal, backend, oauth)
                         : Digest(new
                         {
                             portal.Origin,
@@ -56,12 +63,12 @@ internal sealed class MappingRevisions(PortalConfiguration graph) : IMappingRevi
                     backend.Options.AllowAll,
                     Names = backend.PolicyNames()
                 });
-                assignments.Add((portal.Id, backend.Id), RetainOrCreate(id));
+                assignments.Add((portal.Id, backend.Id, backend.Connection), RetainOrCreate(id));
             }
 
             // A surviving assignment keeps its approvals. The ordered portal list
             // has a separate lifetime, even if it is empty or returns to a prior order.
-            var ordered = portal.Backends.Select(b => Assignment(portal.Id, b.Id));
+            var ordered = portal.Backends.Select(b => Assignment(portal.Id, b.Id, b.Connection));
             // Include the complete interactive trust boundary even on an empty portal.
             // Sorting registered clients makes the revision stable across replica processes.
             var proxy = portal.OAuth;

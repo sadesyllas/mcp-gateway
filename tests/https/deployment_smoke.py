@@ -219,7 +219,7 @@ def smoke(root):
             assert not any(m["RW"] for m in mounts)
             run(*DOCKER, "logs", name)
         assert run(*DOCKER, "exec", project + "-postgres-1", "psql", "-U", "postgres", "-Atc",
-                   "SELECT count(*) FROM backend_auth.grants, backend_auth.logins") == b"0"
+                   "SELECT count(*) FROM backend_auth.named_grants, backend_auth.logins") == b"0"
         path_checks(root, project + "-portal", project + "_default", *profile_paths)
     finally:
         local("down", "--deployment")

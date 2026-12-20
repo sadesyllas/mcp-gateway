@@ -162,6 +162,7 @@ public sealed partial class OAuthTests
     public async Task SharedBackendBrowserReusesRegistrationAcrossPortalsAndKeepsGrantsSeparate(bool advertised, bool configured)
     {
         SharedBackends();
+        graph.Edit("portals/west", p => p["backends"] = JsonNode.Parse("""[{"backend":"search","connection":"west"}]"""));
         if (configured)
             graph.Edit("backends/search", backend =>
             {
@@ -219,7 +220,7 @@ public sealed partial class OAuthTests
         await ConnectTab(west, West, "seeded-west");
         Assert.Equal(configured ? 0 : 1, oauth.Registrations);
         Assert.Equal(2, oauth.Exchanges);
-        Assert.Equal(2L, await Sql("SELECT count(*) FROM backend_auth.grants"));
+        Assert.Equal(2L, await Sql("SELECT count(*) FROM backend_auth.named_grants"));
         Assert.DoesNotContain(await context.CookiesAsync(), cookie => cookie.Domain == SharedHost || cookie.Domain.StartsWith('.'));
         async Task<string> FinishTab(IPage page, string origin, string state)
         {
@@ -255,7 +256,7 @@ public sealed partial class OAuthTests
         await east.GetByText("accepted revocation", new() { Exact = false }).WaitForAsync();
         Assert.Equal(Rotated, Assert.Single(oauth.Revoked));
         Assert.Equal(configured ? 0 : 1, oauth.Registrations);
-        Assert.Equal(1L, await Sql("SELECT count(*) FROM backend_auth.grants"));
+        Assert.Equal(1L, await Sql("SELECT count(*) FROM backend_auth.named_grants"));
     }
 
     [Theory]
@@ -392,29 +393,59 @@ public sealed partial class OAuthTests
         Assert.False(await b.IsCurrentAsync(shared, Ct));
     }
 
-    [Fact]
-    public async Task SharedBackendUpgradeRetiresLegacyRecordsOnceAndPreservesPortalSession()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SharedBackendUpgradeRetiresLegacyRecordsOnceAndPreservesPortalSession(bool beforeRegistrationBinding)
     {
         var reference = await Redeem(first, await Code());
         BackendGraph();
+        (string Path, string Cookies) callback;
+        (string Cookies, string Csrf) choice;
+        using var oauth = new IndependentProvider();
         await using (var old = await StartAsync(graph, provider))
         {
+            using var browser = Http(old);
+            oauth.Attach(old);
             var grant = SearchGrant(old);
-            await Replace(grant);
-            Assert.NotNull(await grant.BeginAsync("owner", "seeded-verifier", Ct));
+            var initial = await Connect(browser, browser, oauth);
+            using var connected = await Send(browser, initial.Path, initial.Cookies);
+            Assert.Equal(HttpStatusCode.Redirect, connected.StatusCode);
+            var current = (await grant.ReadAsync(Ct))!;
+            Assert.NotNull(await grant.TryLeaseAsync(current.Version, TimeSpan.FromSeconds(30), Ct));
+            callback = await Connect(browser, browser, oauth);
+            choice = await Consent(browser, browser);
+            Assert.Equal(1, oauth.Registrations);
+            Assert.Equal(1L, await Sql("SELECT count(*) FROM backend_auth.logins"));
         }
         // Recreate a populated pre-cutover database without attempting a destructive downgrade.
         await Sql("""
-            DELETE FROM backend_auth."__EFMigrationsHistory" WHERE "MigrationId" = '20261220010000_RegistrationBinding';
-            INSERT INTO backend_auth.registrations ("Id","Claim","Started","Payload") VALUES ('old', gen_random_uuid(), now(), 'legacy');
+            ALTER TABLE backend_auth.named_grants RENAME TO grants;
+            ALTER TABLE backend_auth.grants RENAME CONSTRAINT "PK_named_grants" TO "PK_grants";
+            ALTER INDEX backend_auth."IX_named_grants_ExpiresAt" RENAME TO "IX_grants_ExpiresAt";
+            ALTER TABLE backend_auth.named_mappings RENAME TO mappings;
+            ALTER TABLE backend_auth.mappings RENAME CONSTRAINT "PK_named_mappings" TO "PK_mappings";
+            DELETE FROM backend_auth."__EFMigrationsHistory" WHERE "MigrationId" = '20261220084651_NamedConnections';
             """);
+        if (beforeRegistrationBinding)
+            await Sql("""DELETE FROM backend_auth."__EFMigrationsHistory" WHERE "MigrationId" = '20261220010000_RegistrationBinding'""");
         await using var upgraded = await StartAsync(graph, provider);
-        Assert.Equal(0L, await Sql("SELECT count(*) FROM backend_auth.grants"));
-        Assert.Equal(0L, await Sql("SELECT count(*) FROM backend_auth.registrations"));
+        Assert.Equal(0L, await Sql("SELECT count(*) FROM backend_auth.named_grants"));
+        Assert.Equal(beforeRegistrationBinding ? 0L : 1L, await Sql("SELECT count(*) FROM backend_auth.registrations"));
         Assert.Equal(0L, await Sql("SELECT count(*) FROM backend_auth.logins"));
         using var client = Http(upgraded);
+        oauth.Attach(upgraded);
         await List(client, reference, HttpStatusCode.OK);
-        await Replace(SearchGrant(upgraded));
+        using var expired = await Send(client, callback.Path, callback.Cookies);
+        Assert.Equal(HttpStatusCode.BadRequest, expired.StatusCode);
+        using var obsolete = await Choose(client, choice, "connect");
+        Assert.Equal(HttpStatusCode.BadRequest, obsolete.StatusCode);
+        Assert.Equal(1, oauth.Exchanges);
+        var fresh = await Connect(client, client, oauth);
+        using var accepted = await Send(client, fresh.Path, fresh.Cookies);
+        Assert.Equal(HttpStatusCode.Redirect, accepted.StatusCode);
+        Assert.Equal(beforeRegistrationBinding ? 2 : 1, oauth.Registrations);
+        Assert.Equal(2, oauth.Exchanges);
         await using var restarted = await StartAsync(graph, provider);
         Assert.NotNull(await SearchGrant(restarted).ReadAsync(Ct));
     }

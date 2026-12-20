@@ -15,7 +15,7 @@ public sealed class BackendAccess
     private readonly PortalDefinition portal;
     private readonly BackendDefinition backend;
 
-    private BackendAccess(IBackendGrant grant, Guid generation, TimeProvider time, IRefreshProvider provider,
+    private BackendAccess(IBackendGrant grant, Guid approval, TimeProvider time, IRefreshProvider provider,
         PortalDefinition portal, BackendDefinition backend)
     {
         this.grant = grant;
@@ -23,11 +23,11 @@ public sealed class BackendAccess
         this.provider = provider;
         this.portal = portal;
         this.backend = backend;
-        Generation = generation;
+        Approval = approval;
     }
 
     /// <summary>A replacement invalidates continuations even when a provider returns identical token bytes.</summary>
-    public Guid Generation { get; }
+    public Guid Approval { get; }
 
     /// <summary>Exclude workloads and unapproved or unusable connections without falling back to another credential.</summary>
     public static async Task<BackendAccess?> SelectAsync(IGrantStore? store, IRefreshProvider? provider,
@@ -35,10 +35,10 @@ public sealed class BackendAccess
     {
         if (store == null || provider == null || portal.OAuth == null || caller.InteractivePrincipal == null)
             return null;
-        var grant = store.Open(portal.Id, backend.Id, caller);
+        var grant = store.Open(portal.Id, backend.Id, caller, backend.Connection);
         var current = await grant.ReadAsync(ct);
-        return current is { Approved: true }
-            ? new BackendAccess(grant, current.Generation, time, provider, portal, backend) : null;
+        return current is { Approved: true, Approval: { } approval }
+            ? new BackendAccess(grant, approval, time, provider, portal, backend) : null;
     }
 
     /// <summary>
@@ -75,12 +75,12 @@ public sealed class BackendAccess
 
     /// <summary>Retire only the version refused by the endpoint. Do not retry the operation.</summary>
     public async Task<bool> NeedsReconnectAsync(Guid refusedVersion, CancellationToken ct) =>
-        await grant.RejectAccessAsync(refusedVersion, ct) && await ReadAsync(ct) == null;
+        await grant.RejectAccessAsync(refusedVersion, ct, Approval) && await ReadAsync(ct) == null;
 
     private async Task<GrantSnapshot?> ReadAsync(CancellationToken ct)
     {
         var current = await grant.ReadAsync(ct);
-        return current is { Approved: true } && current.Generation == Generation ? current : null;
+        return current is { Approved: true } && current.Approval == Approval ? current : null;
     }
 
     private async Task<GrantSnapshot?> RefreshAsync(GrantSnapshot initial, CancellationToken ct)
@@ -109,7 +109,7 @@ public sealed class BackendAccess
         while (true)
         {
             ct.ThrowIfCancellationRequested();
-            var lease = await grant.TryLeaseAsync(initial.Version, LeaseDuration, ct);
+            var lease = await grant.TryLeaseAsync(initial.Version, LeaseDuration, ct, Approval);
             if (lease != null)
             {
                 var outcome = await ExchangeAsync(initial, lease, ct);

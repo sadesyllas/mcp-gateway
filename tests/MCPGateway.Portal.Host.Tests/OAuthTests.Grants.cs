@@ -57,7 +57,7 @@ public sealed partial class OAuthTests
         await using var portal = await StartAsync(graph, provider);
         using var http = Http(portal);
         Assert.Equal(HttpStatusCode.OK, (await http.GetAsync("/health/ready", Ct)).StatusCode);
-        await Sql("ALTER TABLE backend_auth.grants RENAME TO inaccessible");
+        await Sql("ALTER TABLE backend_auth.named_grants RENAME TO inaccessible");
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await http.GetAsync("/health/ready", Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await first.GetAsync("/health/ready", Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await http.GetAsync("/health/live", Ct)).StatusCode);
@@ -151,7 +151,7 @@ public sealed partial class OAuthTests
             SELECT EXISTS (SELECT FROM "OpenIddictTokens" WHERE "Status" = 'valid' AND "Type" LIKE '%access_token')
                 AND EXISTS (SELECT FROM "OpenIddictTokens" WHERE "Status" = 'valid' AND "Type" LIKE '%authorization_code')
                 AND EXISTS (SELECT FROM backend_auth.registrations)
-                AND (SELECT count(*) FROM backend_auth.grants) = 2
+                AND (SELECT count(*) FROM backend_auth.named_grants) = 2
                 AND EXISTS (SELECT FROM backend_auth.logins)
             """, isolated);
         Assert.Equal(true, await check.ExecuteScalarAsync(Ct));

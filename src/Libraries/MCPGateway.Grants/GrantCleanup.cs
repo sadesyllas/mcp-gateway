@@ -51,7 +51,7 @@ internal sealed class GrantCleanup(DbContextOptions<GrantDatabase> options, Time
             await using var db = new GrantDatabase(options);
             var now = await db.NowAsync(time, ct);
             var removed = 0;
-            foreach (var table in new[] { "logins", "grants", "continuations" })
+            foreach (var table in new[] { "logins", "named_grants", "continuations" })
                 removed += await db.Database.ExecuteSqlRawAsync(Batch(table), [now, BatchSize], ct);
             var backlog = await db.Logins.AnyAsync(l => l.ExpiresAt <= now, ct)
                 || await db.Continuations.AnyAsync(c => c.ExpiresAt <= now, ct)

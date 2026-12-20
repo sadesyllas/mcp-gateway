@@ -94,7 +94,7 @@ public sealed partial class OAuthTests
         SharedGraph();
         graph.Edit("backends/alpha", b => b["settings"]!["allow"] = new JsonArray("search", "read"));
         graph.Edit("portals/atlassian-mcp", p => p["backends"]![0] = JsonNode.Parse("""{"backend":"alpha","deny":["read"]}"""));
-        graph.Edit("portals/west", p => p["backends"]![0] = JsonNode.Parse("""{"backend":"alpha","prefix":"west","allow":["read"]}"""));
+        graph.Edit("portals/west", p => p["backends"]![0] = JsonNode.Parse("""{"backend":"alpha","connection":"west","prefix":"west","allow":["read"]}"""));
         await using var target = new WireBackend { Tools = WireBackend.ToolData("search", "read") };
         await target.StartAsync();
         using var oauth = new IndependentProvider { Revocation = RevokeEndpoint };
@@ -241,6 +241,6 @@ public sealed partial class OAuthTests
         Assert.Empty(target.Calls);
         await Visible(west, western, ("west__read", "west-alpha"));
         await Visible(b, another, ("a__search", "third-alpha"));
-        Assert.Equal(4L, await Sql("SELECT count(*) FROM backend_auth.grants"));
+        Assert.Equal(4L, await Sql("SELECT count(*) FROM backend_auth.named_grants"));
     }
 }

@@ -18,35 +18,37 @@ internal sealed class PostgresGrantStore(DbContextOptions<GrantDatabase> options
 
     internal sealed class Enlisted(PostgresGrantStore store, DbTransaction transaction) : IGrantStore
     {
-        public IBackendGrant Open(string portalId, string backendId, CallerContext caller) =>
-            store.Open(portalId, backendId, caller, transaction);
+        public IBackendGrant Open(string portalId, string backendId, CallerContext caller, string connection = "default") =>
+            store.Open(portalId, backendId, caller, connection, transaction);
     }
 
-    public IBackendGrant Open(string portalId, string backendId, CallerContext caller) =>
-        Open(portalId, backendId, caller, null);
+    public IBackendGrant Open(string portalId, string backendId, CallerContext caller, string connection = "default") =>
+        Open(portalId, backendId, caller, connection, null);
 
-    private IBackendGrant Open(string portalId, string backendId, CallerContext caller, DbTransaction? transaction)
+    private IBackendGrant Open(string portalId, string backendId, CallerContext caller, string connection, DbTransaction? transaction)
     {
         if (caller.InteractivePrincipal is not { } principal || !portals.TryGetValue(portalId, out var portal) ||
             !PortalAccess.Evaluate(portal, caller).Allowed ||
             caller.OAuthClientId is { } client && (!portal.OAuth!.Clients.ContainsKey(client) ||
                 caller.EntraApplicationId != portal.OAuth.ClientId || caller.ApiAudience != portal.OAuth.Audience) ||
-            portal.Backends.SingleOrDefault(b => b.Id == backendId) is not { Auth: BackendAuthentication.OAuth oauth } backend)
+            portal.Backends.SingleOrDefault(b => b.Id == backendId && b.Connection == connection) is not { Auth: BackendAuthentication.OAuth oauth } backend)
             throw new InvalidOperationException("Interactive backend unavailable.");
 
         // One slot per stable owner, independent of client, account, and endpoint changes.
         // Changes to the trust boundary make old records unreadable without creating a
         // second live key that could shadow a disconnect or account replacement.
-        var key = Digest(new { principal, portalId, backendId });
+        var key = Digest(new { principal, backendId, connection });
         var binding = TrustBinding(graph, portal, backend, oauth);
-        var protector = protection.CreateProtector("backend-grants-v1", key, binding);
+        var protector = protection.CreateProtector("backend-grants-v2", key, binding);
         return new PostgresGrant(options, time, backend, key, binding, protector, protection, caller, transaction,
-            BackendReturn.Key(portal, backend), revisions.Assignment(portalId, backendId), revisions.Portal(portalId));
+            BackendReturn.Key(portal, backend), revisions.Assignment(portalId, backendId, connection), revisions.Portal(portalId),
+            () => portals.Values.Where(p => p.Backends.Any(b => b.Id == backendId && b.Connection == connection))
+                .Select(p => new PostgresGrant.Mapping(p.Origin.Authority, revisions.Portal(p.Id),
+                    revisions.Assignment(p.Id, backendId, connection))));
     }
 
-    // Keep this contract stable for existing grant payloads. Permissions additionally
-    // require a live mapping revision, so changing only the tools preserves the grant.
-    internal static string TrustBinding(PortalConfiguration graph, PortalDefinition portal,
+    // Portal-only edits retire consent, leaving other portals and provider credentials intact.
+    internal static string AssignmentBinding(PortalConfiguration graph, PortalDefinition portal,
         BackendDefinition backend, BackendAuthentication.OAuth oauth) =>
         Digest(new
         {
@@ -59,6 +61,13 @@ internal sealed class PostgresGrantStore(DbContextOptions<GrantDatabase> options
             portal.OAuth.ApplicationIdUri,
             portal.OAuth.Scopes,
             Clients = portal.OAuth.Clients.Values.OrderBy(c => c.Id, StringComparer.Ordinal),
+            Trust = TrustBinding(graph, portal, backend, oauth)
+        });
+
+    private static string TrustBinding(PortalConfiguration graph, PortalDefinition portal,
+        BackendDefinition backend, BackendAuthentication.OAuth oauth) =>
+        Digest(new
+        {
             Proxies = graph.TrustedProxies.Order(StringComparer.Ordinal),
             backend.Endpoint,
             backend.AllowPrivate,

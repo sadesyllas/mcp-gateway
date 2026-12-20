@@ -54,11 +54,11 @@ internal sealed class GrantDatabase(DbContextOptions<GrantDatabase> options) : D
     protected override void OnModelCreating(ModelBuilder builder)
     {
         builder.HasDefaultSchema(Schema);
-        builder.Entity<Mapping>().ToTable("mappings").HasKey(m => m.Id);
+        builder.Entity<Mapping>().ToTable("named_mappings").HasKey(m => m.Id);
         builder.Entity<Registration>().ToTable("registrations").HasKey(r => r.Id);
         builder.Entity<Continuation>().ToTable("continuations").HasKey(c => c.Id);
         builder.Entity<Continuation>().HasIndex(c => c.ExpiresAt);
-        builder.Entity<Grant>().ToTable("grants").HasKey(g => g.Owner);
+        builder.Entity<Grant>().ToTable("named_grants").HasKey(g => g.Owner);
         builder.Entity<Grant>().HasIndex(g => g.ExpiresAt);
         builder.Entity<Login>().ToTable("logins").HasKey(l => l.Id);
         builder.Entity<Login>().HasIndex(l => l.Owner);

@@ -254,7 +254,7 @@ public sealed partial class OAuthTests
         await two.StopAsync(Ct);
         var refused = await Assert.ThrowsAsync<Npgsql.PostgresException>(() => Sql(detach));
         Assert.Contains("empty backend assignments", refused.MessageText);
-        Assert.True((long)(await Sql("SELECT count(*) FROM backend_auth.mappings"))! > 0);
+        Assert.True((long)(await Sql("SELECT count(*) FROM backend_auth.named_mappings"))! > 0);
 
         SharedLogin();
         foreach (var portal in graph.Load().Portals.Values.DistinctBy(p => p.Id))
@@ -278,7 +278,7 @@ public sealed partial class OAuthTests
             using var client = Http(drained);
             Assert.Equal("MCPGateway ready", await client.GetStringAsync("/health/ready", Ct));
         }
-        Assert.Equal(0L, await Sql("""SELECT count(*) FROM backend_auth.mappings WHERE "Id" NOT LIKE 'portal:%' """));
+        Assert.Equal(0L, await Sql("""SELECT count(*) FROM backend_auth.named_mappings WHERE "Id" NOT LIKE 'portal:%' """));
         Assert.Equal(true, await Sql(detach));
         Assert.Equal(true, await Sql(detach));
         var registrations = new Dictionary<string, JsonNode>();

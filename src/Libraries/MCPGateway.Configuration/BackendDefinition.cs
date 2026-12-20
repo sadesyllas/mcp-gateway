@@ -6,6 +6,9 @@ namespace MCPGateway.Configuration;
 public sealed record BackendDefinition(string Id, string Code, Uri Endpoint, bool AllowPrivate,
     BackendAuthentication Auth, BackendDefinition.Settings Options)
 {
+    /// <summary>Exact OAuth connection name. Header assignments cannot override it.</summary>
+    public string Connection { get; init; } = "default";
+
     /// <summary>Check the composed name and effective tool policy before discovery or dispatch.</summary>
     public bool Permits(string name) =>
         ValidName(name) && (Options.AllowAll || Options.Allow.Contains(name)) && !Options.Deny.Contains(name);

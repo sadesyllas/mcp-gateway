@@ -55,12 +55,12 @@ public static partial class ConfigurationLoader
             var policy = Resolve(policies, root["policy"]);
             if (policy.AnyOf.Any(rule => rule.Audiences.Any(a => !audiences.Contains(a))))
                 throw root["policy"].Error("audience filter exceeds trusted registrations");
-            var assigned = new HashSet<string>(StringComparer.Ordinal);
+            var assigned = new HashSet<(string Backend, string Connection)>();
             var prefixes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var ordered = root["backends"].List(item =>
             {
                 var mapping = MapBackend(item, backends);
-                if (!assigned.Add(mapping.Id))
+                if (!assigned.Add((mapping.Id, mapping.Connection)))
                     throw item.Error("duplicate backend assignment");
                 if (!prefixes.Add(mapping.Code))
                     throw item.Error("ambiguous tool prefix");
@@ -135,8 +135,14 @@ public static partial class ConfigurationLoader
         if (item.Element.ValueKind == JsonValueKind.String)
             return Resolve(backends, item);
 
-        item.Object("backend", "prefix", "allow", "deny");
+        item.Object("backend", "connection", "prefix", "allow", "deny");
         var backend = Resolve(backends, item["backend"]);
+        if (!item["connection"].Missing)
+        {
+            if (backend.Auth is not BackendAuthentication.OAuth)
+                throw item["connection"].Error("only interactive OAuth backends have named connections");
+            backend = backend with { Connection = item["connection"].Identifier() };
+        }
         if (item["prefix"].Missing && item["allow"].Missing && item["deny"].Missing)
             return backend;
 

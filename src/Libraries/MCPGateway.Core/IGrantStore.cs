@@ -4,5 +4,5 @@ namespace MCPGateway.Core;
 public interface IGrantStore
 {
     /// <summary>Bind every subsequent operation to the verified principal, client and configured destination.</summary>
-    IBackendGrant Open(string portalId, string backendId, CallerContext caller);
+    IBackendGrant Open(string portalId, string backendId, CallerContext caller, string connection = "default");
 }

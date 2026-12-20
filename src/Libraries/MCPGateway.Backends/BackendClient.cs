@@ -70,7 +70,7 @@ public sealed class BackendClient(IHttpMessageHandlerFactory handlers, TimeProvi
     public sealed class Session : IAsyncDisposable
     {
         private readonly Dictionary<string, string> headers;
-        private readonly Guid? generation;
+        private readonly Guid? approval;
         private readonly EndpointHandler handler;
         private readonly HttpClient http;
         private readonly HttpClientTransport transport;
@@ -79,7 +79,7 @@ public sealed class BackendClient(IHttpMessageHandlerFactory handlers, TimeProvi
             CancellationToken deadline, BackendAccess? access = null)
         {
             headers = fields;
-            generation = access?.Generation;
+            approval = access?.Approval;
             handler = new EndpointHandler(backend, fields, inner, deadline, access);
             http = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
             transport = new HttpClientTransport(new()
@@ -95,7 +95,7 @@ public sealed class BackendClient(IHttpMessageHandlerFactory handlers, TimeProvi
         /// Never log this value or persist it outside protected state.</summary>
         public byte[] CredentialBinding(byte[] key)
         {
-            var bytes = generation.HasValue ? generation.Value.ToByteArray() : JsonSerializer.SerializeToUtf8Bytes(headers);
+            var bytes = approval.HasValue ? approval.Value.ToByteArray() : JsonSerializer.SerializeToUtf8Bytes(headers);
             try
             {
                 return HMACSHA256.HashData(key, bytes);

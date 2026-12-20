@@ -240,9 +240,17 @@ requires sign-in and appears disconnected after cleanup. **Temporarily
 unverifiable** can indicate refresh in progress or unavailable grant storage.
 Simply viewing this page does not trigger a refresh.
 
+Check each connection's affected portals, approved client IDs and pending
+attempts before acting. `entra:` identifies direct applications and `oauth:`
+identifies proxy clients, even if their IDs have identical text.
+
+**Remove portal access** cancels this portal's pending sign-ins and removes
+all its client approvals for this connection. The grant remains available
+for fresh approval. Other portals keep access.
+
 **Disconnect all clients** cancels pending attempts and removes this
-backend's credentials and approvals for your identity on this portal.
-Other backend IDs remain separate even at the same endpoint. The portal
+connection's credentials and approvals for your identity across **every
+portal**. Other names and backend IDs remain separate even at the same endpoint. The portal
 then tries [provider revocation](https://www.rfc-editor.org/rfc/rfc7009)
 using the refresh token when available or the access token otherwise.
 Local removal stands even if revocation fails or is unsupported. Check
@@ -273,7 +281,10 @@ exclusions, destination, issuer and scopes. All-tools access includes
 new valid tools unless excluded. The provider may expose fewer tools.
 A [mapping change](grant-storage.md#mapping-changes) can require you to
 approve an existing connection again. A client on another portal has its
-own approvals and backend grant.
+own approvals. A matching backend ID and exact name, including the implicit
+`default`, select one connection for this Entra user across portals. Different
+names allow different provider accounts. They cannot guarantee the accounts
+differ. A prefix changes tool names only.
 
 - **Allow and connect** opens provider sign-in. Complete it in the same
   browser. The backend account can differ from your Entra identity. Select
@@ -281,16 +292,19 @@ own approvals and backend grant.
   identities from unverified token contents.
 - **Skip** grants no access. If another client already has a connection,
   you can explicitly let this client use it instead.
-- **Keep** preserves this client's existing access. To opt out, remove this
+- **Allow this client to use the existing connection** gives this portal and
+  verified client access without another provider login.
+- **Keep** preserves this client's existing access on this portal. To opt out, remove this
   client's access across its sessions. This cancels its earlier choices and
   pending sign-ins for this connection, including in other tabs. Other clients
   keep their approvals and pending sign-ins. Start a fresh login to grant
   access again.
 - **Allow and replace** reconnects the shared account. Success removes
-  every other client's approval for this backend. Declining consent or
+  every prior approval and cancels pending attempts for this name across
+  portals. Only the initiating client here gains access. Declining consent or
   encountering a provider failure leaves existing permissions unchanged.
   Continue with the remaining backends or restart to try again.
-- **Disconnect all clients** has the same effect as on the
+- **Remove portal access** and **Disconnect all clients** work as on the
   [management page](#connections-and-sign-out).
 
 Changes take effect as you make them. You can finish with none, some or all
