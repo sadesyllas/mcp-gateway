@@ -72,6 +72,17 @@ public sealed partial class OAuthTests
     }
 
     [Fact]
+    public async Task CleanupUnrelatedSettingNeedsNoPublicationOrDrain()
+    {
+        var generation = await Sql("SELECT generation FROM backend_auth.deployment");
+        graph.Edit("defaults", f => f["openIddictRetention"] = "00:00:01");
+        await using var replica = Program.CreateApplication(["--urls", "http://127.0.0.1:0", .. graph.Arguments]);
+        await replica.StartAsync(Ct);
+        Assert.Equal(generation, await Sql("SELECT generation FROM backend_auth.deployment"));
+        Assert.Equal(TimeSpan.FromSeconds(1), replica.Services.GetRequiredService<Configuration.PortalConfiguration>().OpenIddictRetention);
+    }
+
+    [Fact]
     public async Task CleanupPublicationRequiresDrainMatchingPrimaryAndCompleteGraph()
     {
         var before = graph.Load();
@@ -202,19 +213,22 @@ public sealed partial class OAuthTests
         await Task.WhenAll(one.StopAsync(Ct), two.StopAsync(Ct));
         await Sql("""
             INSERT INTO backend_auth.continuations ("Id","Payload","ExpiresAt")
-            SELECT i::text,'seeded',now() - interval '1 minute' FROM generate_series(1,205) i;
+            SELECT i::text,'seeded',now() - (206 - i) * interval '1 second' FROM generate_series(1,205) i;
             """);
         var config = graph.Load();
         var preview = await Program.MaintainDatabaseAsync(config, graph.Secrets, config.Fingerprint, null, Ct);
         Assert.Equal(205L, preview.Counts["continuations"]);
         await using (var tx = await db.BeginTransactionAsync(Ct))
         {
-            await Sql("""SELECT "Id" FROM backend_auth.continuations FOR UPDATE LIMIT 1""");
+            await Sql("""SELECT "Id" FROM backend_auth.continuations WHERE "Id" = '205' FOR UPDATE""");
             await Assert.ThrowsAsync<Npgsql.PostgresException>(() =>
                 Program.MaintainDatabaseAsync(config, graph.Secrets, config.Fingerprint, preview.Receipt, Ct));
             await tx.RollbackAsync(Ct);
         }
         Assert.Equal(true, await Sql("SELECT pending IS NOT NULL FROM backend_auth.deployment"));
+        var remaining = await Program.MaintainDatabaseAsync(config, graph.Secrets, config.Fingerprint, null, Ct);
+        Assert.Equal(5L, remaining.Counts["continuations"]);
+        Assert.Equal(preview.Receipt, remaining.Receipt);
         await using (var app = Program.CreateApplication(["--urls", "http://127.0.0.1:0", .. graph.Arguments]))
             await Assert.ThrowsAsync<InvalidOperationException>(() => app.StartAsync(Ct));
         EnableGrants();
@@ -331,7 +345,6 @@ public sealed partial class OAuthTests
             INSERT INTO "OpenIddictTokens" ("Id","AuthorizationId","ApplicationId","Status","CreationDate","ExpirationDate")
             VALUES ('retired','family','app','revoked',now()-interval '2 hours',now() + interval '1 hour');
             """);
-        EnableGrants();
         graph.Edit("defaults", f => f["openIddictRetention"] = "01:00:00");
         var config = graph.Load();
         var preview = await Program.MaintainDatabaseAsync(config, graph.Secrets, config.Fingerprint, null, Ct);

@@ -29,8 +29,8 @@ internal sealed class MappingRevisions(PortalConfiguration graph) : IMappingRevi
     internal string[] Sessions => sessions.Values.ToArray();
     internal string[] Wizards => portals.Values.ToArray();
     internal string[] Assignments => assignments.SelectMany(a =>
-        sessions.Where(s => s.Key.Portal == a.Key.Portal).Select(s => a.Value.ToString("N") + "." + s.Value)
-            .Append(a.Value.ToString("N"))).ToArray();
+        sessions.Where(s => s.Key.Portal == a.Key.Portal).Select(s => IContinuationStore.Owner(a.Value, s.Value))
+            .Append(IContinuationStore.Owner(a.Value))).ToArray();
     internal bool Approved(Guid revision, string client) =>
         client.StartsWith("entra:", StringComparison.Ordinal) ? direct.Contains(revision) : approvals.Contains((revision, client));
 

@@ -167,9 +167,8 @@ internal sealed class ToolOperation(HttpContext http, PortalDefinition portal, B
         }
         await AuthorizeAsync(ct);
         var expiry = new[] { step.Deadline, caller.ExpiresAt, time.GetUtcNow().AddMinutes(10) }.Min();
-        var owner = Revision.ToString("N");
-        if (caller.OAuthClientId is { } client)
-            owner += "." + Revisions.Session(portal.Id, client);
+        var session = caller.OAuthClientId is { } client ? Revisions.Session(portal.Id, client) : null;
+        var owner = IContinuationStore.Owner(Revision, session);
         var handle = await store!.SaveAsync(Binding(), JsonSerializer.SerializeToUtf8Bytes(step), expiry, ct, owner);
         round?.Complete(Outcome.Success);
         return new InputRequiredException(prompts, handle);

@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11g — Database cleanup after redeployment and expiry
-- **Next action:** Verify the drained cutover and the complete non-browser suite.
+- **Next action:** Confirm concurrent cleanup and admission behavior with the full non-browser suite.
 - **Blocker:** None. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) remains open for M12.
-- **Verification:** Release build and 18 focused PostgreSQL checks passed. Full suite rerunning on the Docker bridge after host forwarding timeouts.
+- **Verification:** 17 Python and 7 schema checks passed. Rerunning the Linux suite after tightening concurrent cleanup and observing a broken pipe on an oversized POST.
 
 ## Tracking
 

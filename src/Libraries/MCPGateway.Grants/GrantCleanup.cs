@@ -83,9 +83,13 @@ internal sealed class GrantCleanup(DbContextOptions<GrantDatabase> options, Time
             await using var db = new GrantDatabase(options);
             var now = await db.NowAsync(time, ct);
             var backlog = false;
+            // Token eligibility depends on other records in its family. Independent
+            // expirations can take a fresh snapshot after locking the deployment,
+            // so overlapping workers skip committed deletions without aborting.
+            var isolation = oauth ? System.Data.IsolationLevel.RepeatableRead : System.Data.IsolationLevel.ReadCommitted;
             foreach (var batch in oauth ? CleanupBatch.OAuth(graph!, now) : CleanupBatch.Expired(now))
             {
-                var removed = await ApplyBatchAsync(db, batch, ct);
+                var removed = await ApplyBatchAsync(db, batch, isolation, ct);
                 var lag = await batch.LagAsync(db, now, ct);
                 backlog |= lag.HasValue;
                 telemetry.CleanupResult(batch.Name, removed, lag);
@@ -105,11 +109,11 @@ internal sealed class GrantCleanup(DbContextOptions<GrantDatabase> options, Time
         }
     }
 
-    private async Task<int> ApplyBatchAsync(GrantDatabase db, CleanupBatch batch, CancellationToken ct)
+    private async Task<int> ApplyBatchAsync(GrantDatabase db, CleanupBatch batch, System.Data.IsolationLevel isolation, CancellationToken ct)
     {
         for (var attempt = 0; ; attempt++)
         {
-            await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
+            await using var tx = await db.Database.BeginTransactionAsync(isolation, ct);
             try
             {
                 if (revisions != null && !await db.Database.SqlQuery<bool>($"""

@@ -8,6 +8,8 @@ namespace MCPGateway.Grants;
 internal sealed class PostgresRegistrations(DbContextOptions<GrantDatabase> options, IDataProtectionProvider protection)
     : IBackendRegistrationStore
 {
+    internal static readonly TimeSpan ClaimWindow = TimeSpan.FromMinutes(1);
+
     private static IDataProtector Protector(IDataProtectionProvider protection, string key, Guid generation) =>
         protection.CreateProtector("backend-registration-v2", key, generation.ToString("N"));
 
@@ -50,7 +52,7 @@ internal sealed class PostgresRegistrations(DbContextOptions<GrantDatabase> opti
                 INSERT INTO backend_auth.registrations ("Id", "Claim", "Started")
                 VALUES ({key}, {claim}, clock_timestamp())
                 ON CONFLICT ("Id") DO UPDATE SET "Claim" = {claim}, "Started" = clock_timestamp()
-                WHERE registrations."Payload" IS NULL AND registrations."Started" < clock_timestamp() - interval '1 minute'
+                WHERE registrations."Payload" IS NULL AND registrations."Started" < clock_timestamp() - {ClaimWindow}
                 """, ct);
         if (acquired != 1)
             throw new GrantStoreException();

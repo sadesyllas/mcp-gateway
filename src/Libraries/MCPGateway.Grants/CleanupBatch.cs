@@ -14,7 +14,8 @@ internal sealed record CleanupBatch(string Name, string Table, string Eligible, 
         foreach (var table in new[] { "logins", "named_grants", "continuations" })
             yield return Expiring(table, "backend_auth." + table, now);
         yield return new("claims", "backend_auth.registrations", """r."Payload" IS NULL AND r."Started" < @limit""",
-            """r."Started" + interval '1 minute'""", () => [new NpgsqlParameter("limit", now.AddMinutes(-1))]);
+            """r."Started" + @window""", () =>
+            [new NpgsqlParameter("limit", now - PostgresRegistrations.ClaimWindow), new NpgsqlParameter("window", PostgresRegistrations.ClaimWindow)]);
     }
 
     private static CleanupBatch Expiring(string name, string table, DateTimeOffset now) =>
@@ -35,7 +36,8 @@ internal sealed record CleanupBatch(string Name, string Table, string Eligible, 
                 """r."Revision" """, () => [new NpgsqlParameter("retained", retained), new NpgsqlParameter("now", now)]);
         yield return new("obsoleteRegistrations", "backend_auth.registrations", """
             r."Id" <> ALL(@keys) AND (r."Payload" IS NOT NULL OR r."Started" >= @limit)
-            """, """r."Id" """, () => [new NpgsqlParameter("keys", graph.RegistrationKeys.ToArray()), new NpgsqlParameter("limit", now.AddMinutes(-1))]);
+            """, """r."Id" """, () =>
+            [new NpgsqlParameter("keys", graph.RegistrationKeys.ToArray()), new NpgsqlParameter("limit", now - PostgresRegistrations.ClaimWindow)]);
 
         foreach (var (name, table) in new[]
         {
