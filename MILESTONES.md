@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M14 — Client and operator acceptance
-- **Next action:** Implementer to finish isolated operator and client checks, then run [supervised acceptance](docs/cloudflare.md#supervised-acceptance).
-- **Blocker:** Live checks await user supervision and two-name local HTTPS. The existing public leaf and DNS cover only the portal.
-- **Verification:** Linux Release build, format and dependency checks passed. All 555 cases matched unfiltered discovery in two batches, including [ten browser cases](docs/client-verification.md#controlled-browser-coverage). First batch passed on rerun after PostgreSQL setup timed out.
+- **Next action:** Implementer to resume [supervised client acceptance](docs/cloudflare.md#supervised-acceptance) with the user, including both expiry trials in D079.
+- **Blocker:** [B010](DECISIONS.md) awaits supervised sign-in and trusted [two-name HTTPS](docs/cloudflare.md#temporary-two-name-https). Only the portal currently resolves and matches the installed leaf.
+- **Verification:** At `618aca5` Linux Release, format, dependency and unfiltered 555/555 checks passed, including [ten browser cases](docs/client-verification.md#controlled-browser-coverage). [Client fixture](docs/client-verification.md#isolated-workload-matrix), Docker delivery, restore, Colima HTTPS, 27 Python and 8 schema checks passed. Live evidence pending.
 
 ## Tracking
 

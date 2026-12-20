@@ -32,16 +32,21 @@ even when the shared defaults allow all tools.
 ## Run with a temporary local profile
 
 Prepare the [private local environment](local-https.md#save-credentials-and-run)
-and trust its local TLS certificate first. Free ports 443, 18443 and 38081.
-Use a fresh shell in the checkout. The commands below assume the default
-private paths. Only configuration is copied. The deployment mounts the
-existing secrets read-only.
+and use a trusted certificate covering both names. If only the portal name
+works, follow [temporary two-name HTTPS](#temporary-two-name-https) below
+before creating the trial. Free ports 443, 18443 and 38081. Claude Code
+also needs port 37841. Verify that the proxy app has the exact Web
+redirect shown above and that the private service files already exist.
+Use a fresh shell in the checkout, or continue in the same shell after
+the temporary TLS setup. The commands below assume the default private
+paths. Only configuration is copied. The deployment mounts the existing
+secrets read-only.
 
 ```zsh
 umask 077
 installation="$(scripts/local_https.py home)" || exit 1
 source_profile="$installation/environments/local"
-trial="$(mktemp -d "$installation/m9cf.XXXXXX")" || exit 1
+trial="$(mktemp -d "$HOME/mcpgateway-cf.XXXXXX")" || exit 1
 export MCPGATEWAY_LOCAL_DIR="$trial"
 export MCPGATEWAY_CONFIG_DIR="$trial/config"
 export MCPGATEWAY_SECRET_DIR="$source_profile/secrets"
@@ -71,7 +76,9 @@ scripts/local_https.py up --deployment
 
 Start the [Mac loopback relay](local-https.md#enable-ordinary-mac-clients-on-port-443)
 in another terminal. Verify the canonical readiness URL with normal TLS checks.
-In the trial shell, run the probe with the existing [Python registration](client-verification.md#prepare-a-live-run).
+For full [supervised acceptance](#supervised-acceptance), check Skip first.
+For a single list and call, run the probe in the trial shell with the
+existing [Python registration](client-verification.md#prepare-a-live-run).
 Use `--client-id cli` instead if that public client permits the numeric
 loopback return address.
 
@@ -136,9 +143,73 @@ client to resolve a timeout.
 
 Stop the relay, then run `scripts/local_https.py down --deployment` in the
 trial shell. This removes its tunnel, containers, database and local image.
-Discard the temporary profile and close the trial shell to clear overrides.
+Discard only this trial's directory. If running another trial, repeat the
+copy and project steps with a new directory. Keep any [temporary HTTPS
+installation](#temporary-two-name-https) until you remove its trust and host
+entries. Close the trial shell afterward to clear overrides.
 Local teardown leaves the public registration and any consent at Cloudflare.
 Manage them separately with the provider.
+
+## Temporary two-name HTTPS
+
+This optional Mac procedure leaves the existing controlled folder, trust
+marker and private environment in place. It requires the user to approve
+temporary host and Keychain changes. The controlled smoke test exercises
+the two names with its own leaf. It does not establish browser trust or
+verify either live provider.
+
+Use a fresh shell with no local directory overrides and no running relay
+or portal. Confirm the [Colima prerequisites](local-https.md) and check
+both names with `dscacheutil`. An absent mapping or an existing
+`127.0.0.1` mapping is expected. Stop if a name resolves elsewhere.
+Do not delete an existing profile or replace its certificate. Create a
+separate installation under the Colima-shared home directory. Keep this
+shell and the private temporary directory until removal succeeds.
+
+```zsh
+umask 077
+tls_trial="$(mktemp -d "$HOME/mcpgateway-tls.XXXXXX")" || exit 1
+MCPGATEWAY_HOME_DIR="$tls_trial" scripts/local_https.py up
+MCPGATEWAY_HOME_DIR="$tls_trial" tests/https/smoke.py --running
+MCPGATEWAY_HOME_DIR="$tls_trial" scripts/local_https.py down
+```
+
+Check each result before continuing. On a failed smoke test, stop the
+disposable stack with the same `down` command and resolve the failure.
+Only after success, the user can run these in the same shell.
+
+```zsh
+MCPGATEWAY_HOME_DIR="$tls_trial" scripts/mac_client.py install
+export MCPGATEWAY_TLS_DIR="$tls_trial/atlassian-mcp"
+```
+
+The installer reuses matching loopback entries, tags any missing ones
+and verifies the two-name leaf. The home override applies to individual
+commands only. The [temporary local profile](#run-with-a-temporary-local-profile)
+therefore still finds the original private installation. Start the relay
+only after deployment starts and [verify both names, bindings and TLS](local-https.md#enable-ordinary-mac-clients-on-port-443).
+Run just the relay command in the other terminal, without another install.
+
+After both trials and their teardown, or after a partial installation,
+undo only the trial integration in the original shell.
+
+```zsh
+MCPGATEWAY_HOME_DIR="$tls_trial" scripts/mac_client.py remove
+unset MCPGATEWAY_TLS_DIR
+```
+
+Keep the directory intact if removal fails. Confirm the prior mappings
+are unchanged and both listeners stopped before discarding the temporary
+installation. Never print private configuration or certificate material.
+
+## Controlled verification on 2026-12-20
+
+The temporary installation passed the Colima HTTPS smoke check on both
+names. Separate projects with synthetic inputs passed offline validation
+with the default lifetime and with `storageTtl` set to ten minutes. The
+Mac integration tests simulated host and trust changes. No personal login
+or provider authorization ran. Both live returns and the current client
+journeys still need supervised verification.
 
 ## Verification on 2026-12-19
 
