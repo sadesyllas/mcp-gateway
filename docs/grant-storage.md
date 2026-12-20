@@ -209,6 +209,22 @@ its generation and this client’s consent ID. Rotation can preserve both.
 Replacing the connection or withdrawing and granting access again cannot
 make an old Keep valid.
 
+After the final write, the portal checks the later of the primary and local
+clocks against the earliest applicable deadline. This covers the caller,
+browser session, interaction, provider login, original grant storage TTL
+and replacement credentials, even when the transaction has already staged
+a deletion. The replacement, cancellation cutoff and browser result commit
+together. Expiry rolls back changes in both schemas and prevents the
+redirect, sign-out or provider revocation.
+
+The provider exchange consumes the verifier before making the request.
+If the callback then fails, the portal lets the transaction roll back before
+starting a separate cleanup attempt with a one-second budget. A conditional
+delete matches the owner, login ID and exact protected claim. It can remove
+that attempt after expiry without changing any other sign-in or approval.
+If storage remains unavailable, the claim can appear pending until expiry.
+The verifier stays consumed and the gateway never retries the exchange.
+
 Withdrawal removes one client's approval, cancels its earlier
 forms and deletes its pending replacements by an opaque prefix scoped to
 that connection and client. A late provider reply cannot restore access.
@@ -320,12 +336,13 @@ restore older keys or data over a serving installation.
 ## Verification
 
 With the [source test environment](../README.md#verify-from-source) configured
-and a Release build, run the storage tests on Linux with Docker. The tests
+and a Release build, run the storage tests on Linux with Docker. Keep the
+`browser_exclusions` array from the README in the same Bash session. The tests
 create disposable PostgreSQL databases, use synthetic keys and exercise
 the recovery script only against an isolated restore.
 
 ```sh
-dotnet test --solution MCPGateway.slnx --configuration Release --no-build --filter-method '*Grant*'
+dotnet test --solution MCPGateway.slnx --configuration Release --no-build "${browser_exclusions[@]}" --filter-method '*Grant*'
 ```
 
 [GrantTests](../tests/MCPGateway.Portal.Host.Tests/GrantTests.cs) covers
@@ -335,7 +352,8 @@ covers migration, readiness, key rotation and stale backups across replicas.
 Run the same test command with `--filter-method '*Refresh*'` for
 [controlled rotation and recovery](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.Refresh.cs)
 across two replicas, including dropped replies, takeover, revocation and
-continuation expiry. Use `--filter-method '*BrowserIsolation*'` to repeat the
+continuation expiry. Use `--filter-method '*BrowserIsolation*'` and
+`--filter-method '*BrowserDeadline*'` to repeat the
 [two-replica browser checks](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.BrowserIsolation.cs).
 They hold PostgreSQL rows and inserts, inspect actual waits and exercise
 sign-out, issuance, redemption and concurrent changes to the same account.

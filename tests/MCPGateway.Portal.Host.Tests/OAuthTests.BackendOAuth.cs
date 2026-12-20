@@ -277,9 +277,9 @@ public sealed partial class OAuthTests
     private static Task<HttpResponseMessage> Choose(HttpClient http, (string Cookies, string Csrf) page, string action) =>
         Send(http, BackendForm, page.Cookies, new() { ["action"] = action, ["csrf"] = page.Csrf });
 
-    private async Task<(string Path, string Cookies)> Connect(HttpClient a, HttpClient b, IndependentProvider oauth)
+    private async Task<(string Path, string Cookies)> Connect(HttpClient a, HttpClient b, IndependentProvider oauth, string client = Client)
     {
-        var page = await Consent(a, b, backend: oauth);
+        var page = await Consent(a, b, client, oauth);
         using var redirect = await Choose(a, page, "connect");
         Assert.Equal(HttpStatusCode.Redirect, redirect.StatusCode);
         Assert.Equal("no-referrer", Assert.Single(redirect.Headers.GetValues("Referrer-Policy")));

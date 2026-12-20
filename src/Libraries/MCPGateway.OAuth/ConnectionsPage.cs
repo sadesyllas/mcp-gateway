@@ -145,8 +145,9 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
         string summary;
         if (pending.Session is { } subject)
         {
-            if (form["logout"] != "yes" || Read(http, portal, SessionCookie + subject, caller.Identity) is null)
+            if (form["logout"] != "yes" || Read(http, portal, SessionCookie + subject, caller.Identity) is not { } session)
                 return;
+            interactions.RequireBefore(session.ExpiresAt);
             // Match redemption order. Do not retain any connection login row
             // while waiting for an in-flight token exchange on this session.
             await authorizations.RevokeBySubjectAsync(subject, ct);
@@ -166,9 +167,12 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
             pending = pending with { Direct = client.Caller, Deadline = client.Deadline < pending.Deadline ? client.Deadline : pending.Deadline };
             summary = $"Selected {client.Caller.EntraApplicationId:D}. No backends are connected. List tools again in your client.";
         }
-        await transaction.CommitAsync(ct);
+        if (!await interactions.TryCommitAsync(pending, ct))
+            return;
         if (pending.Session is not null)
         {
+            if (BackendWizard.Enabled(portal))
+                BackendWizard.ClearPrincipal(http, pending);
             using var logout = PortalTelemetry.Begin(Operation.Logout);
             logout?.Complete(Outcome.Success);
         }

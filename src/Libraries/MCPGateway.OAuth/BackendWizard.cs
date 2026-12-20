@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -22,7 +23,6 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
         IReadOnlyList<ConnectionStatus.Access> Displayed, Guid? Version, BackendOAuth.Provider? Provider = null,
         string? Summary = null, DateTimeOffset? Completed = null)
     {
-        internal GrantStorage.Confirmation Confirmation => new(Displayed, Version);
         internal bool Approved => Approval.HasValue;
     }
 
@@ -74,6 +74,9 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
         }
     }
 
+    private GrantStorage.Confirmation Confirmation(Pending pending) =>
+        new(pending.Selection?.Displayed ?? [], pending.Selection?.Version, interactions.RequireBefore);
+
     private IBackendGrant? Open(PortalDefinition portal, BackendDefinition backend, Pending pending)
     {
         var now = time.GetUtcNow();
@@ -87,7 +90,7 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
             return null;
         var limit = new[] { pending.Deadline, browser.ExpiresAt, client.ExpiresAt }.Min();
         var store = database.Database.CurrentTransaction is { } tx
-            ? GrantStorage.Enlist(grants, tx.GetDbTransaction(), pending.Selection?.Confirmation ?? new([], null)) : grants;
+            ? GrantStorage.Enlist(grants, tx.GetDbTransaction(), Confirmation(pending)) : grants;
         return store.Open(portal.Id, backend.Id, client with { ExpiresAt = limit }, backend.Connection);
     }
 
@@ -100,9 +103,11 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
             if (Open(portal, backend, pending) is not { } grant ||
                 !await grant.CancelLoginsAsync(http.RequestAborted))
                 return false;
-        http.Response.Cookies.Delete(PrincipalCookie, Cookie(pending.Deadline));
         return true;
     }
+
+    internal static void ClearPrincipal(HttpContext http, Pending pending) =>
+        http.Response.Cookies.Delete(PrincipalCookie, Cookie(pending.Deadline));
 
     private static string Describe(ConnectionStatus status, DateTimeOffset now)
     {
@@ -344,13 +349,13 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
                     // Start stages the one-use return and redirect headers only.
                     await handoff.StartAsync(http, portal, flow with { Backend = new(state, browser, verifier) });
                     if (http.Response.StatusCode != StatusCodes.Status302Found ||
-                        !await interactions.CurrentAsync(portal, pending, ct))
+                        !await interactions.CurrentAsync(portal, pending, ct) ||
+                        !await interactions.TryCommitAsync(pending, ct))
                     {
                         http.Response.Headers.Remove("Location");
                         http.Response.StatusCode = StatusCodes.Status400BadRequest;
                         return;
                     }
-                    await tx.CommitAsync(ct);
                     return;
                 default:
                     return;
@@ -361,7 +366,8 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
                 return;
             if (cancellation is { } scope)
                 await interactions.CancelAsync(portal, pending.Direct ?? pending.Caller!, selection, ct, scope);
-            await tx.CommitAsync(ct);
+            if (!await interactions.TryCommitAsync(pending, ct))
+                return;
         }
         using (var audit = PortalTelemetry.Begin(action switch
         {
@@ -447,59 +453,98 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
         }
         if (await grant.TakeAsync(step.Browser, step.Login, ct) is not { } transaction)
             return;
-        if (!valid || !Matches(http, portal, pending.Caller!) || !await provider.IsCurrentAsync(discovered, ct))
+        var receipt = RandomValue();
+        var secret = RandomValue();
+        var committed = false;
+        try
         {
-            await transaction.AbandonAsync(ct);
-            link?.Complete(Outcome.Rejected);
-            return;
-        }
-
-        var summary = "Connection declined. No permissions changed.";
-        if (code != null)
-        {
-            try
+            if (!valid || !Matches(http, portal, pending.Caller!) || !await provider.IsCurrentAsync(discovered, ct))
             {
-                var (tokens, scopes) = await provider.ExchangeAsync(backend, discovered, code, transaction, ct);
-                await using var tx = await database.Database.BeginTransactionAsync(ct);
-                if (!await GrantStorage.Enlist(transaction, tx.GetDbTransaction(), selection.Confirmation).CommitAsync(tokens, scopes, null, ct) ||
-                    !await interactions.CurrentAsync(portal, pending, ct))
+                link?.Complete(Outcome.Rejected);
+                return;
+            }
+
+            var summary = "Connection declined. No permissions changed.";
+            (BackendTokens Tokens, ImmutableArray<string> Scopes)? replacement = null;
+            if (code != null)
+            {
+                try
                 {
-                    await tx.RollbackAsync(ct);
-                    await transaction.AbandonAsync(ct);
+                    replacement = await provider.ExchangeAsync(backend, discovered, code, transaction, ct);
+                }
+                catch (Exception ex) when (ProviderFailure(ex, ct))
+                {
+                    link?.Complete(Outcome.Unavailable);
+                    if (ex is InvalidDataException or JsonException)
+                    {
+                        await FailedAsync(http, portal, pending, ex);
+                        return;
+                    }
+                    summary = Failure;
+                }
+            }
+            else
+                link?.Complete(Outcome.Rejected);
+
+            await using var tx = await database.Database.BeginTransactionAsync(ct);
+            interactions.RequireBefore(flow.Expires);
+            if (replacement is { } result)
+            {
+                var claim = GrantStorage.Enlist(transaction, tx.GetDbTransaction(), Confirmation(pending));
+                if (!await claim.CommitAsync(result.Tokens, result.Scopes, null, ct))
+                {
                     link?.Complete(Outcome.Stale);
                     return;
                 }
+            }
+            if (!await interactions.CurrentAsync(portal, pending, ct))
+                return;
+            if (replacement != null)
+            {
                 var fence = await interactions.CancelAsync(portal, pending.Caller!, selection, ct, Removal.Global);
-                await tx.CommitAsync(ct);
                 selection = selection with { Completed = fence };
                 summary = "Connected.";
+            }
+            // The receipt insert can also wait. Publish it with the replacement
+            // and cutoff only if every deadline still holds after that insert.
+            await interactions.SaveAsync(portal, "backend-result", receipt + secret,
+                pending with { Selection = selection with { Summary = summary, Provider = null } }, ct);
+            if (!await interactions.TryCommitAsync(pending, ct))
+            {
+                link?.Complete(Outcome.Stale);
+                return;
+            }
+            if (replacement != null)
+            {
+                committed = true;
                 link?.Complete(Outcome.Success);
             }
-            catch (Exception ex) when (ProviderFailure(ex, ct))
-            {
-                await transaction.AbandonAsync(ct);
-                link?.Complete(Outcome.Unavailable);
-                if (ex is InvalidDataException or JsonException)
-                {
-                    await FailedAsync(http, portal, pending, ex);
-                    return;
-                }
-                summary = Failure;
-            }
         }
-        else
+        finally
         {
-            await transaction.AbandonAsync(ct);
-            link?.Complete(Outcome.Rejected);
+            if (!committed)
+                await RetireAsync(transaction);
         }
 
         // Strip provider parameters before rendering a form. Each tab gets an independent receipt.
-        var receipt = RandomValue();
-        var secret = RandomValue();
-        await interactions.SaveAsync(portal, "backend-result", receipt + secret,
-            pending with { Selection = selection with { Summary = summary, Provider = null } }, ct);
         http.Response.Cookies.Append("__Host-result." + receipt, secret, Cookie(pending.Deadline));
         http.Response.Redirect(Complete + receipt);
+    }
+
+    private static async Task RetireAsync(IGrantTransaction claim)
+    {
+        // The enlisted transaction has been disposed. Use the original claim
+        // and a separate, bounded cleanup budget even after request cancellation.
+        using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+        try
+        {
+            await claim.AbandonAsync(cleanup.Token);
+        }
+        catch (Exception ex) when (ex is GrantStoreException or OperationCanceledException)
+        {
+            // Preserve the original failure. A store outage leaves an expiring
+            // claim with no reusable verifier, never another provider exchange.
+        }
     }
 
     private async Task FailedAsync(HttpContext http, PortalDefinition portal, Pending pending, Exception error)

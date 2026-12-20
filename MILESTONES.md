@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11f — Browser transaction isolation
-- **Next action:** The implementer resumes the first fix cycle for [R58 and R59](REVIEW.md#m11f--browser-transaction-isolation) with the draft deterministic tests under [M11f](#m11f--browser-transaction-isolation).
+- **Next action:** Implementer to complete the non-browser checks for [R58 and R59](REVIEW.md#m11f--browser-transaction-isolation) before re-review.
 - **Blocker:** None awaiting a decision. The user authorized resumption after [B006](DECISIONS.md). [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) remains open for M12.
-- **Verification:** At `78c379e`, Linux build, format, 136 focused tests and seven in-time controls passed. Eight expiry and timeout cases failed. Fixes and re-review remain pending.
+- **Verification:** Linux Release build and 16 HTTP cases passed. Rerunning with additional callback result barriers and the full non-browser suite.
 
 ## Tracking
 

@@ -33,6 +33,8 @@ internal sealed partial class InteractionStore
             expires = caller.ExpiresAt;
         if (flow.Pending.Direct is { } direct && expires > direct.ExpiresAt)
             expires = direct.ExpiresAt;
+        if (store.Database.CurrentTransaction != null)
+            RequireBefore(expires);
         var payload = flow with { Stage = stage, Expires = expires };
         await InsertAsync(id, expires, ReturnProtector(id).Protect(JsonSerializer.Serialize(payload)), ct);
         return handle;

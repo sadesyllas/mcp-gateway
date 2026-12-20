@@ -32,8 +32,11 @@ public static class GrantStorage
     }
 
     /// <summary>Protected snapshot from the confirmation page. Compare the credential version
-    /// only when removing or replacing credentials. Consent survives routine rotation.</summary>
-    public sealed record Confirmation(IReadOnlyList<ConnectionStatus.Access> Access, Guid? Version);
+    /// only when removing or replacing credentials. Consent survives routine rotation.
+    /// RequireBefore receives each deadline the caller must still enforce after
+    /// subsequent writes in the same transaction, including deadlines of deleted rows.</summary>
+    public sealed record Confirmation(IReadOnlyList<ConnectionStatus.Access> Access, Guid? Version,
+        Action<DateTimeOffset> RequireBefore);
 
     /// <summary>Join a short browser action on the same primary. The caller owns commit or rollback.
     /// Destructive actions must be covered by the access displayed to the owner.

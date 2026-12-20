@@ -17,6 +17,10 @@ internal sealed partial class InteractionStore(OAuthStore store, IDataProtection
         DateTimeOffset Started = default, int Step = 0, string Summary = "")
     {
         internal bool Management => ClientId == null && Direct == null;
+
+        internal bool LiveAt(DateTimeOffset now) =>
+            Started != default && now < Deadline && now < Started + OAuthProxy.InteractionLifetime &&
+            Caller != null && now < Caller.ExpiresAt && (Direct == null || now < Direct.ExpiresAt);
     }
 
     internal Task<DateTimeOffset> NowAsync(CancellationToken ct) =>
@@ -29,6 +33,29 @@ internal sealed partial class InteractionStore(OAuthStore store, IDataProtection
         var primary = await NowAsync(ct);
         var local = time.GetUtcNow();
         return local > primary ? local : primary;
+    }
+
+    // This store is request-scoped. The enlisted stores can delete the very
+    // records whose deadlines still govern the final write, so retain the
+    // earliest limit independently of the staged data.
+    private DateTimeOffset commitBefore = DateTimeOffset.MaxValue;
+
+    internal void RequireBefore(DateTimeOffset deadline)
+    {
+        if (deadline < commitBefore)
+            commitBefore = deadline;
+    }
+
+    // The guards from CurrentAsync still protect the mutation. Check time
+    // after the last write without mistaking our own cutoff for cancellation.
+    // On false the caller disposes the uncommitted transaction.
+    internal async Task<bool> TryCommitAsync(Pending pending, CancellationToken ct)
+    {
+        var now = await AuthorityTimeAsync(ct);
+        if (!pending.LiveAt(now) || now >= commitBefore)
+            return false;
+        await store.Database.CommitTransactionAsync(ct);
+        return true;
     }
 
     // A provider or Entra request may be outside the database when the user cancels.
@@ -61,18 +88,16 @@ internal sealed partial class InteractionStore(OAuthStore store, IDataProtection
                 """).SingleAsync(ct))
                 return false;
         }
-        var now = await AuthorityTimeAsync(ct);
         var cutoff = pending.Started + OAuthProxy.InteractionLifetime;
         var target = owner + connection;
         var withdrawal = connection == null || pending.Management
             ? null : Withdrawal(target, pending.Direct ?? pending.Caller!);
         // Only the successful initiator can consume its receipt after its own global fence.
         var completed = pending.Selection?.Completed;
-        return pending.Started != default && now < pending.Deadline && now < cutoff &&
-            now < pending.Caller!.ExpiresAt && (pending.Direct == null || now < pending.Direct.ExpiresAt) &&
-            !await store.Interactions.AnyAsync(row =>
+        return !await store.Interactions.AnyAsync(row =>
                 (row.Id == owner || row.Id == target || row.Id == withdrawal) && row.ExpiresAt >= cutoff ||
-                row.Id == connection && row.ExpiresAt >= cutoff && row.ExpiresAt != completed, ct);
+                row.Id == connection && row.ExpiresAt >= cutoff && row.ExpiresAt != completed, ct) &&
+            pending.LiveAt(await AuthorityTimeAsync(ct));
     }
 
     internal enum Removal { Client, Portal, Global }

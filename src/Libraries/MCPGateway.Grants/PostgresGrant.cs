@@ -98,29 +98,38 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
             // Keep a single-use receipt through the provider exchange, never a reusable verifier.
             var claim = Guid.NewGuid();
             found.Row.Payload = Protect(id, found.Login with { Verifier = null, Claim = claim });
-            return await slot.SaveAsync(found.Login.End) ? new TransactionClaim(this, id, verifier, claim) : null;
+            return await slot.SaveAsync(found.Login.End) ? new TransactionClaim(this, id, verifier, claim, found.Row.Payload) : null;
         }, ct);
 
     private PostgresGrant Enlisted(DbTransaction tx, GrantStorage.Confirmation displayed) =>
         new(options, time, backend, key, binding, protector, protection, caller, tx, registrationKey, revision, portalRevision, mappings, displayed);
 
-    internal sealed class TransactionClaim(PostgresGrant owner, string id, string verifier, Guid claim) : IGrantTransaction
+    internal sealed class TransactionClaim(PostgresGrant owner, string id, string verifier, Guid claim, byte[] receipt) : IGrantTransaction
     {
         internal TransactionClaim Enlist(DbTransaction tx, GrantStorage.Confirmation displayed) =>
-            new(owner.Enlisted(tx, displayed), id, verifier, claim);
+            new(owner.Enlisted(tx, displayed), id, verifier, claim, receipt);
 
         public string Verifier() => verifier;
 
-        public Task AbandonAsync(CancellationToken ct) => owner.Run(async slot =>
-        {
-            if (await owner.FindAsync(slot, id, ct) is not { } found || found.Login.Claim != claim)
-                return false;
-            slot.Db.Logins.Remove(found.Row);
-            return await slot.SaveAsync(found.Login.End);
-        }, ct);
+        public Task AbandonAsync(CancellationToken ct) => owner.RetireAsync(id, receipt, ct);
 
         public Task<bool> CommitAsync(BackendTokens tokens, ImmutableArray<string> grantedScopes, string? account,
             CancellationToken ct) => owner.CommitAsync(id, claim, tokens, grantedScopes, account, ct);
+    }
+
+    private async Task RetireAsync(string id, byte[] receipt, CancellationToken ct)
+    {
+        // Only this exact protected claim can be discarded. Cleanup must still
+        // work after the caller, login or prior credential has expired.
+        try
+        {
+            await using var db = new GrantDatabase(options);
+            await db.Logins.Where(l => l.Owner == key && l.Id == id && l.Payload == receipt).ExecuteDeleteAsync(ct);
+        }
+        catch (Exception ex) when (ex is DbException or TimeoutException or InvalidOperationException)
+        {
+            throw new GrantStoreException();
+        }
     }
 
     private Task<bool> CommitAsync(string id, Guid claim, BackendTokens tokens, ImmutableArray<string> scopes,
@@ -368,7 +377,7 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
 
     // Check again after any waits for locks or writes. A failed fence rolls the entire transaction
     // back, including deletes. A successful replacement must still beat the old storage deadline.
-    private sealed class Slot(GrantDatabase db, TimeProvider clock, bool enlisted, CancellationToken ct)
+    private sealed class Slot(GrantDatabase db, TimeProvider clock, GrantStorage.Confirmation? browser, CancellationToken ct)
     {
         internal GrantDatabase Db => db;
         internal required DateTimeOffset Now { get; init; }
@@ -384,10 +393,13 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
         internal async Task<bool> SaveAsync(DateTimeOffset limit)
         {
             await db.SaveChangesAsync(ct);
-            if (await db.NowAsync(clock, ct) >= Min(Until, limit))
+            var deadline = Min(Until, limit);
+            if (await db.NowAsync(clock, ct) >= deadline)
                 return false;
-            if (!enlisted)
+            if (browser == null)
                 await db.Database.CommitTransactionAsync(ct);
+            else
+                browser.RequireBefore(deadline);
             return true;
         }
     }
@@ -428,7 +440,7 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
                 if (current.Registration != null && current.Registration != registration)
                     current = null;
             }
-            var result = await action(new Slot(db, time, transaction != null, ct)
+            var slot = new Slot(db, time, displayedAccess, ct)
             {
                 Now = now,
                 Row = row,
@@ -436,7 +448,10 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
                 Current = current,
                 Until = current == null ? caller.ExpiresAt : Min(caller.ExpiresAt, current.StoredUntil),
                 Clients = current == null ? [] : Unprotect<Dictionary<string, Permission>>(PermissionPurpose(current), row!.Permissions)
-            });
+            };
+            // A read-only Keep also depends on the live grant through publication.
+            displayedAccess?.RequireBefore(slot.Until);
+            var result = await action(slot);
             scope?.Complete(result is false or null ? Outcome.Rejected : Outcome.Success);
             return result;
         }

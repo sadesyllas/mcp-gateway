@@ -332,7 +332,11 @@ expiry, a browser account switch or a conflicting change in another tab.
 If credentials rotate during disconnect or replacement, review a fresh page
 before confirming again. The restart page links to **Connections** so
 you can check which grants remain. A rejected provider return ends only
-that attempt. Check the client and account again before granting access.
+that attempt. If the operation expires during a database wait, the portal
+rolls back the change. If a return times out, check Connections before
+starting a new sign-in. The portal never repeats the provider exchange.
+A storage outage can leave a failed attempt listed until it expires.
+Check the client and account again before granting access.
 
 Configure the exact HTTPS issuer and explicit OAuth scope names in the
 backend file. No extra scopes are added. Providers must support path-specific

@@ -56,8 +56,11 @@ other clients.
 acquire a shared sign-out guard only after staging grant changes or code
 issuance. A stalled grant does not hold that guard while waiting on its
 row. Keep on a different connection and Finish can proceed independently,
-including for the same portal and user. This ordering is separate from
-the request limits above.
+including for the same portal and user. A wait on the final cutoff or
+provider state write still counts against all applicable deadlines.
+A failed callback releases its transaction before attempting to retire
+its own receipt with a separate one-second budget. This ordering is
+separate from the request limits above.
 
 Admission never waits in a queue. HTTP 429 carries `Retry-After: 1`.
 Partial lists omit a saturated backend while retaining healthy members.

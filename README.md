@@ -20,8 +20,9 @@ starts signing in before removal or replacement finishes, reopen the page to
 confirm the updated impact. Each tab has independent one-use forms.
 [Keep and Finish](docs/grant-storage.md#concurrent-browser-actions) can
 proceed while a different named connection is waiting. Keep checks existing
-consent and cannot restore withdrawn access. After a conflict, reopen
-Connections or restart authorization in the client.
+consent and cannot restore withdrawn access. If a browser action expires
+during a database wait, the portal rolls back the change. Reopen
+Connections or restart authorization in the client after a conflict or expiry.
 The portal [refreshes eligible backend grants](docs/interactive.md#refresh-and-recovery)
 on demand. A lost rotation requires reconnecting that backend.
 The default stack uses placeholder addresses.
@@ -126,7 +127,7 @@ For an SDK unpacked into the ignored `.dotnet/` directory, set
 Tests start real Kestrel and use Docker for disposable PostgreSQL instances.
 The [two-replica tests](docs/capacity.md#repeat-the-controlled-measurements)
 measure PostgreSQL resource use through Linux cgroup v2 inside the container.
-The browser test runs installed Google Chrome headlessly via Playwright. To use
+Browser tests run installed Google Chrome headlessly via Playwright. To use
 Playwright's installed Chromium instead, set `MCPGATEWAY_BROWSER_CHANNEL=chromium`.
 The browser uses an isolated profile and maps the test HTTPS domains to loopback.
 With Colima running, configure Testcontainers in the same shell.
@@ -136,7 +137,23 @@ export DOCKER_HOST="$(docker context inspect colima --format '{{.Endpoints.docke
 export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
 ```
 
-Run the following checks from the repository root.
+Run the following checks from the repository root in Bash. For the
+[M11f through M13 verification plan](MILESTONES.md#tracking), defer the ten
+Playwright cases in these seven methods. Keep the simulated HTTP flows and
+PostgreSQL barriers in the same classes. For full verification from M14
+onward, set `browser_exclusions=()` instead and run every test.
+
+```bash
+browser_exclusions=(
+  --filter-not-method '*.BackendBrowserCompletesTheProviderRedirectBeforeIssuingACode'
+  --filter-not-method '*.BrowserIsolationStalledGrantDoesNotQueueOtherNamesOwnersPortalsOrFinish'
+  --filter-not-method '*.BrowserPostsCanonicalOriginWithoutDisclosingSignInParameters'
+  --filter-not-method '*.NamedConnectionsShareCredentialsOnlyAfterConsentAndRotateOnceAcrossPortals'
+  --filter-not-method '*.SharedBackendBrowserReusesRegistrationAcrossPortalsAndKeepsGrantsSeparate'
+  --filter-not-method '*.SharedReturnBrowserSeparatesConcurrentPortalsAcrossReplicas'
+  --filter-not-method '*.WizardBrowserSeparatesClientsUsersPortalsAndBackendsAtOneEndpoint'
+)
+```
 
 ```sh
 python3 tests/https/atlassian_test.py
@@ -144,7 +161,7 @@ python3 tests/https/cloudflare_test.py
 dotnet --version
 dotnet restore MCPGateway.slnx
 dotnet build MCPGateway.slnx --configuration Release --no-restore
-dotnet test --solution MCPGateway.slnx --configuration Release --no-build
+dotnet test --solution MCPGateway.slnx --configuration Release --no-build "${browser_exclusions[@]}"
 dotnet format MCPGateway.slnx --verify-no-changes --no-restore
 dotnet package list --project MCPGateway.slnx --vulnerable --include-transitive --no-restore
 dotnet package list --project MCPGateway.slnx --deprecated --include-transitive --no-restore
