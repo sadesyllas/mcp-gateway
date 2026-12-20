@@ -5,9 +5,12 @@ with no backends. Its canonical MCP resource is
 `https://atlassian-mcp.mcpkoskino.test/mcp`. The issuer is
 `https://atlassian-mcp.mcpkoskino.test/` and the Entra web callback is
 `https://auth.mcpkoskino.test/signin-entra`.
-The operator confirmed this Web redirect was added to the proxy app.
-Live sign-in through the new address remains to be verified. The portal
-and callback host share a TLS listener and have separate browser cookies.
+The operator registered this Web redirect on the proxy app. The
+[supervised trial on 2026-12-20](cloudflare.md#supervised-verification-on-2026-12-20)
+verified live Entra sign-in through it, return to the initiating client
+and authenticated tool listing. The synthetic smoke check below stops
+before live sign-in. The portal and callback host share a TLS listener
+and have separate browser cookies.
 Backend OAuth uses [separate paths](interactive.md#shared-backend-return)
 on `auth.mcpkoskino.test`. With backend assignments,
 `scripts/local_https.py validate` prints both candidate addresses per

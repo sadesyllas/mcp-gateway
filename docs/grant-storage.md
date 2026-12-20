@@ -439,28 +439,31 @@ restore older keys or data over a serving installation.
 
 ## Verification
 
-With the [source test environment](../README.md#verify-from-source) configured
-and a Release build, run the storage tests on Linux with Docker. Keep the
-`browser_exclusions` array from the README in the same Bash session. The tests
-create disposable PostgreSQL databases, use synthetic keys and exercise
-the recovery script only against an isolated restore.
+After a Release build, use the [source test environment](../README.md#verify-from-source)
+on Linux with Docker and a Playwright browser. Run each targeted command
+from the repository root. The tests create disposable PostgreSQL databases,
+use synthetic keys and exercise the recovery script only against an isolated
+restore. The full suite in the README runs without filters.
 
 ```sh
-dotnet test --solution MCPGateway.slnx --configuration Release --no-build "${browser_exclusions[@]}" --filter-method '*Grant*'
+dotnet test --solution MCPGateway.slnx --configuration Release --no-build --filter-method '*Grant*'
+dotnet test --solution MCPGateway.slnx --configuration Release --no-build --filter-method '*Cleanup*'
+dotnet test --solution MCPGateway.slnx --configuration Release --no-build --filter-method '*Refresh*'
+dotnet test --solution MCPGateway.slnx --configuration Release --no-build --filter-method '*BrowserIsolation*'
+dotnet test --solution MCPGateway.slnx --configuration Release --no-build --filter-method '*BrowserDeadline*'
 ```
 
-Use `--filter-method '*Cleanup*'` to include the [publication and idle
-cleanup checks](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.Cleanup.cs).
 [GrantTests](../tests/MCPGateway.Portal.Host.Tests/GrantTests.cs) covers
 isolation, expiry, concurrent changes and retention.
 [OAuthTests.Grants](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.Grants.cs)
 covers migration, readiness, key rotation and stale backups across replicas.
-Run the same test command with `--filter-method '*Refresh*'` for
-[controlled rotation and recovery](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.Refresh.cs)
+The grant filter also includes the four [shared registration cases](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.SharedBackend.cs)
+and the stalled connection browser test. The next two commands exercise
+[publication and idle cleanup](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.Cleanup.cs)
+and [controlled rotation and recovery](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.Refresh.cs)
 across two replicas, including dropped replies, takeover, revocation and
-continuation expiry. Use `--filter-method '*BrowserIsolation*'` and
-`--filter-method '*BrowserDeadline*'` to repeat the
-[two-replica browser checks](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.BrowserIsolation.cs).
+continuation expiry. The last two repeat the [isolation checks](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.BrowserIsolation.cs),
+including the stalled connection, and [deadline checks](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.BrowserDeadlines.cs).
 They hold PostgreSQL rows and inserts, inspect actual waits and exercise
 sign-out, issuance, redemption and concurrent changes to the same account.
 

@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M14 — Client and operator acceptance
-- **Next action:** `spec-exec` to correct the M14 guidance and hand it back for independent review.
-- **Blocker:** [R66 and R67](REVIEW.md#m14--client-and-operator-acceptance).
-- **Verification:** At `4343b13`, all 555 tests passed independently, including [all ten browser cases](docs/client-verification.md#controlled-browser-coverage). All 27 Python and 8 schema tests, isolated clients, delivery, restore and projected mounts passed. Reviewed [supervised evidence](docs/cloudflare.md#supervised-verification-on-2026-12-20) under [D080](DECISIONS.md). Docker returned to baseline.
+- **Next action:** Reviewer to verify [R66 and R67](REVIEW.md#m14--client-and-operator-acceptance) and re-review M14 with `spec-review`.
+- **Blocker:** None.
+- **Verification:** Matched the local redirect and D055 against [supervised evidence](docs/cloudflare.md#supervised-verification-on-2026-12-20). All five [storage commands](docs/grant-storage.md#verification) passed in fresh shells, including the stalled grant and four shared registration cases. Docker returned to baseline. The unfiltered 555/555 result at `4343b13` still applies to unchanged code.
 
 ## Tracking
 
