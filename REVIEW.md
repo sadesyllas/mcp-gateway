@@ -1,9 +1,9 @@
 # REVIEW — open and resolved findings
 
-> **Open findings** [R55–R57](#m11e--named-connections-and-portal-permissions) for M11e and [R45](#r45--slow-grant-checks-can-occupy-every-reference-slot) for M12.
-> The twenty-one resolved findings remain under [D040](DECISIONS.md).
+> **Open finding** [R45](#r45--slow-grant-checks-can-occupy-every-reference-slot) for M12.
+> The twenty-four resolved findings remain under [D040](DECISIONS.md).
 
-**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `cdea771`, M12 through `718c0e9`
+**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M12 through `718c0e9`
 **Reviewer:** Codex
 **Date:** 2026-12-20
 
@@ -172,24 +172,24 @@
 - **Severity:** major
 - **Where:** `src/Libraries/MCPGateway.OAuth/BackendWizard.cs:159–165,205–208,311–329,431–442`, `src/Libraries/MCPGateway.Grants/PostgresGrant.cs:114–135,176–188,310–316`
 - **Problem:** The form binds the grant generation and the initiating client's approval flag. Approving another client leaves both unchanged. In two-replica checks an old management page listed only the original proxy client. After a direct client gained access, Remove portal access returned 200 and removed both. Global disconnect similarly removed a newly approved west client absent from the page. A replacement also erased a west approval added during the provider step. Declining the replacement preserved it.
-- **Resolution:** Check the affected access for the selected scope at mutation, including after provider I/O. If the action would remove access beyond what the owner saw, preserve it and require fresh confirmation. Repeat the three races across replicas. Verify that a fresh confirmation works and unrelated names and other portals outside the chosen scope remain independent.
-- **Status:** open
+- **Resolution:** Verified [D071](DECISIONS.md) on two replicas. Old portal removal, global disconnect and replacement requests returned 400 and preserved new approvals, including a different portal's approval granted during the provider step. Fresh confirmation worked. New pending work for the selected client blocked an old withdrawal. Other clients' pending work and approvals survived withdrawal and did not block it.
+- **Status:** resolved
 
 ### R56 — Pending sign-ins omit the affected client identity
 
 - **Severity:** major
 - **Where:** `src/Libraries/MCPGateway.Grants/PostgresGrant.cs:25,149–164`, `src/Libraries/MCPGateway.Core/ConnectionStatus.cs:7`, `src/Libraries/MCPGateway.OAuth/BackendWizard.cs:156–165`
 - **Problem:** Inspection reduces all pending logins on a portal to one flag. With a first login for `oauth:cli` waiting at the provider, management on the second replica offered global disconnect and showed “no approved clients. Sign-in pending.” The verified client was absent. The owner cannot tell whose attempt a removal or replacement will cancel under [D069](DECISIONS.md).
-- **Resolution:** Show the affected pending clients by portal, verified kind and ID separately from existing approvals. Keep identifying details protected and out of diagnostics. Check management and wizard views across two portals with simultaneous first logins, direct and proxy clients with matching ID text, and a pending replacement. Verify expired, cancelled or superseded attempts disappear.
-- **Status:** open
+- **Resolution:** Verified that the first pending login now shows `oauth:cli`. Management and wizard views distinguished direct and proxy clients with matching IDs across portals and separated pending replacements from approvals. Cancelled, expired and superseded attempts disappeared. The [impact tests](tests/MCPGateway.Portal.Host.Tests/OAuthTests.Impact.cs) also checked protected storage and telemetry.
+- **Status:** resolved
 
 ### R57 — Operator guidance conflicts with the named connection cutover and removal scopes
 
 - **Severity:** minor
 - **Where:** `docs/grant-storage.md:116–124`, `docs/configuration.md:340–341`, `docs/telemetry.md:62–63`
 - **Problem:** The mapping guide still promises retained grants when upgrading from client-only permissions and suggests rollback to a mapping-aware host. The named migration retires those grants and requires a compatible binary. The catalog guide directs operators to create separate backend files for two accounts. The telemetry table describes only single-client withdrawal, although portal removal also emits `Withdraw`, and suggests a disconnect affects the entire backend.
-- **Resolution:** Distinguish the mandatory offline reconnect from later mapping-only edits and state the rollback boundary. Explain separate OAuth names and prefixes under one backend versus separate backend definitions. Match the event descriptions to the actual portal, client and named-connection scopes. Verify the guidance against the migration, two-account example and emitted events.
-- **Status:** open
+- **Resolution:** Checked the [cutover and rollback guidance](docs/grant-storage.md#named-connection-cutover) against the migration and subsequent mapping changes. The [catalog guide](docs/configuration.md#catalog-limits-and-paging) explains the two-account example and independent definitions. The [telemetry guide](docs/telemetry.md) now matches both withdrawal scopes and global disconnect for one named connection.
+- **Status:** resolved
 
 ## M12 — Replica resilience and capacity
 

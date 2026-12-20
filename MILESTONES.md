@@ -4,10 +4,10 @@
 
 ## Current work
 
-- **Milestone:** M11e — Named connections and portal permissions
-- **Next action:** Reviewer: verify [R55–R57](REVIEW.md#m11e--named-connections-and-portal-permissions) and re-review M11e with spec-review.
-- **Blocker:** None for M11e re-review. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays with M12 under [B005](DECISIONS.md).
-- **Verification:** At `5167a1c`, Linux Release passed 485 tests including six new two-replica impact checks, seven schema checks, format and package checks. Docker inventory restored.
+- **Milestone:** M11f — Browser transaction isolation
+- **Next action:** Have spec-exec implement M11f and preserve [D071](DECISIONS.md) confirmation checks.
+- **Blocker:** None for M11f. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays with M12 under [B005](DECISIONS.md).
+- **Verification:** M11e passed review at `7463296`. Verified 485 Linux tests and seven schema checks. Independently passed format, 73 targeted tests and seven two-replica checks for [R55–R57](REVIEW.md#m11e--named-connections-and-portal-permissions).
 
 ## Tracking
 
@@ -33,7 +33,7 @@
 | M11c | Common Entra return and browser handoff | ✅ | ✅ | ✅ |
 | M11d | Shared backend returns and registration binding | ✅ | ✅ | ✅ |
 | M11d1 | Rename the application to MCPGateway | ✅ | ✅ | ✅ |
-| M11e | Named connections and portal permissions | ✅ | ✅ | ⬜ |
+| M11e | Named connections and portal permissions | ✅ | ✅ | ✅ |
 | M11f | Browser transaction isolation | ⬜ | ⬜ | ⬜ |
 | M11g | Database cleanup after redeployment and expiry | ⬜ | ⬜ | ⬜ |
 | M12 | Replica resilience and capacity | ✅ | ✅ | ⬜ |
