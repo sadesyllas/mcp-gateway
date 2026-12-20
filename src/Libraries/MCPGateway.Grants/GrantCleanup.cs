@@ -116,11 +116,8 @@ internal sealed class GrantCleanup(DbContextOptions<GrantDatabase> options, Time
             await using var tx = await db.Database.BeginTransactionAsync(isolation, ct);
             try
             {
-                if (revisions != null && !await db.Database.SqlQuery<bool>($"""
-                    SELECT EXISTS(SELECT FROM backend_auth.deployment
-                        WHERE generation = {revisions.Generation} AND accepted = {revisions.Accepted} AND pending IS NULL FOR SHARE) AS "Value"
-                    """).SingleAsync(ct))
-                    throw new InvalidOperationException("Retired cleanup worker.");
+                if (revisions != null)
+                    await Deployment.RequireAsync(db, revisions, ct);
                 var removed = await batch.RunAsync(db, ct);
                 await tx.CommitAsync(ct);
                 return removed;

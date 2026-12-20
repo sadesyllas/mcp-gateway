@@ -14,6 +14,7 @@ public static class GrantStorage
         var grants = graph.Portals.Values.Any(p => p.OAuth != null && p.Backends.Any(b => b.Auth is BackendAuthentication.OAuth));
         // Reconcile removals even when the final mapping disappears.
         var revisions = new MappingRevisions(graph);
+        services.AddSingleton(revisions);
         services.AddSingleton<IMappingRevisions>(revisions);
         var options = GrantDatabase.Options(connection);
         if (grants || graph.Portals.Values.Any(p => p.Backends.Any(b => b.Auth is BackendAuthentication.Headers)))

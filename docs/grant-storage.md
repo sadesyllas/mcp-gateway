@@ -219,8 +219,10 @@ publication, removing the backend definition or changing provider trust retires
 the obsolete registration. Keep the mounted secret consistent
 across replicas. Rotate it during a drained cutover and reconnect. A concurrent
 first login may need to restart after registration completes. A failed
-registration claim expires after one minute. No database lock spans the
-provider request. Successful registrations survive grant cleanup and portal
+registration claim expires after one minute. Discovery checks the accepted
+deployment before claiming and again when storing the result. A pending
+cutover or newer generation fences delayed discovery, including the first
+registration. No database lock spans the provider request. Successful registrations survive grant cleanup and portal
 logout. The offline recovery script clears them with the protected keys.
 Review obsolete registrations at the provider when changing deployments.
 

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json.Nodes;
+using MCPGateway.Backends;
 using MCPGateway.Core;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
@@ -333,6 +334,78 @@ public sealed partial class OAuthTests
         var retained = (await SearchGrant(updated).ReadAsync(Ct))!;
         Assert.Equal(live.Generation, retained.Generation);
         Assert.True(retained.Approved);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CleanupFencesDelayedDiscoveryAndRegistrationAfterEndpointChange(bool metadata)
+    {
+        BackendGraph();
+        await using var app = await StartAsync(graph, provider);
+        using var remote = new IndependentProvider();
+        remote.Attach(app);
+        var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task Hold(CancellationToken ct)
+        {
+            waiting.SetResult();
+            return release.Task.WaitAsync(ct);
+        }
+        if (metadata)
+            remote.OnMetadata = Hold;
+        else
+            remote.OnRegistration = Hold;
+        var portal = graph.Load().Portals[Host];
+        var discovery = app.Services.GetRequiredService<BackendOAuth>().DiscoverAsync(portal, portal.Backends.Single(), Ct);
+        try
+        {
+            await waiting.Task.WaitAsync(TimeSpan.FromSeconds(4), Ct);
+            await app.StopAsync(Ct);
+            graph.Edit("backends/search", b => b["endpoint"] = "https://new.example.org/mcp");
+            var publication = await PublishAsync(graph);
+            Assert.Equal(metadata ? 0L : 1L, publication["obsoleteRegistrations"]);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+        await Assert.ThrowsAsync<GrantStoreException>(() => discovery);
+        Assert.Equal(metadata ? 0 : 1, remote.Registrations);
+        Assert.Equal(0L, await Sql("SELECT count(*) FROM backend_auth.registrations"));
+        var config = graph.Load();
+        var preview = await Program.MaintainDatabaseAsync(config, graph.Secrets, config.Fingerprint, null, Ct);
+        Assert.Equal(0L, preview.Counts["obsoleteRegistrations"]);
+    }
+
+    [Fact]
+    public async Task CleanupFencesCompletionEvenWhenTheRegistrationSlotSurvives()
+    {
+        BackendGraph();
+        await using var old = await StartAsync(graph, provider);
+        var portal = graph.Load().Portals[Host];
+        var key = Configuration.BackendReturn.Key(portal, portal.Backends.Single());
+        var previous = old.Services.GetRequiredService<IBackendRegistrationStore>();
+        var attempts = 0;
+        var pending = previous.GetOrRegisterAsync(key, "binding", null, async ct =>
+        {
+            attempts++;
+            await old.StopAsync(ct);
+            Assert.Equal(0L, (await PublishAsync(graph))["obsoleteRegistrations"]);
+            return "seeded-delayed";
+        }, Ct);
+        await Assert.ThrowsAsync<GrantStoreException>(() => pending);
+        Assert.Equal(1L, await Sql("""SELECT count(*) FROM backend_auth.registrations WHERE "Payload" IS NULL"""));
+        await Sql("""UPDATE backend_auth.registrations SET "Started" = now() - interval '65 seconds' """);
+        await using var current = await StartAsync(graph, provider);
+        var storage = current.Services.GetRequiredService<IBackendRegistrationStore>();
+        Task<string> Register(CancellationToken _) => Task.FromResult("seeded-new-" + ++attempts);
+        var replacement = await storage.GetOrRegisterAsync(key, "binding", null, Register, Ct);
+        Assert.Equal("seeded-new-2", replacement.ClientId);
+        await Assert.ThrowsAsync<GrantStoreException>(() =>
+            previous.GetOrRegisterAsync(key, "other", replacement.Generation, Register, Ct));
+        Assert.Equal(replacement, await storage.GetOrRegisterAsync(key, "binding", null, Register, Ct));
+        Assert.Equal(2, attempts);
     }
 
     [Fact]
