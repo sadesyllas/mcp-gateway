@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11f — Browser transaction isolation
-- **Next action:** Implement scoped M11f guards and read-only Keep under [D071 and D072](DECISIONS.md).
+- **Next action:** Implementer: finish Linux and schema checks for M11f.
 - **Blocker:** None for M11f. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays with M12 under [B005](DECISIONS.md).
-- **Verification:** Not run for M11f.
+- **Verification:** Targeted Linux checks passed. Full verification running after final changes.
 
 ## Tracking
 
