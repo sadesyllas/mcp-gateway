@@ -1,9 +1,9 @@
 # REVIEW — open and resolved findings
 
-> **Open findings** [R63](#r63--the-mixed-load-test-overlaps-sweeps-and-misses-cleanup-failures) for M12.
-> The thirty resolved findings remain under [D040](DECISIONS.md), including [R58](#m11f--browser-transaction-isolation), closed as an accepted limitation.
+> **Open findings** [R64](#r64--the-shared-callback-test-counts-cleanup-waiters) for M12.
+> The thirty-one resolved findings remain under [D040](DECISIONS.md), including [R58](#m11f--browser-transaction-isolation), closed as an accepted limitation.
 
-**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `a7bd022`, M11g through `45f68be`, M12 through `9f433bd`
+**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `a7bd022`, M11g through `45f68be`, M12 through `e396cd6`
 **Reviewer:** Codex
 **Date:** 2026-12-20
 
@@ -274,5 +274,13 @@
 - **Severity:** major
 - **Where:** `tests/MCPGateway.Portal.Host.Tests/OAuthTests.Capacity.cs:158–160,205–210,250–254`, `tests/MCPGateway.Portal.Host.Tests/CapacityMeasurements.cs:39–55,122–140`, `docs/capacity.md:182–186,276–282`, `docs/capacity-sample.tsv`
 - **Problem:** The 12-client mixed rotation phase starts six parallel sweeps on only two workers. Each production worker awaits its previous pass. In an isolated Linux Release run, three OAuth sweeps reported `Unavailable` and 150 of 450 expired tokens remained at the drain assertion. A repeat passed with one `Unavailable` sweep counted among 120 operations. The TSV records timeouts but misses these failures because a failed store sweep returns normally. This makes the cleanup rates, drain time and error claim unreliable. The separate fault and restore checks passed. This evidence concerns the benchmark and does not establish a production cleanup defect.
-- **Resolution:** Keep at most one pass in flight per replica, including in the separate cleanup phases. Measure successful, failed and interrupted passes for each store. Preserve the seeded backlog, concurrent calls, rotation and interruption checks. Verify bounded recovery and a complete drain in repeated isolated runs and the full applicable suite. Refresh the sample and guide with the observed concurrency, failures, throughput and lag.
+- **Resolution:** Verified [D076](DECISIONS.md) and reconciled the [published reports](docs/capacity.md#cleanup-during-load-and-recovery) with the five recorded runs. Three further isolated runs completed 90 of 90 normal visits per store, drained all 15 backlogs and detected both injected failures and the interruption each time. The capacity tests also passed in the full suite. In a separate controlled check all six grant visits failed during rotation. The report credited zero complete passes and counted all 114 foreground requests. Five separately reported passes then cleared all 450 continuations.
+- **Status:** resolved
+
+### R64 — The shared callback test counts cleanup waiters
+
+- **Severity:** major
+- **Where:** `tests/MCPGateway.Portal.Host.Tests/OAuthTests.AdmissionHandoff.cs:17–30` and `OAuthTests.AdmissionGrants.cs:104–119`, introduced in M12 by `b879210` and `b57210e`.
+- **Problem:** `AdmissionBoundsSharedRoutingBeforePortalSelection` timed out in the full Linux suite before checking refusal or reuse. All 22 admission cases passed in isolation. The test locks `Interactions` and waits for exactly eight blocked sessions across the database. A controlled overlap with a real cleanup pass showed eight waiting readers plus one cleanup waiter. The helper timed out even though the next callback received 429 and the original handle worked once on the other replica. This makes the test unreliable. The observed admission behavior was correct.
+- **Resolution:** Establish that all eight callback readers are waiting independently of cleanup, for example by checking the pending read locks on `Interactions`. Exercise the overlap, verify prompt refusal with retry and privacy headers, and verify one successful exchange and rejected replay after release. Repeat the admission checks and the full applicable suite.
 - **Status:** open

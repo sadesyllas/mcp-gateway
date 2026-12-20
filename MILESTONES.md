@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M12 — Replica resilience and capacity
-- **Next action:** Reviewer: review M12 with spec-review, including [R63](REVIEW.md#r63--the-mixed-load-test-overlaps-sweeps-and-misses-cleanup-failures) under [B008](DECISIONS.md).
-- **Blocker:** None.
-- **Verification:** Linux Release, format, package checks, 544 non-browser .NET tests, [five isolated capacity and recovery runs](docs/capacity.md#cleanup-during-load-and-recovery), 17 Python tests, 7 schema checks and telemetry scan passed. [Ten browser cases](README.md#verify-from-source) deferred to M14.
+- **Next action:** Await user direction before spec-exec fixes [R64](REVIEW.md#r64--the-shared-callback-test-counts-cleanup-waiters) and requests independent review.
+- **Blocker:** [B009](DECISIONS.md) pauses AFK execution after independent review reproduced a timeout in the shared callback test.
+- **Verification:** Linux Release suite passed 543 of 544 non-browser tests. [R63](REVIEW.md#r63--the-mixed-load-test-overlaps-sweeps-and-misses-cleanup-failures) resolved. Three isolated capacity and recovery runs, all 22 isolated admission cases, stale restore, format, packages, 17 Python tests, 7 schema checks and telemetry scan passed. [Ten browser cases](README.md#verify-from-source) deferred to M14.
 
 ## Tracking
 
