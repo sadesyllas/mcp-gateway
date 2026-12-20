@@ -1,9 +1,9 @@
 # REVIEW — open and resolved findings
 
-> **Open finding** [R45](#r45--slow-grant-checks-can-occupy-every-reference-slot) for M12.
+> **Open findings** [R51–R54](#m11d1--rename-the-application-to-mcpgateway) for M11d1 and [R45](#r45--slow-grant-checks-can-occupy-every-reference-slot) for M12.
 > The seventeen resolved findings remain under [D040](DECISIONS.md).
 
-**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M12 through `718c0e9`
+**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `837f98a`, M12 through `718c0e9`
 **Reviewer:** Codex
 **Date:** 2026-12-20
 
@@ -130,6 +130,40 @@
 - **Problem:** Discovery compared the raw `revocation_endpoint` text before validating the URL. A temporary provider error could cause refresh to delete a valid grant or a new connection to replace the shared registration.
 - **Resolution:** Verified [D062](DECISIONS.md) on two replicas. Empty, foreign and query-bearing revocation URLs stopped connection and refresh before submission. The registration, grant version and approval survived. Restoring the original metadata allowed one refresh with the existing client. A valid endpoint change still required reconnection. The [recovery guide](docs/interactive.md#refresh-and-recovery) covers both outcomes.
 - **Status:** resolved
+
+## M11d1 — Rename the application to MCPGateway
+
+### R51 — Losing a project ID can select a new database with overridden secrets
+
+- **Severity:** major
+- **Where:** `scripts/local_https.py:127–136,205–213,251–255`, `tests/https/profile_test.py:123–136`
+- **Problem:** The missing-ID guard looks only under `DEPLOYMENT/secrets`. In an existing temporary legacy home with `SECRET_DIR` pointing to `server-files`, removing just the project file let `prepare`, `validate` and `up --deployment` each write a new ID under either variable prefix. A Docker stub observed startup targeting a new project, which would leave the original PostgreSQL volume behind. The default directory stopped safely.
+- **Resolution:** Reject ambiguous project creation before any write or Compose invocation with either prefix and the effective database mount. Test a lost ID with the documented path overrides and verify the restored ID reuses the original volume. Keep deliberate fresh projects possible, including the Cloudflare and Atlassian trials that explicitly share existing secret mounts. Document any necessary selection step.
+- **Status:** open
+
+### R52 — An existing direct stack with an override file goes undetected
+
+- **Severity:** major
+- **Where:** `scripts/compose.py:14–31,42–45`, `docs/rename.md:85–102`
+- **Problem:** On Colima, starting the M11d PostgreSQL service in an unrelated folder with a standard `compose.override.yaml` recorded both files in `ConfigFiles`. The launcher ignored this comma-separated entry, silently selecting the empty default project both before and after a folder move. A subsequent startup could create a second database. Explicit project selection retained the original row and volume.
+- **Resolution:** Recognize a possible existing direct project with multiple Compose files and require disambiguation before falling back to a fresh stack. Preserve the intended override or document explicit file selection. Verify both folder locations, a preserved PostgreSQL row and volume, and separation from the known HTTPS stacks.
+- **Status:** open
+
+### R53 — Explicit private paths can bypass the project collision check
+
+- **Severity:** major
+- **Where:** `scripts/local_profile.py:30–49`, `scripts/local_https.py:139–149,218–222`
+- **Problem:** With both roots present, setting `LOCAL_DIR` and `TLS_DIR` to the new installation allows private operations but leaves the controlled comparison path in the old home. For identical private and controlled project IDs in the selected new home, a Docker stub received `down --volumes` for their shared project. Selecting the same installation via `HOME_DIR` correctly refused. The private command could discard the controlled database.
+- **Resolution:** Check the selected private project against the relevant controlled project before any mutation or teardown. Test both directory prefixes with ambiguous homes, equal and distinct IDs, and explicit home selection. A collision must leave both profiles and tunnels untouched and never invoke Compose.
+- **Status:** open
+
+### R54 — The validation example can check the wrong Compose project
+
+- **Severity:** minor
+- **Where:** `docs/configuration.md:78–83`, `docs/rename.md:95–100`
+- **Problem:** The validation example uses raw `docker compose exec`. For an M11d project reused automatically by the launcher, raw Compose selected `mcp-gateway` and `ps` missed the original running PostgreSQL service. The same selection for `exec` can fail or validate an unrelated deployment.
+- **Resolution:** Use the same project and variable selection for validation as for startup. Exercise the documented command against a fresh stack and an implicitly adopted M11d stack.
+- **Status:** open
 
 ## M12 — Replica resilience and capacity
 
