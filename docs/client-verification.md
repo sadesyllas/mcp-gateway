@@ -166,14 +166,17 @@ matching browser return in `--no-browser` mode. No model turn ran.
 | --- | --- |
 | CPython 3.14.6 standard library, MCP 2026-07-28 | Skip returned an empty list. Connecting with Minimal returned the exact three allowed tools and one successful read-only call. Keep returned the same list. |
 | Codex CLI 0.172.0 | Skip returned OAuth status with zero tools. After approval of the existing connection, app-server verified the exact list and one successful `cf__whoami` call. |
-| Claude Code 2.1.332 | After Skip, `mcp get` reported Connected. The portal recorded a successful list without access to the backend. |
+| Claude Code 2.1.332 | After Skip, `mcp get` reported Connected. The portal recorded a successful list without access to the backend. After approval, both backend discovery and listing succeeded. The command showed no catalog contents and did not invoke a tool. |
 
 The CLI status commands did not report the negotiated protocol. See the
 [isolated matrix](#isolated-workload-matrix) for the versions observed in
 controlled sessions. The first paired logins finished sequentially. A
 second unused Claude login timed out while waiting for the browser.
-Overlapping sign-ins, Claude approval and the grant lifecycle checks
-remain outstanding.
+On the next attempt both tabs completed their Entra callbacks before
+either client finished. Claude approval and Finish completed first.
+Python Keep and Finish then returned the exact filtered list. Each client
+received its own return. Neither required a new Cloudflare authorization
+or triggered refresh. The grant lifecycle checks remain outstanding.
 
 ## Controlled evidence on 2026-12-18
 
