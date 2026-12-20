@@ -28,7 +28,7 @@ internal sealed class OAuthStore(DbContextOptions<OAuthStore> options) : DbConte
     internal static bool IsUnavailable(Exception? error)
     {
         for (; error is not null; error = error.InnerException)
-            if (error is DbException or DbUpdateException or TimeoutException or OperationCanceledException)
+            if (error is MCPGateway.Core.GrantStoreException or DbException or DbUpdateException or TimeoutException or OperationCanceledException)
                 return true;
         return false;
     }

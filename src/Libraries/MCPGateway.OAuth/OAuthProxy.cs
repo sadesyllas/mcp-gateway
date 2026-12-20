@@ -177,7 +177,8 @@ public static class OAuthProxy
 
     internal static IDataProtectionBuilder AddProtectedStore(IServiceCollection services, OAuthCredentials credentials)
     {
-        services.AddDbContext<OAuthStore>(options => options.UseNpgsql(credentials.RuntimeConnection)
+        services.AddDbContext<OAuthStore>((provider, options) => options.UseNpgsql(credentials.RuntimeConnection)
+            .AddInterceptors(provider.GetServices<DbConnectionInterceptor>())
             .LogTo((id, _) => id == RelationalEventId.CommandExecuted || id == RelationalEventId.CommandError ||
                 id == RelationalEventId.CommandCanceled || id == RelationalEventId.ConnectionError, ObserveStore));
         // M11d key-ring discriminator. Changing it invalidates existing protected records.

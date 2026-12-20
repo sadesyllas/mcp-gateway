@@ -1,6 +1,8 @@
 using MCPGateway.Configuration;
 using MCPGateway.Core;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace MCPGateway.Grants;
@@ -16,7 +18,11 @@ public static class GrantStorage
         var revisions = new MappingRevisions(graph);
         services.AddSingleton(revisions);
         services.AddSingleton<IMappingRevisions>(revisions);
-        var options = GrantDatabase.Options(connection);
+        var guard = new DeploymentGuard(connection, revisions);
+        services.AddSingleton<IHostedService>(_ => guard);
+        services.AddSingleton<DbConnectionInterceptor>(guard);
+        var options = new DbContextOptionsBuilder<GrantDatabase>(GrantDatabase.Options(connection))
+            .AddInterceptors(guard).Options;
         if (grants || graph.Portals.Values.Any(p => p.Backends.Any(b => b.Auth is BackendAuthentication.Headers)))
         {
             services.AddSingleton(options);

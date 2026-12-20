@@ -394,6 +394,21 @@ Arrange any audit retention separately.
 
 ## Recovery
 
+A live interactive host keeps a dedicated session with a shared publication
+lock. Before opening runtime connections to either store it checks that
+session and the accepted deployment generation. If the session is lost,
+the replica discards stale connectors in its runtime pool and reacquires
+the shared lock. It must confirm the same generation with no pending
+publication before becoming ready or resuming database work. The check
+never repeats a provider request. Direct-only deployments need no lock.
+
+After a routine interruption with no data loss, confirm readiness and
+test reference access on every replica. If publication ran while a replica
+was disconnected, keep that replica out of service. Complete any pending
+publication and restart with the accepted configuration, even if the new
+graph matches the previous one. Always fence disconnected replicas before
+maintenance. Their missing locks alone cannot prove a drain.
+
 If a restore or failover could have lost acknowledged changes, keep traffic
 closed. Stop all writers and fence the former primary. Restore in isolation.
 Verify that the target is the designated writable primary. A successful

@@ -84,6 +84,70 @@ public sealed partial class OAuthTests
     }
 
     [Fact]
+    public async Task CleanupBothHostsRecoverTheirPublicationLocksBeforeServingAgain()
+    {
+        var config = graph.Load();
+        Task Probe() => Program.MaintainDatabaseAsync(config, graph.Secrets, config.Fingerprint, null, Ct);
+        var token = await Redeem(first, await Code());
+        await Assert.ThrowsAsync<InvalidOperationException>(Probe);
+        await DisableDatabaseAsync();
+        await Both(token, HttpStatusCode.ServiceUnavailable);
+        await Both(provider.AccessToken!, HttpStatusCode.OK);
+        await database.AllowConnectionsAsync(db.Database, true, Ct);
+
+        // A request can be the first indication of recovery, before readiness runs.
+        await Both(token, HttpStatusCode.OK);
+        await Assert.ThrowsAsync<InvalidOperationException>(Probe);
+
+        // Lose just the two lease sessions. Readiness alone must restore both,
+        // even with healthy pooled connections available for ordinary queries.
+        Assert.Equal(2L, await Sql("""
+            SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND mode = 'ShareLock'
+                AND database = (SELECT oid FROM pg_database WHERE datname=current_database())
+                AND objid = 112444 AND granted AND pg_terminate_backend(pid, 2000)
+            """));
+        foreach (var client in new[] { first, second })
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health/ready", Ct)).StatusCode);
+        await one.StopAsync(Ct);
+        await Assert.ThrowsAsync<InvalidOperationException>(Probe);
+        await two.StopAsync(Ct);
+        Assert.Equal(0L, (await PublishAsync(graph))["retiredTokens"]);
+    }
+
+    [Fact]
+    public async Task CleanupDisconnectedReplicasRejectPendingAndSupersededDeployments()
+    {
+        var config = graph.Load();
+        var token = await Redeem(first, await Code());
+        await DisableDatabaseAsync();
+        await database.AllowConnectionsAsync(db.Database, true, Ct);
+        await Sql("""
+            INSERT INTO backend_auth.continuations ("Id","Payload","ExpiresAt")
+            VALUES ('new','seeded',now()-interval '1 minute')
+            """);
+        var plan = await Program.MaintainDatabaseAsync(config, graph.Secrets, config.Fingerprint, null, Ct);
+        await using (var tx = await db.BeginTransactionAsync(Ct))
+        {
+            await Sql("""SELECT "Id" FROM backend_auth.continuations FOR UPDATE""");
+            await Assert.ThrowsAsync<Npgsql.PostgresException>(() =>
+                Program.MaintainDatabaseAsync(config, graph.Secrets, config.Fingerprint, plan.Receipt, Ct));
+            await tx.RollbackAsync(Ct);
+        }
+        async Task Rejected()
+        {
+            await Both(token, HttpStatusCode.ServiceUnavailable);
+            foreach (var client in new[] { first, second })
+                Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.GetAsync("/health/ready", Ct)).StatusCode);
+        }
+        await Rejected();
+        await PublishAsync(graph);
+        await Rejected();
+        await using var current = await StartAsync(graph, provider);
+        using var client = Http(current);
+        await List(client, token, HttpStatusCode.OK);
+    }
+
+    [Fact]
     public async Task CleanupPublicationRequiresDrainMatchingPrimaryAndCompleteGraph()
     {
         var before = graph.Load();

@@ -104,8 +104,11 @@ does not make the host unready. A schema outage or an exhausted pool
 can remove all replicas from normal ingress, even if a direct JWT and a
 fixed backend can still work on an individual replica.
 
-After a database interruption expect stale pooled connections to fail
-until discarded. Check readiness and both authentication paths on each
+Budget one dedicated publication session in addition to the runtime pool
+per interactive replica. A short query on that session checks the accepted
+generation before each runtime connection opens. After an interruption,
+[lock recovery](grant-storage.md#recovery) must succeed before the replica
+resumes database work. Check readiness and both authentication paths on each
 replica. For possible data loss, follow [offline recovery](grant-storage.md#recovery)
 before reconnecting any writers. During shutdown remove the replica from
 ingress, allow routes to converge, then signal termination. The host

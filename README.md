@@ -51,6 +51,8 @@ ingress trust and [direct authentication](docs/configuration.md#direct-entra-acc
 The local Compose stack starts PostgreSQL alongside the portal. The sample configuration is direct-only.
 Interactive portals use PostgreSQL to share OAuth state and [protected backend grants](docs/grant-storage.md).
 [Idle cleanup](docs/grant-storage.md#idle-cleanup) runs across both stores.
+After an interruption, [database recovery](docs/grant-storage.md#recovery)
+checks the publication lock and accepted generation before resuming database work.
 See [replica limits and failure handling](docs/capacity.md) for admission,
 timeouts, readiness and drain behavior.
 The portal writes structured audit events and keeps framework request logging

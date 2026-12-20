@@ -11,35 +11,18 @@ internal sealed class GrantCleanup(DbContextOptions<GrantDatabase> options, Time
     PortalConfiguration? graph = null, IHostApplicationLifetime? lifetime = null) : BackgroundService
 {
     internal const int BatchSize = 100;
-    private GrantDatabase? lease;
-
-    public override async Task StopAsync(CancellationToken cancellationToken)
-    {
-        await base.StopAsync(cancellationToken);
-        if (lease != null)
-            await lease.DisposeAsync();
-    }
-
-    public override void Dispose()
-    {
-        base.Dispose();
-        lease?.Dispose();
-    }
 
     public override async Task StartAsync(CancellationToken cancellationToken)
     {
         try
         {
             await using var db = new GrantDatabase(migration ?? options);
-            lease = await DeploymentLease.AcquireAsync(db.Database.GetConnectionString()!, false, cancellationToken);
             await db.Database.MigrateAsync(cancellationToken);
             if (revisions != null)
                 await revisions.InitializeAsync(db, cancellationToken);
         }
         catch (Exception e)
         {
-            if (lease != null)
-                await lease.DisposeAsync();
             if (e is OperationCanceledException)
                 throw;
             throw new InvalidOperationException("Backend store setup failed.");
