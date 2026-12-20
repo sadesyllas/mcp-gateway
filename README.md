@@ -54,7 +54,11 @@ Interactive portals use PostgreSQL to share OAuth state and [protected backend g
 After an interruption, [database recovery](docs/grant-storage.md#recovery)
 checks the publication lock and accepted generation before resuming database work.
 See [replica limits and failure handling](docs/capacity.md) for admission,
-timeouts, readiness and drain behavior.
+timeouts, readiness and drain behavior. On a portal with OAuth backends,
+eight interactive exchanges can run per replica. Finish and Cancel share
+capacity with connection management. A busy portal can return HTTP 429
+before consuming a form, callback or code. Observe `Retry-After` and
+the original expiry. A refused sign-out or revocation is incomplete.
 The portal writes structured audit events and keeps framework request logging
 disabled. See [telemetry](docs/telemetry.md) to enable OTLP logs, traces and
 metrics and configure safe ingress logging.

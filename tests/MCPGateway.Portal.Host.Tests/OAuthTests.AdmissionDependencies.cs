@@ -100,7 +100,7 @@ public sealed partial class OAuthTests
     }
 
     [Theory]
-    [InlineData("/authorize", 16)]
+    [InlineData("/authorize", 8)]
     [InlineData(BackendForm, 4)]
     public async Task AdmissionRefusalsProtectCallbacksBeforeReadingOrConsumingState(string blockedPath, int count)
     {

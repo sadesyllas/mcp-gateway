@@ -23,10 +23,9 @@ internal sealed class Admission(IHostApplicationLifetime lifetime) : IDisposable
             QueueLimit = 0
         });
 
-    private readonly PartitionedRateLimiter<string> requests = PartitionedRateLimiter.CreateChained(
-        PartitionedRateLimiter.Create<string, string>(id => Starts(id, 2400)),
-        PartitionedRateLimiter.Create<string, string>(id => Concurrent(id, 64)),
-        PartitionedRateLimiter.Create<string, int>(_ => Concurrent(0, 128)));
+    private readonly PartitionedRateLimiter<string> starts =
+        PartitionedRateLimiter.Create<string, string>(id => Starts(id, 2400));
+    private readonly PartitionedRateLimiter<string> requests = Limits(64, 128);
 
     private static PartitionedRateLimiter<string> Limits(int perPortal, int total) =>
         PartitionedRateLimiter.CreateChained(
@@ -36,6 +35,7 @@ internal sealed class Admission(IHostApplicationLifetime lifetime) : IDisposable
     private readonly PartitionedRateLimiter<string> sharedReturns = Limits(8, 8);
     private readonly PartitionedRateLimiter<string> store = Limits(32, 64);
     private readonly PartitionedRateLimiter<string> interactive = Limits(16, 32);
+    private readonly PartitionedRateLimiter<string> managedInteractive = Limits(8, 16);
     private readonly PartitionedRateLimiter<string> decisions = Limits(4, 8);
     private readonly PartitionedRateLimiter<string> management = Limits(4, 8);
     private readonly PartitionedRateLimiter<string> direct = Limits(32, 64);
@@ -107,30 +107,37 @@ internal sealed class Admission(IHostApplicationLifetime lifetime) : IDisposable
             }
         }
         var portal = http.Features.GetRequiredFeature<PortalDefinition>();
-        using var request = requests.AttemptAcquire(portal.Id);
-        if (!request.IsAcquired)
+        using var start = starts.AttemptAcquire(portal.Id);
+        if (!start.IsAcquired)
         {
             Reject(http);
             return;
         }
-        // Use the authentication scheme selector itself. A browser route always goes
-        // through its own gate even if an untrusted request also presents a bearer.
+        // Acquire the narrower gates first. Rejected browser bursts must not
+        // borrow the last store slots, even while unwinding a failed admission.
         var browser = route is not (null or Operation.Discovery);
-        var reference = ReferenceBearer.Select(http) != null;
-        using var database = browser || reference ? store.AttemptAcquire(portal.Id) : null;
-        using var login = browser ? interactive.AttemptAcquire(portal.Id) : null;
-        // A wizard step can touch more than one backend. Reserve before consuming
-        // state and through the next page, including any grant reads it performs.
-        // Even with 16 MCP operations and four eligibility probes stalled on one
-        // backend, at most eight more store slots per portal can stall with them.
-        using var wizard = browser && BackendWizard.Enabled(portal) ? route switch
+        var managed = browser && BackendWizard.Enabled(portal);
+        using var wizard = managed ? route switch
         {
             Operation.Link => decisions.AttemptAcquire(portal.Id),
             Operation.Callback when OAuthEndpoints.IsBackendReturn(http.Request) => decisions.AttemptAcquire(portal.Id),
-            Operation.Callback or Operation.Connections => management.AttemptAcquire(portal.Id),
+            Operation.Finish or Operation.Callback or Operation.Connections => management.AttemptAcquire(portal.Id),
             _ => null
         } : null;
-        if (database is { IsAcquired: false } || login is { IsAcquired: false } || wizard is { IsAcquired: false })
+        // Count all interactive routes, including indirect waits during issuance,
+        // redemption and revocation. A backend can hold another 16 MCP operations
+        // and four eligibility checks. Leave at least four of 32 for other references.
+        using var actions = managed ? managedInteractive.AttemptAcquire(portal.Id) : null;
+        using var login = browser ? interactive.AttemptAcquire(portal.Id) : null;
+        if (wizard is { IsAcquired: false } || actions is { IsAcquired: false } || login is { IsAcquired: false })
+        {
+            Reject(http);
+            return;
+        }
+        var reference = ReferenceBearer.Select(http) != null;
+        using var database = browser || reference ? store.AttemptAcquire(portal.Id) : null;
+        using var request = requests.AttemptAcquire(portal.Id);
+        if (database is { IsAcquired: false } || !request.IsAcquired)
         {
             Reject(http);
             return;
@@ -181,10 +188,12 @@ internal sealed class Admission(IHostApplicationLifetime lifetime) : IDisposable
         sharedReturns.Dispose();
         callers.Dispose();
         direct.Dispose();
+        managedInteractive.Dispose();
         management.Dispose();
         decisions.Dispose();
         interactive.Dispose();
         store.Dispose();
+        starts.Dispose();
         requests.Dispose();
     }
 }

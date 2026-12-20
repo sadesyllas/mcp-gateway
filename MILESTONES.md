@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M12 — Replica resilience and capacity
-- **Next action:** Implement the revised [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) admission bounds and measure both cleanup workloads under contention.
+- **Next action:** Finish M12 verification and publish the isolated capacity and recovery samples.
 - **Blocker:** None.
-- **Verification:** Earlier capacity results predate named connections, revised locking and cleanup. Rerun M12 verification.
+- **Verification:** Linux Release admission checks and both isolated two-replica matrices passed. Aggregate and routing checks added for the full rerun.
 
 ## Tracking
 

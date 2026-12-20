@@ -16,14 +16,15 @@ fleet-wide quota. Allow for uneven balancing, the sum of pool sizes across
 replicas and a restart resetting local rate counters. Use an ingress limit
 for a fleet-wide quota. Size PostgreSQL and the backend services separately.
 
-| Applied in order | Limit per replica |
+| Resource | Limit per replica |
 | --- | --- |
 | Valid routed request | 1 MiB request body. Each portal admits up to 2,400 starts per one-second fixed window, including attempts later refused. |
 | Entra and backend return and handoff routing | Eight concurrent lookups before portal selection. No handle is consumed until the originating portal also admits the request. |
 | Concurrent requests | 64 per configured portal, 128 total |
 | Interactive routes and reference validation | 32 per portal and 64 total before authentication, reserving room for direct traffic |
 | Interactive OAuth routes | Within the preceding limit, 16 per portal and 32 total across authorization, connection, callback, token and revocation routes |
-| Browser routes on portals with managed backends | Within interactive routes, four per portal and eight total for backend decisions, backend callbacks, handoffs and receipts combined. A separate four per portal and eight total cover connection management and Entra callbacks. |
+| Interactive routes on portals with managed backends | Within the preceding limit, eight per portal and 16 total for all such portals. Includes authorization, token redemption and revocation. |
+| Browser routes on portals with managed backends | Within those eight, four per portal and eight total for backend decisions, backend callbacks, handoffs and receipts combined. A separate four per portal and eight total cover Finish and Cancel, connection management, sign-out, Entra callbacks and their handoffs. |
 | Direct MCP authentication | 32 per portal and 64 total until authorization completes. Tool processing releases this reservation. |
 | Authorized MCP principal | 200 starts per one-second fixed window and 8 concurrent per portal, shared across clients of the same identity |
 | Optional direct browser handoff | 16 concurrent writes. Skip immediately when full. |
@@ -43,14 +44,26 @@ its limit across backend IDs. A user can receive 429 even if their own
 backend is healthy. Refusal leaves the form or callback available until
 its original expiry, subject to normal checks.
 
-One stalled backend can directly occupy up to 16 MCP operations, four
-extra eligibility checks and eight managed browser requests per portal
-or 16 per replica. These groups account for up to 28 of the 32 shared
-slots per portal and 36 of 64 per replica. **Finish** still uses the
-interactive limit outside the two managed browser groups. These counts
-do not establish a reservation for independent reference traffic under
-mixed load. Additional waits and PostgreSQL pool exhaustion can affect
-other clients.
+A single stalled backend ID can occupy up to 16 MCP operations plus
+four eligibility probes across all mappings, names and bearer types.
+Even if every one of those 20 requests uses a reference on the same
+managed portal, all interactive work together can add at most eight.
+**At least four of 32 store slots remain available** for unrelated
+reference work, including discovery, fixed calls and other managed
+backends. Across the replica, the same backend plus interactive work
+on managed portals can use 36 of 64. Including interactive traffic on
+other portals brings the maximum to 52, leaving 12. These bounds cover
+one stalled backend ID. Multiple IDs, other simultaneous MCP traffic,
+caller or rate limits, or insufficient PostgreSQL capacity can still
+limit service. Admission slots do not reserve database connections.
+
+The host applies browser limits before store admission. On a shared
+callback host it first uses one of eight routing slots to read the
+protected return, then checks the originating portal before consuming
+it. A refused sign-in, redemption or revocation also receives 429 and
+`Retry-After: 1`. The client can submit a fresh request after the delay
+if the code or form is still valid. Treat a refused revocation as
+incomplete. Never automatically repeat a dispatched request.
 
 [Browser transactions](grant-storage.md#concurrent-browser-actions)
 acquire a shared sign-out guard only after staging grant changes or code
@@ -283,6 +296,26 @@ receive 429 with retry guidance. Readiness, reference discovery, direct
 and reference fixed calls and an independent managed call all succeed.
 After release each managed call runs once, each expired grant refreshes
 once and a refused browser form succeeds once.
+
+The [Finish tests](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.AdmissionFinish.cs)
+lock four grant rows while four Keep actions and 16 managed calls wait
+on one replica. They submit 12 Finish forms, three per owner, for the
+same owners and then different owners. With only grants locked, Finish
+can complete during the stall. With code insertion blocked as well,
+four submissions reach issuance and eight promptly receive 429.
+Independent discovery, direct and reference fixed calls, a different
+managed call, partial lists and readiness still work. Refused forms
+can complete once on the other replica. The gate tests also check the
+28-slot and 52-slot arithmetic with held admissions across portals.
+
+The [shared callback test](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.AdmissionHandoff.cs)
+blocks a connection shared by two portals. During the wait, one host
+refuses sign-out, provider callbacks, browser handoffs and a receipt.
+The second host accepts those handles once. One direct call reaches
+the backend after release, and sign-out revokes the selected session.
+These contention tests use the driver's default pool in a shared test
+process and two dedicated publication sessions. They do not establish
+a minimum pool size.
 
 All four storage failures made the affected replicas unready while liveness
 continued. The isolation checks deliberately addressed those hosts in the

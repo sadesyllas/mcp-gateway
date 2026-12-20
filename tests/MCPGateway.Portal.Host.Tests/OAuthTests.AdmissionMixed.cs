@@ -8,6 +8,31 @@ namespace MCPGateway.Portal.Host.Tests;
 
 public sealed partial class OAuthTests
 {
+    private void AddHealthyBackend()
+    {
+        File.Copy(Path.Combine(graph.Root, "backends/search.json"), Path.Combine(graph.Root, "backends/healthy.json"));
+        graph.Edit("backends/healthy", b =>
+        {
+            b["id"] = "healthy";
+            b["code"] = "healthy";
+            b["endpoint"] = "https://healthy.example.org/mcp";
+            b["auth"]!["issuer"] = "https://healthy.example.org";
+        });
+        graph.Edit("portals/atlassian-mcp", p => p["backends"]!.AsArray().Add("healthy"));
+    }
+
+    private static async Task AssertRefused(Task<HttpResponseMessage> request)
+    {
+        using var response = await request.WaitAsync(TimeSpan.FromSeconds(2), Ct);
+        Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+        Assert.Equal(TimeSpan.FromSeconds(1), response.Headers.RetryAfter?.Delta);
+        Assert.True(response.Headers.CacheControl!.NoStore);
+        Assert.Equal("no-referrer", Assert.Single(response.Headers.GetValues("Referrer-Policy")));
+        Assert.False(response.Headers.Contains("Set-Cookie"));
+        Assert.Null(response.Headers.Location);
+        Assert.Empty(await response.Content.ReadAsByteArrayAsync(Ct));
+    }
+
     [Theory]
     [InlineData(true, true)]
     [InlineData(true, false)]
@@ -33,15 +58,7 @@ public sealed partial class OAuthTests
             b["auth"]!["registration"] = "preRegistered";
             b["auth"]!["clientId"] = "controlled-client";
         });
-        File.Copy(Path.Combine(graph.Root, "backends/search.json"), Path.Combine(graph.Root, "backends/healthy.json"));
-        graph.Edit("backends/healthy", b =>
-        {
-            b["id"] = "healthy";
-            b["code"] = "healthy";
-            b["endpoint"] = "https://healthy.example.org/mcp";
-            b["auth"]!["issuer"] = "https://healthy.example.org";
-        });
-        graph.Edit("portals/atlassian-mcp", p => p["backends"]!.AsArray().Add("healthy"));
+        AddHealthyBackend();
 
         var clock = new RefreshClock();
         using var oauth = new IndependentProvider { Refresh = _ => Task.FromResult(Refreshed()) };
@@ -118,16 +135,7 @@ public sealed partial class OAuthTests
                 browser = Browser();
             await (grantLock ? WaitForGrantLocksAsync(20) : follow.FullAsync());
 
-            async Task Refused((string Cookies, string Csrf) page)
-            {
-                using var response = await Choose(client, page, action);
-                Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
-                Assert.Equal(TimeSpan.FromSeconds(1), response.Headers.RetryAfter?.Delta);
-                Assert.True(response.Headers.CacheControl!.NoStore);
-                Assert.Equal("no-referrer", Assert.Single(response.Headers.GetValues("Referrer-Policy")));
-                Assert.False(response.Headers.Contains("Set-Cookie"));
-            }
-            await Task.WhenAll(pages.Skip(4).Select(Refused)).WaitAsync(TimeSpan.FromSeconds(2), Ct);
+            await Task.WhenAll(pages.Skip(4).Select(page => AssertRefused(Choose(client, page, action))));
             await Independent().WaitAsync(TimeSpan.FromSeconds(2), Ct);
             Assert.Empty(oauth.Submitted);
             Assert.DoesNotContain(target.Calls, message => message.Host == "search.example.org");
