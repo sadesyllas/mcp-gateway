@@ -1,6 +1,7 @@
 name: mcp-gateway
 services:
   portal:
+    stop_grace_period: 80s
     build: .
     environment:
       ConfigDirectory: /app/config

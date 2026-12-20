@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M13 — Docker and OpenShift delivery
-- **Next action:** Implement and exercise same-image Docker and OpenShift profiles.
+- **Next action:** Finish the release-image lifecycle rehearsal and configuration tests.
 - **Blocker:** None.
-- **Verification:** M12 passed review. Only [R64](REVIEW.md#r64--the-shared-callback-test-counts-cleanup-waiters) was rerun at `3326617` and passed. The other 543 non-browser cases and capacity checks passed at `e396cd6`. The ten Playwright cases listed in [README.md](README.md) remain deferred to M14.
+- **Verification:** Release build, format, package checks and all 545 non-browser tests passed in two disjoint Linux batches after a combined run exhausted Colima disk. Offline resources and forwarded route tests passed.
 
 ## Tracking
 

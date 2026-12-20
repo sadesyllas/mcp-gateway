@@ -1,0 +1,11 @@
+# Merge last for the live HTTPS profile during the certificate overlap.
+services:
+  portal:
+    secrets:
+      - oauth_signing_previous.pfx
+      - oauth_encryption_previous.pfx
+secrets:
+  oauth_signing_previous.pfx:
+    file: ${MCPGATEWAY_SECRET_DIR:-${MCPKOSKINO_SECRET_DIR:-${MCPGATEWAY_LOCAL_DIR:-${MCPKOSKINO_LOCAL_DIR:?}}/secrets}}/oauth_signing_previous.pfx
+  oauth_encryption_previous.pfx:
+    file: ${MCPGATEWAY_SECRET_DIR:-${MCPKOSKINO_SECRET_DIR:-${MCPGATEWAY_LOCAL_DIR:-${MCPKOSKINO_LOCAL_DIR:?}}/secrets}}/oauth_encryption_previous.pfx

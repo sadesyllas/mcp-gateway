@@ -387,6 +387,10 @@ fresh list.
 
 ## OpenShift file mounts
 
+For the complete [versioned OpenShift deployment](deployment.md#openshift),
+including ingress, maintenance Jobs and rotation, use the root Kustomization.
+The following fragment illustrates just the empty-backend case.
+
 This [mount example](openshift-mounts.yaml) uses the normal image with
 [projected volumes](https://kubernetes.io/docs/concepts/storage/projected-volumes/).
 It shows the file wiring only. Use an existing namespace with an approved

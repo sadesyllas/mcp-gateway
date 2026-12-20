@@ -1,0 +1,54 @@
+# Merge with compose.yaml in a fresh, disposable project. No host ports.
+services:
+  fixtures:
+    build: deploy/docker
+    volumes:
+      - ./deploy/graph:/source:ro
+      - ./config/examples:/examples:ro
+      - graph:/graph
+      - files:/files
+      - database:/database
+      - certificate:/certificate
+  postgres:
+    depends_on:
+      fixtures:
+        condition: service_completed_successfully
+    environment:
+      POSTGRES_PASSWORD_FILE: /database/password
+    secrets: !override []
+    volumes:
+      - database:/database:ro
+      - ./deploy/docker/init.sql:/docker-entrypoint-initdb.d/gateway.sql:ro
+      - data:/var/lib/postgresql
+  portal:
+    user: "1000980001:0"
+    read_only: true
+    cap_drop: [ALL]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    environment:
+      ConfigDirectory: /etc/mcpgateway/graph
+      SecretDirectory: /var/run/mcpgateway/credentials
+      ASPNETCORE_HTTPS_PORTS: 8443
+      Kestrel__Certificates__Default__Path: /var/run/mcpgateway/credentials/portal.pfx
+    ports: !override []
+    volumes: !override
+      - graph:/etc/mcpgateway/graph:ro
+      - files:/var/run/mcpgateway/credentials:ro
+    secrets: !override []
+  probe:
+    profiles: [checks]
+    build: deploy/docker
+    command: [probe]
+    volumes:
+      - certificate:/certificate:ro
+volumes:
+  graph:
+  files:
+  database:
+  data:
+  certificate:
+networks:
+  default:
+    internal: true
+secrets: !override {}

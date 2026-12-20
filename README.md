@@ -78,8 +78,10 @@ portal-specific callbacks, follow the [registration cutover](docs/grant-storage.
 Follow the [offline cutover](docs/grant-storage.md#disable-the-last-interactive-portal)
 before disabling the last interactive portal.
 The [private environment](docs/local-https.md#private-local-environment) guide
-covers migration and hidden credential prompts. The [OpenShift mount example](docs/configuration.md#openshift-file-mounts)
-uses the same image and independent application paths.
+covers migration and hidden credential prompts. For [OpenShift deployment](docs/deployment.md#openshift), render the versioned
+ConfigMap, Vault references, restricted Deployment and separate TLS Routes.
+Read the [offline upgrade and rotation procedure](docs/deployment.md#change-a-deployment)
+before switching writers or credentials.
 
 ## Choose the tools for each portal
 
@@ -109,7 +111,16 @@ changes allow fresh approval of a still usable grant without provider login.
 
 ## Start with Docker Compose
 
-For a fresh stack, use Python 3 and Docker Compose. From the repository
+For a **Docker-only interactive setup**, follow the [disposable Compose
+quick start](docs/deployment.md#docker-only). It uses the release image,
+two local HTTPS names and a dedicated PostgreSQL database. The internal
+probe stops before external sign-in. No host ports or trust changes are
+needed. [Live HTTPS](docs/deployment.md#live-compose) requires your own
+provider registrations, DNS and credentials.
+
+### Direct-only example
+
+For a fresh direct stack, use Python 3 and Docker Compose. From the repository
 root, create a disposable PostgreSQL password and example
 search credential. Compose mounts the examples and each service's own secrets.
 Docker builds the portal with its own .NET SDK.

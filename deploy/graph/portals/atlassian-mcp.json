@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "id": "atlassian-mcp",
+  "hosts": ["atlassian-mcp.mcpkoskino.test"],
+  "origin": "https://atlassian-mcp.mcpkoskino.test",
+  "apiAudiences": ["55555555-5555-4555-8555-555555555555"],
+  "policy": "local",
+  "backends": [
+    "cloudflare",
+    {"backend": "cloudflare", "connection": "work", "prefix": "office", "allow": ["docs"]}
+  ],
+  "oauth": {
+    "clientId": "44444444-4444-4444-8444-444444444444",
+    "clientSecret": "entra_proxy_secret",
+    "audience": "55555555-5555-4555-8555-555555555555",
+    "applicationIdUri": "api://55555555-5555-4555-8555-555555555555",
+    "scopes": ["mcp.access"],
+    "clients": [
+      { "id": "cli", "registration": "preRegistered", "redirectUris": ["http://127.0.0.1/return"] }
+    ]
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "callbackOrigin": "https://auth.mcpkoskino.test",
+  "trustedProxies": ["192.0.2.10"]
+}

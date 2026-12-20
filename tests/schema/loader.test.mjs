@@ -19,7 +19,7 @@ function fixture(t) {
         'import sys, pathlib, local_https; local_https.prepare_credentials(pathlib.Path(sys.argv[1]))', secrets],
         { cwd: join(root, 'scripts') });
     const seed = 'seeded-schema-test';
-    for (const name of ['proxy_secret', 'east_proxy_secret', 'search_token'])
+    for (const name of ['proxy_secret', 'entra_proxy_secret', 'east_proxy_secret', 'search_token'])
         writeFileSync(join(secrets, name), seed);
     writeFileSync(join(secrets, 'oauth_database'), 'Host=unused.invalid;Password=' + seed);
 
@@ -71,6 +71,18 @@ test('validate both graphs, each standalone backend and guide fragments in conte
         writeFileSync(join(graph, file), JSON.stringify(value));
     }
     validate('definitions named defaults', true);
+});
+
+test('the shared Compose and OpenShift graph loads with named mappings', t => {
+    const { graph, validate } = fixture(t);
+    const delivery = join(graph, 'local');
+    for (const file of ['defaults.json', 'portals/atlassian-mcp.json']) {
+        const source = join(root, 'deploy/graph', file);
+        checkSchema(file, json(source));
+        cpSync(source, join(delivery, file));
+    }
+    cpSync(join(graph, 'cloudflare/cloudflare.json'), join(delivery, 'backends/cloudflare.json'));
+    validate('delivery', true, delivery);
 });
 
 test('graph-only failures reject safely', t => {

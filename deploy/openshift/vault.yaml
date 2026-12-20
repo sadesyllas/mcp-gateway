@@ -1,0 +1,44 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mcpgateway-vault
+automountServiceAccountToken: false
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: portal-vault
+spec:
+  provider:
+    vault:
+      server: https://vault.example.org
+      path: secret
+      version: v2
+      auth:
+        kubernetes:
+          mountPath: kubernetes
+          role: mcpgateway
+          serviceAccountRef:
+            name: mcpgateway-vault
+            audiences: [vault]
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: mcpgateway-v1
+spec:
+  refreshPolicy: CreatedOnce
+  secretStoreRef: {name: portal-vault, kind: SecretStore}
+  target:
+    name: mcpgateway-files-v1
+    creationPolicy: Owner
+    immutable: true
+  data:
+    - secretKey: entra_proxy_secret
+      remoteRef: {key: mcpgateway/portal, version: "1", property: proxy}
+    - secretKey: oauth_database
+      remoteRef: {key: mcpgateway/portal, version: "1", property: database}
+    - secretKey: oauth_signing.pfx
+      remoteRef: {key: mcpgateway/portal, version: "1", property: signing, decodingStrategy: Base64}
+    - secretKey: oauth_encryption.pfx
+      remoteRef: {key: mcpgateway/portal, version: "1", property: encryption, decodingStrategy: Base64}

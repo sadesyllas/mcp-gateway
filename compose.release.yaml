@@ -1,0 +1,5 @@
+# Merge last to consume the promoted image without a rebuild.
+services:
+  portal:
+    build: !reset null
+    image: ${MCPGATEWAY_IMAGE:?Set the promoted portal image digest}

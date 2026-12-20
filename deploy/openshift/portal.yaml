@@ -1,0 +1,90 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcpgateway
+spec:
+  replicas: 0 # Explicit offline gate. Scale to one for migration, then two.
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: mcpgateway}
+  template:
+    metadata:
+      labels: {app: mcpgateway}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 80
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: portal
+          image: registry.example.org/mcpgateway:release
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          resources:
+            requests: {cpu: 250m, memory: 256Mi}
+            limits: {cpu: "2", memory: 1Gi}
+          env:
+            - {name: ConfigDirectory, value: /etc/mcpgateway/graph}
+            - {name: SecretDirectory, value: /var/run/mcpgateway/credentials}
+          ports:
+            - {name: http, containerPort: 8080}
+          startupProbe:
+            httpGet: {path: /health/live, port: http}
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: {path: /health/live, port: http}
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet: {path: /health/ready, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 3
+          volumeMounts:
+            - {name: graph, mountPath: /etc/mcpgateway/graph, readOnly: true}
+            - {name: credentials, mountPath: /var/run/mcpgateway/credentials, readOnly: true}
+            - {name: temporary, mountPath: /tmp}
+      volumes:
+        - name: temporary
+          emptyDir: {medium: Memory, sizeLimit: 64Mi}
+        - name: graph
+          projected:
+            defaultMode: 288 # 0440
+            sources:
+              - configMap:
+                  name: mcpgateway-graph
+                  items:
+                    - {key: defaults.json, path: defaults.json}
+                    - {key: local.json, path: policies/local.json}
+                    - {key: atlassian-mcp.json, path: portals/atlassian-mcp.json}
+                    - {key: cloudflare.json, path: backends/cloudflare.json}
+        - name: credentials
+          projected:
+            defaultMode: 288
+            sources:
+              - secret:
+                  name: mcpgateway-files-v1
+                  items:
+                    - {key: entra_proxy_secret, path: entra_proxy_secret}
+                    - {key: oauth_database, path: oauth_database}
+                    - {key: oauth_signing.pfx, path: oauth_signing.pfx}
+                    - {key: oauth_encryption.pfx, path: oauth_encryption.pfx}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mcpgateway-ingress
+spec:
+  podSelector:
+    matchLabels: {app: mcpgateway}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: openshift-ingress}
+          podSelector:
+            matchLabels: {ingresscontroller.operator.openshift.io/deployment-ingresscontroller: default}
+      ports:
+        - {protocol: TCP, port: 8080}

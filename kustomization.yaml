@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - deploy/openshift/vault.yaml
+  - deploy/openshift/portal.yaml
+configMapGenerator:
+  - name: mcpgateway-graph
+    files:
+      - deploy/graph/defaults.json
+      - deploy/graph/portals/atlassian-mcp.json
+      - config/examples/local/policies/local.json
+      - config/examples/cloudflare/cloudflare.json
+generatorOptions:
+  immutable: true
