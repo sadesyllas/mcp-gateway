@@ -132,6 +132,22 @@ public sealed partial class OAuthTests
             await Success(direct, Managed);
             Mark("next managed call");
             pair.Target.Messages.Clear();
+            await using (var locked = await db.BeginTransactionAsync(Ct))
+            {
+                await Sql("SELECT 1 FROM backend_auth.named_grants FOR UPDATE");
+                timer.Restart();
+                var blocked = WireBackend.SendAsync(client, pair.Reference, Managed);
+                await WaitForGrantLocksAsync(1);
+                await Success(pair.Reference, Fixed);
+                await Probes(true);
+                Mark("independent reference and probes during grant wait");
+                Assert.NotNull((await blocked.WaitAsync(TimeSpan.FromSeconds(8), Ct))["error"]);
+                Assert.Equal("issues.example.org", Assert.Single(pair.Target.Calls).Host);
+                Mark("grant wait bounded without dispatch");
+                await locked.RollbackAsync(Ct);
+            }
+            await Restored("grant lock");
+            pair.Target.Messages.Clear();
             await Sql("""ALTER TABLE "OpenIddictTokens" RENAME TO inaccessible""");
             timer.Restart();
             await RejectReference();

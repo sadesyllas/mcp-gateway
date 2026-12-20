@@ -86,14 +86,52 @@ public sealed partial class OAuthTests
         Assert.NotNull(result?[call ? "content" : "tools"]);
     }
 
-    private Task<object?> Backlog() => Sql("""
-        INSERT INTO backend_auth.continuations ("Id", "ExpiresAt", "Payload")
-        SELECT 'expired-' || n, now() - interval '1 second', 'x' FROM generate_series(1,450) n
-        """);
+    private async Task Backlog(bool grants = true, bool oauth = true)
+    {
+        if (grants)
+            await Sql("""
+                INSERT INTO backend_auth.continuations ("Id", "ExpiresAt", "Payload")
+                SELECT 'expired-' || n, now() - interval '1 second', 'x' FROM generate_series(1,450) n
+                """);
+        if (oauth)
+            await Sql("""
+                INSERT INTO "Interactions" ("Id","Payload","ExpiresAt")
+                SELECT 'expired-' || n, 'x', now() - interval '1 second' FROM generate_series(1,450) n;
+                INSERT INTO "OpenIddictTokens" ("Id","Status","CreationDate","ExpirationDate")
+                SELECT 'expired-' || n, 'revoked', now() - interval '14 days 1 second', now() - interval '1 second'
+                FROM generate_series(1,450) n
+                """);
+    }
+
+    private async Task VerifyBacklog(long grants, long interactions, long tokens)
+    {
+        Assert.Equal(grants, await Sql("""SELECT count(*) FROM backend_auth.continuations WHERE "Id" LIKE 'expired-%' """));
+        Assert.Equal(interactions, await Sql("""SELECT count(*) FROM "Interactions" WHERE "Id" LIKE 'expired-%' """));
+        Assert.Equal(tokens, await Sql("""SELECT count(*) FROM "OpenIddictTokens" WHERE "Id" LIKE 'expired-%' """));
+    }
+
+    private async Task InterruptSweep(GrantCleanup worker)
+    {
+        // Interrupt the first OAuth batch after the grant batch commits. The
+        // next replica must finish both stores while callers use the same pools.
+        await using var tx = await db.BeginTransactionAsync(Ct);
+        await Sql("""LOCK TABLE "Interactions" IN ACCESS EXCLUSIVE MODE""");
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var pending = worker.SweepAsync(stop.Token);
+        await WaitForGrantLocksAsync(1);
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+        await tx.RollbackAsync(Ct);
+        await VerifyBacklog(350, 450, 450);
+    }
 
     [Fact]
     public async Task ReplicaCapacityMatrix()
     {
+        // Observe before startup. The publication guard reuses an EF context
+        // whose diagnostics can otherwise remain disabled for the first phases.
+        using var stats = new CapacityMeasurements(db);
+        stats.Start();
         await using var pair = new RefreshPair(this);
         var pools = await StartReplicas(pair);
         try
@@ -107,8 +145,6 @@ public sealed partial class OAuthTests
             using var peer = pair.Target.Direct();
             await using var balance = Balance(pair);
             using var client = await balance.StartAsync();
-            using var stats = new CapacityMeasurements(db);
-            stats.Start();
             var process = await database.Resources(Ct);
 
             async Task Invoke(string token, string? name = null)
@@ -122,11 +158,6 @@ public sealed partial class OAuthTests
             var sweepers = new[] { pair.Left, pair.Right }.Select(app =>
                 app.Services.GetServices<IHostedService>().OfType<GrantCleanup>().Single()).ToArray();
             async Task Sweep(int i) => await sweepers[i % 2].SweepAsync(Ct);
-            async Task Cleared()
-            {
-                Assert.Equal(0L, await Sql("SELECT count(*) FROM backend_auth.continuations"));
-            }
-
             await stats.Measure("cold list", 2, 2, _ => Invoke(workload));
             await stats.Measure("direct list", 100, 8, _ => Direct(peer, false));
             await stats.Measure("direct call", 100, 8, _ => Direct(peer, true));
@@ -136,6 +167,7 @@ public sealed partial class OAuthTests
             await stats.Measure("workload fixed", 100, 8, _ => Invoke(workload, Fixed));
             await stats.Measure("JWT fixed", 100, 8, _ => Invoke(direct, Fixed));
             await stats.Measure("reference fixed", 100, 8, _ => Invoke(pair.Reference, Fixed));
+            Assert.True(stats.PublicationChecks >= 200);
             await stats.Measure("JWT grant", 100, 8, _ => Invoke(direct, Managed));
             // Isolate benchmark groups from the fixed-window burst test on fast machines.
             await Task.Delay(1200, Ct);
@@ -164,12 +196,47 @@ public sealed partial class OAuthTests
             pair.Target.Reply = null;
             pair.Target.Messages.Clear();
 
-            var lag = Stopwatch.StartNew();
-            await Backlog();
-            await stats.Measure("cleanup", 6, 2, Sweep);
-            await Cleared();
-            stats.Note($"cleanup backlog drained within {1000 + lag.ElapsedMilliseconds} ms of seeded expiry");
+            var lag = new Stopwatch();
+            async Task Drained(string name)
+            {
+                await VerifyBacklog(0, 0, 0);
+                stats.Note($"{name} drained within {1000 + lag.ElapsedMilliseconds} ms of seeded wall-clock expiry");
+            }
+            foreach (var phase in new[] { "grant cleanup", "OAuth cleanup", "both cleanup" })
+            {
+                lag.Restart();
+                await Backlog(grants: phase != "OAuth cleanup", oauth: phase != "grant cleanup");
+                await stats.Measure(phase, 6, 2, Sweep);
+                await Drained(phase);
+            }
 
+            async Task Mixed(int i)
+            {
+                await ((i % 5) switch
+                {
+                    0 => Invoke(secondWorkload, Fixed),
+                    1 => Invoke(pair.Reference),
+                    2 => Invoke(pair.Reference, Managed),
+                    3 => Invoke(direct, Managed),
+                    _ => Invoke(workload)
+                });
+            }
+
+            // Keep the comparison below one caller's limit even if the
+            // faster fixed calls leave the slower references on a single host.
+            await stats.Measure("mixed baseline", 114, 8, Mixed);
+            lag.Restart();
+            await Backlog();
+            await InterruptSweep(sweepers[0]);
+            stats.Note($"cancelled and confirmed partial progress after {lag.ElapsedMilliseconds} ms including setup");
+            await stats.Measure("mixed recovery", 114, 8, Mixed, async () =>
+            {
+                for (var pass = 0; pass < 6; pass++)
+                    await Sweep(1);
+            });
+            await Drained("mixed recovery");
+
+            pair.Target.Messages.Clear();
             pair.Provider.Refresh = async ct =>
             {
                 await Task.Delay(100, ct);
@@ -183,20 +250,8 @@ public sealed partial class OAuthTests
             pair.Clock.Advance(61);
             lag.Restart();
             await Backlog();
-            await stats.Measure("mixed rotation", 120, 12, i => i switch
-            {
-                < 6 => Sweep(i),
-                _ => (i % 5) switch
-                {
-                    0 => Invoke(secondWorkload, Fixed),
-                    1 => Invoke(pair.Reference),
-                    2 => Invoke(pair.Reference, Managed),
-                    3 => Invoke(direct, Managed),
-                    _ => Invoke(workload)
-                }
-            });
-            await Cleared();
-            stats.Note($"combined backlog drained within {1000 + lag.ElapsedMilliseconds} ms of seeded expiry");
+            await stats.Measure("mixed rotation", 120, 12, i => i < 6 ? Sweep(i) : Mixed(i));
+            await Drained("mixed rotation");
             Assert.Equal([FirstRefresh, Rotated], pair.Provider.Submitted.ToArray());
 
             await Task.Delay(1200, Ct);

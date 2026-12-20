@@ -20,11 +20,13 @@ internal sealed class CapacityMeasurements(NpgsqlConnection control) : IDisposab
     }
 
     private readonly ConcurrentBag<IDisposable> subscriptions = [];
-    private readonly ConcurrentBag<double> oauth = [], grants = [], opens = [], locks = [];
+    private readonly ConcurrentBag<double> oauth = [], grants = [], publication = [], opens = [], locks = [];
     private readonly MeterListener meter = new();
     private readonly List<string> report = [];
     private int leases, timeouts, maxActive, maxWaiting;
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    internal int PublicationChecks => publication.Count;
 
     internal void Start()
     {
@@ -49,7 +51,7 @@ internal sealed class CapacityMeasurements(NpgsqlConnection control) : IDisposab
             }
         });
         meter.Start();
-        report.Add("phase\tn\tclients\trps\tms(p50/p95/p99)\tCPUms\tRSSMiB\tOAuth(n/p50/p95/p99)\tgrants\topen\tadvisory\tactive\twaiting\tleaseContention\ttimeouts");
+        report.Add("phase\tn\tclients\trps\tms(p50/p95/p99)\tCPUms\tRSSMiB\tOAuth(n/p50/p95/p99)\tgrants\tpublication\topen\tadvisory\tactive\twaiting\tleaseContention\ttimeouts");
     }
 
     private void Record(object? data)
@@ -58,8 +60,16 @@ internal sealed class CapacityMeasurements(NpgsqlConnection control) : IDisposab
             cmd.Connection.Database == control.Database)
         {
             var elapsed = cmd.Duration.TotalMilliseconds;
-            (cmd.Context is Grants.GrantDatabase ? grants : oauth).Add(elapsed);
-            if (cmd.Command.CommandText.Contains("pg_advisory_xact_lock", StringComparison.Ordinal))
+            // M11g sweeps both stores through GrantDatabase. Count OAuth table
+            // work with OAuth and leave shared sweep coordination with grants.
+            var sql = cmd.Command.CommandText;
+            var oauthTable = sql.Contains("\"Interactions\"", StringComparison.Ordinal) ||
+                sql.Contains("\"OpenIddict", StringComparison.Ordinal);
+            var advisory = sql.Contains("pg_advisory_xact_lock", StringComparison.Ordinal);
+            var series = !advisory && sql.Contains("backend_auth.deployment", StringComparison.Ordinal) ? publication :
+                cmd.Context is Grants.GrantDatabase && !oauthTable ? grants : oauth;
+            series.Add(elapsed);
+            if (advisory)
                 locks.Add(elapsed);
         }
         else if (data is ConnectionEndEventData opened && opened.EventId == RelationalEventId.ConnectionOpened &&
@@ -95,9 +105,10 @@ internal sealed class CapacityMeasurements(NpgsqlConnection control) : IDisposab
         return (count ? sorted.Length + "/" : "") + $"{At(.50)}/{At(.95)}/{At(.99)}";
     }
 
-    internal async Task Measure(string name, int count, int concurrency, Func<int, Task> work)
+    internal async Task Measure(string name, int count, int concurrency, Func<int, Task> work,
+        Func<Task>? background = null)
     {
-        foreach (var samples in new[] { oauth, grants, opens, locks })
+        foreach (var samples in new[] { oauth, grants, publication, opens, locks })
             samples.Clear();
         maxActive = maxWaiting = leases = timeouts = 0;
         using var sample = new CancellationTokenSource();
@@ -108,13 +119,14 @@ internal sealed class CapacityMeasurements(NpgsqlConnection control) : IDisposab
         var timer = Stopwatch.StartNew();
         try
         {
-            await Parallel.ForEachAsync(Enumerable.Range(0, count),
+            var foreground = Parallel.ForEachAsync(Enumerable.Range(0, count),
                 new ParallelOptions { CancellationToken = Ct, MaxDegreeOfParallelism = concurrency }, async (i, _) =>
                 {
                     var start = timer.Elapsed;
                     await work(i);
                     times[i] = (timer.Elapsed - start).TotalMilliseconds;
                 });
+            await Task.WhenAll(foreground, background?.Invoke() ?? Task.CompletedTask);
         }
         finally
         {
@@ -125,7 +137,7 @@ internal sealed class CapacityMeasurements(NpgsqlConnection control) : IDisposab
         process.Refresh();
         var cost = (process.TotalProcessorTime - cpu).TotalMilliseconds;
         var rss = process.WorkingSet64 / 1048576d;
-        report.Add(FormattableString.Invariant($"{name}\t{count}\t{concurrency}\t{count / timer.Elapsed.TotalSeconds:F2}\t{Distribution(times, false)}\t{cost:F0}\t{rss:F0}\t{Distribution(oauth)}\t{Distribution(grants)}\t{Distribution(opens)}\t{Distribution(locks)}\t{maxActive}\t{maxWaiting}\t{leases}\t{timeouts}"));
+        report.Add(FormattableString.Invariant($"{name}\t{count}\t{concurrency}\t{count / timer.Elapsed.TotalSeconds:F2}\t{Distribution(times, false)}\t{cost:F0}\t{rss:F0}\t{Distribution(oauth)}\t{Distribution(grants)}\t{Distribution(publication)}\t{Distribution(opens)}\t{Distribution(locks)}\t{maxActive}\t{maxWaiting}\t{leases}\t{timeouts}"));
     }
 
     internal void Note(string line) => report.Add("# " + line);
