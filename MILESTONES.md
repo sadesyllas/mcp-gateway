@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M14 — Client and operator acceptance
-- **Next action:** Have spec-exec begin M14 with clean setup and the full suite, including the [ten deferred browser cases](README.md#verify-from-source).
-- **Blocker:** None.
-- **Verification:** M13 passed review at `6776494`. [R65](REVIEW.md#m13--docker-and-openshift-delivery) and offline renders passed. Earlier Colima delivery, 545 non-browser cases, 17 Python and 8 schema checks still apply to unchanged code. No live cluster.
+- **Next action:** Implementer to run the full suite, repeat the isolated setup and prepare the supervised [Cloudflare check](docs/cloudflare.md).
+- **Blocker:** Live checks await user supervision and two-name local HTTPS. The existing public leaf and DNS cover only the portal.
+- **Verification:** Fresh Linux Release build, format and dependency checks passed. Unfiltered test run in progress.
 
 ## Tracking
 
