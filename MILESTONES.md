@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M12 — Replica resilience and capacity
-- **Next action:** Reviewer: review M12 with spec-review, including [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) under [B005](DECISIONS.md).
-- **Blocker:** None.
-- **Verification:** Linux Release, format, package checks, 544 non-browser .NET tests, [isolated capacity and recovery runs](docs/capacity.md), 17 Python tests, 7 schema checks and telemetry scan passed. [Ten browser cases](README.md#verify-from-source) deferred to M14.
+- **Next action:** Await user direction before spec-exec fixes [R63](REVIEW.md#r63--the-mixed-load-test-overlaps-sweeps-and-misses-cleanup-failures) and requests independent review.
+- **Blocker:** [B008](DECISIONS.md) pauses AFK execution after the additional M12 review. The cleanup benchmark overlaps sweeps and misses failures.
+- **Verification:** [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) resolved. One isolated capacity run left 150 tokens. A repeat passed with a failed sweep. Linux Release, format, packages, 544 non-browser tests, recovery, 17 Python tests, 7 schema checks and telemetry scan passed. [Ten browser cases](README.md#verify-from-source) deferred to M14.
 
 ## Tracking
 

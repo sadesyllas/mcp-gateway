@@ -1,9 +1,9 @@
 # REVIEW — open and resolved findings
 
-> **Open findings** [R45](#r45--slow-grant-checks-can-occupy-every-reference-slot) for M12.
-> The twenty-nine resolved findings remain under [D040](DECISIONS.md), including [R58](#m11f--browser-transaction-isolation), closed as an accepted limitation.
+> **Open findings** [R63](#r63--the-mixed-load-test-overlaps-sweeps-and-misses-cleanup-failures) for M12.
+> The thirty resolved findings remain under [D040](DECISIONS.md), including [R58](#m11f--browser-transaction-isolation), closed as an accepted limitation.
 
-**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `a7bd022`, M11g through `45f68be`, M12 through `718c0e9`
+**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `a7bd022`, M11g through `45f68be`, M12 through `9f433bd`
 **Reviewer:** Codex
 **Date:** 2026-12-20
 
@@ -266,5 +266,13 @@
 - **Severity:** major
 - **Where:** `src/Hosts/MCPKoskino.Portal.Host/Admission.cs:83–98`, `src/Libraries/MCPKoskino.OAuth/BackendWizard.cs:261–270`, `src/Libraries/MCPKoskino.OAuth/OAuthEndpoints.cs:323–328`, `src/Libraries/MCPKoskino.OAuth/InteractionStore.cs:36–40`, `docs/capacity.md:45–51`
 - **Problem:** [D052](DECISIONS.md) fixes the direct Keep and Connect stalls. It leaves `/finish` outside both browser limits. A Keep transaction holds the principal lock while waiting for a grant. Finish waits for that same lock during issuance. With four users' grant rows locked for one backend, four Keep actions and 16 managed calls left independent reference access working. Submitting three previously issued Finish forms per user added 12 confirmed PostgreSQL principal lock waits. This filled all 32 slots, exceeding the documented maximum of 28. A fifth user's reference discovery and fixed call returned 429 while direct fixed access and readiness succeeded. All work recovered after unlock. The same load with Finish forms for different users preserved reference access.
-- **Resolution:** Account for Finish and other browser work that can wait behind a grant transaction before consuming one-use state. Repeat the same-owner and different-owner cases. Verify prompt backpressure, independent reference discovery and fixed calls during the stall, and single use of refused forms after release. Preserve the existing logout and issuance locks, callback protections and mixed-load checks. Verify the documented capacity bounds.
+- **Resolution:** Verified [D075](DECISIONS.md) in `src/Hosts/MCPGateway.Portal.Host/Admission.cs`. With four Keep actions and 16 calls blocked, Finish proceeded for the same and different owners. Blocking issuance too admitted four of 12 forms and refused eight with 429, retry guidance and privacy headers. The refused forms worked once on the other replica. Both traffic orders, shared handoffs, sign-out, eligibility, partial lists, readiness and dispatch counts passed. A separate controlled check held 16 calls, four probes, four Keep actions and four Finish requests. Four independent reference calls still ran concurrently. A fifth received 429. The cross-portal gate test confirmed 12 spare slots per replica.
+- **Status:** resolved
+
+### R63 — The mixed load test overlaps sweeps and misses cleanup failures
+
+- **Severity:** major
+- **Where:** `tests/MCPGateway.Portal.Host.Tests/OAuthTests.Capacity.cs:158–160,205–210,250–254`, `tests/MCPGateway.Portal.Host.Tests/CapacityMeasurements.cs:39–55,122–140`, `docs/capacity.md:182–186,276–282`, `docs/capacity-sample.tsv`
+- **Problem:** The 12-client mixed rotation phase starts six parallel sweeps on only two workers. Each production worker awaits its previous pass. In an isolated Linux Release run, three OAuth sweeps reported `Unavailable` and 150 of 450 expired tokens remained at the drain assertion. A repeat passed with one `Unavailable` sweep counted among 120 operations. The TSV records timeouts but misses these failures because a failed store sweep returns normally. This makes the cleanup rates, drain time and error claim unreliable. The separate fault and restore checks passed. This evidence concerns the benchmark and does not establish a production cleanup defect.
+- **Resolution:** Keep at most one pass in flight per replica, including in the separate cleanup phases. Measure successful, failed and interrupted passes for each store. Preserve the seeded backlog, concurrent calls, rotation and interruption checks. Verify bounded recovery and a complete drain in repeated isolated runs and the full applicable suite. Refresh the sample and guide with the observed concurrency, failures, throughput and lag.
 - **Status:** open
