@@ -14,7 +14,10 @@ or [connect OAuth backends](docs/interactive.md#connect-backends)
 to expose permitted tools. Review each connection during login and finish
 with any subset, including none. Use [connections and sign-out](docs/interactive.md#connections-and-sign-out)
 to inspect grants, remove one portal’s access, disconnect a named account
-across portals or end one portal session.
+across portals or end one portal session. Review the approved clients and
+pending sign-ins listed for each portal. If another client gains access or
+starts signing in before removal or replacement finishes, reopen the page to
+confirm the updated impact.
 The portal [refreshes eligible backend grants](docs/interactive.md#refresh-and-recovery)
 on demand. A lost rotation requires reconnecting that backend.
 The default stack uses placeholder addresses.

@@ -191,7 +191,16 @@ shorter remaining grant lifetime. A single-use receipt replaces its verifier
 during provider exchange. Denial and provider failure retire that receipt.
 
 A browser mutation can join one short PostgreSQL transaction spanning both
-schemas. Withdrawal removes one client's approval, cancels its earlier
+schemas. Pending client kind and ID stay inside each protected login payload.
+The protected form records the approvals and pending clients displayed per
+portal. Under the connection lock, removal rechecks the affected set for
+one client, one portal or all portals. Replacement repeats that check after
+provider I/O, excluding its own receipt. A new consent ID or pending client
+in scope prevents the change. Expired and cancelled attempts drop out.
+The [D071](../DECISIONS.md) check and mutation must remain atomic when
+browser locking changes in M11f.
+
+Withdrawal removes one client's approval, cancels its earlier
 forms and deletes its pending replacements by an opaque prefix scoped to
 that connection and client. A late provider reply cannot restore access.
 Portal removal cancels this portal's attempts and approvals for this

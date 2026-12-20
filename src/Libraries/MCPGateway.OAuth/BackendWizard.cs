@@ -19,7 +19,7 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
     IDataProtectionProvider protection, TimeProvider time, OAuthStore database, ProviderHandoff handoff)
 {
     internal sealed record Selection(string Backend, string Connection, string Binding, Guid? Generation, bool Approved,
-        BackendOAuth.Provider? Provider = null, string? Summary = null, DateTimeOffset? Completed = null);
+        IReadOnlyList<ConnectionStatus.Access> Displayed, BackendOAuth.Provider? Provider = null, string? Summary = null, DateTimeOffset? Completed = null);
 
     private const string PrincipalCookie = "__Host-portal-user";
     private const string Complete = "/connections/complete/";
@@ -30,7 +30,7 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
 
     private static BackendDefinition? Selected(PortalDefinition portal, Pending pending)
     {
-        if (pending.Selection is not { } selection)
+        if (pending.Selection is not { Displayed: not null } selection)
             return null;
         var backend = pending.Management ? Steps(portal).SingleOrDefault(b => b.Id == selection.Backend && b.Connection == selection.Connection)
             : Steps(portal).ElementAtOrDefault(pending.Step);
@@ -81,7 +81,8 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
             client.ExpiresAt <= now || !PortalAccess.Evaluate(portal, client).Allowed)
             return null;
         var limit = new[] { pending.Deadline, browser.ExpiresAt, client.ExpiresAt }.Min();
-        var store = database.Database.CurrentTransaction is { } tx ? GrantStorage.Enlist(grants, tx.GetDbTransaction()) : grants;
+        var store = database.Database.CurrentTransaction is { } tx
+            ? GrantStorage.Enlist(grants, tx.GetDbTransaction(), pending.Selection?.Displayed ?? []) : grants;
         return store.Open(portal.Id, backend.Id, client with { ExpiresAt = limit }, backend.Connection);
     }
 
@@ -158,10 +159,11 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
         details += "<p>This connection is shared by name across portals. Each client needs approval on each portal.</p>";
         foreach (var access in status.Portals)
         {
-            if (access.Clients.Count == 0 && !access.Pending && access.Authority != portal.Origin.Authority)
+            if (access.Approvals.Count == 0 && !access.Pending && access.Authority != portal.Origin.Authority)
                 continue;
-            var clients = access.Clients.Count == 0 ? "no approved clients" : string.Join(", ", access.Clients.Select(Encode));
-            details += $"<p>{Encode(access.Authority)} — {clients}.{(access.Pending ? " Sign-in pending." : "")}</p>";
+            var clients = access.Approvals.Count == 0 ? "no approved clients" : string.Join(", ", access.Approvals.Keys.Order(StringComparer.Ordinal).Select(Encode));
+            var pendingClients = access.Pending ? $" Sign-in pending for {string.Join(", ", access.PendingClients.Select(Encode))}." : "";
+            details += $"<p>{Encode(access.Authority)} — {clients}.{pendingClients}</p>";
         }
         var choices = "";
         if (!pending.Management)
@@ -204,7 +206,7 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
             return details;
         var csrf = await interactions.IssueFormAsync(http, portal, "backend", pending with
         {
-            Selection = new(backend.Id, backend.Connection, Binding(backend), current?.Generation, current?.Approved == true)
+            Selection = new(backend.Id, backend.Connection, Binding(backend), current?.Generation, current?.Approved == true, status.Portals)
         });
         return $"""
             {details}
@@ -431,7 +433,7 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
                 var (tokens, scopes) = await provider.ExchangeAsync(backend, discovered, code, transaction, ct);
                 await using var tx = await database.Database.BeginTransactionAsync(ct);
                 if (!await interactions.CurrentAsync(portal, pending, ct) ||
-                    !await GrantStorage.Enlist(transaction, tx.GetDbTransaction()).CommitAsync(tokens, scopes, null, ct))
+                    !await GrantStorage.Enlist(transaction, tx.GetDbTransaction(), selection.Displayed).CommitAsync(tokens, scopes, null, ct))
                 {
                     await tx.RollbackAsync(ct);
                     await transaction.AbandonAsync(ct);

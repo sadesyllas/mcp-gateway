@@ -240,9 +240,17 @@ requires sign-in and appears disconnected after cleanup. **Temporarily
 unverifiable** can indicate refresh in progress or unavailable grant storage.
 Simply viewing this page does not trigger a refresh.
 
-Check each connection's affected portals, approved client IDs and pending
-attempts before acting. `entra:` identifies direct applications and `oauth:`
-identifies proxy clients, even if their IDs have identical text.
+The wizard and management page show each affected portal's approved clients
+and, separately, the clients with pending sign-ins. `entra:` identifies
+direct applications and `oauth:` identifies proxy clients, even if their
+IDs have identical text. A client can appear in both lists during replacement.
+
+Before removing or replacing access, check who will be affected. A new
+approval, renewed approval or additional pending client within the chosen
+scope invalidates the confirmation. This includes changes while you sign
+in at the provider. The gateway preserves existing access and asks you to
+restart. Reopen management or restart login to review the updated list.
+An expired or cancelled attempt alone does not require confirmation again.
 
 **Remove portal access** cancels this portal's pending sign-ins and removes
 all its client approvals for this connection. The grant remains available

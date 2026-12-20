@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11e — Named connections and portal permissions
-- **Next action:** Implement [D071](DECISIONS.md) and correct the [R55–R57](REVIEW.md#m11e--named-connections-and-portal-permissions) guidance and tests.
+- **Next action:** Align the [R57](REVIEW.md#m11e--named-connections-and-portal-permissions) operator guidance and repeat full M11e verification.
 - **Blocker:** M11e review findings remain open. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) stays with M12 under [B005](DECISIONS.md).
-- **Verification:** At `cdea771`, 123 targeted Linux Release tests and format passed. Four additional two-replica checks reproduced R55–R56. Verified the recorded 479-test and seven-schema passes.
+- **Verification:** Linux Release passed 24 wizard tests and six new two-replica impact checks for R55–R56.
 
 ## Tracking
 

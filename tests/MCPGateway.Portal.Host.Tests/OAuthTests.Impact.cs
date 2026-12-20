@@ -1,0 +1,187 @@
+using System.Net;
+using System.Text.Json.Nodes;
+using MCPGateway.Core;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace MCPGateway.Portal.Host.Tests;
+
+public sealed partial class OAuthTests
+{
+    // Use the east callback origin so the existing east browser helpers can drive
+    // both management and consent. The second replica changes west independently.
+    private void ImpactGraph(int replica)
+    {
+        if (replica != 1)
+            return;
+        SharedLogin();
+        graph.Edit("defaults", f => f["callbackOrigin"] = Origin.TrimEnd('/'));
+        graph.Edit("portals/west", west =>
+        {
+            west["backends"] = JsonNode.Parse("""["search",{"backend":"search","connection":"work","prefix":"team"}]""");
+            var clients = west["oauth"]!["clients"]!.AsArray();
+            var colliding = clients[0]!.DeepClone();
+            colliding["id"] = Proxy;
+            clients.Add(colliding);
+        });
+    }
+
+    private IBackendGrant ImpactWest(WebApplication app, string client = Client, string connection = "default") =>
+        app.Services.GetRequiredService<IGrantStore>().Open("west", "search", SearchCaller(client) with
+        {
+            ApiAudience = Guid.Parse(WestApi),
+            EntraApplicationId = Guid.Parse(WestProxy)
+        }, connection);
+
+    private static Task<HttpResponseMessage> RemoveFromPage(HttpClient http, (string Cookies, string Html) page, string action) =>
+        Choose(http, (page.Cookies, Field(page.Html.Split(BackendForm).Last())), action);
+
+    [Theory]
+    [InlineData("remove-portal", false)]
+    [InlineData("disconnect", false)]
+    [InlineData("disconnect", true)]
+    public async Task ImpactStaleRemovalPreservesAdditionalApprovalsAndFreshConfirmationWorks(string action, bool reapprove)
+    {
+        await using var pair = new RefreshPair(this);
+        await pair.StartAsync(configure: ImpactGraph);
+        var generation = pair.Original.Generation;
+        var direct = SearchGrant(pair.Right, null);
+        var west = ImpactWest(pair.Right);
+        var work = ImpactWest(pair.Right, connection: "work");
+        var added = action == "remove-portal" ? direct : west;
+        if (reapprove)
+            Assert.True(await added.ApproveAsync(generation, Ct));
+        var old = await ManageAsync(pair.A, pair.B);
+        if (reapprove)
+            Assert.True(await added.WithdrawAsync(generation, Ct));
+        Assert.True(await added.ApproveAsync(generation, Ct));
+        using var rejected = await RemoveFromPage(pair.A, old, action);
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        Assert.Contains("Restart login", await rejected.Content.ReadAsStringAsync(Ct));
+        Assert.Empty(pair.Provider.Revoked);
+        Assert.True((await added.ReadAsync(Ct))!.Approved);
+        Assert.True((await pair.Grant.ReadAsync(Ct))!.Approved);
+
+        var fresh = await ManageAsync(pair.B, pair.A);
+        Assert.Contains(action == "remove-portal" ? "entra:" + Proxy : "west.example.org — oauth:" + Client, fresh.Html);
+        await Replace(work);
+        if (action == "remove-portal")
+            Assert.True(await west.ApproveAsync(generation, Ct));
+        using var accepted = await RemoveFromPage(pair.B, fresh, action);
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        Assert.True((await work.ReadAsync(Ct))!.Approved);
+        if (action == "remove-portal")
+        {
+            Assert.False((await direct.ReadAsync(Ct))!.Approved);
+            Assert.False((await pair.Grant.ReadAsync(Ct))!.Approved);
+            Assert.True((await west.ReadAsync(Ct))!.Approved);
+        }
+        else
+            Assert.Null(await west.ReadAsync(Ct));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ImpactReplacementRechecksNewApprovalOrPendingClientAfterExchange(bool pending)
+    {
+        await using var pair = new RefreshPair(this);
+        await pair.StartAsync(configure: ImpactGraph);
+        var west = ImpactWest(pair.Right);
+        var generation = pair.Original.Generation;
+        if (pending)
+            Assert.True(await west.ApproveAsync(generation, Ct));
+        var tab = await Connect(pair.A, pair.B, pair.Provider);
+        pair.Provider.Entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        pair.Provider.Stall = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var exchange = Send(pair.A, tab.Path, tab.Cookies);
+        await pair.Provider.Entered.Task.WaitAsync(TimeSpan.FromSeconds(4), Ct);
+        try
+        {
+            if (pending)
+                Assert.NotNull(await west.BeginAsync("west", "seeded-verifier", Ct));
+            else
+                Assert.True(await west.ApproveAsync(generation, Ct));
+        }
+        finally
+        {
+            pair.Provider.Stall.SetResult();
+        }
+        using var rejected = await exchange;
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        Assert.Equal(generation, (await pair.Grant.ReadAsync(Ct))!.Generation);
+        Assert.True((await west.ReadAsync(Ct))!.Approved);
+        Assert.Equal(pending, (await west.InspectAsync(Ct))!.LoginPending);
+        var fresh = await Connect(pair.B, pair.A, pair.Provider);
+        using var accepted = await Send(pair.B, fresh.Path, fresh.Cookies);
+        Assert.Equal(HttpStatusCode.Redirect, accepted.StatusCode);
+        Assert.NotEqual(generation, (await pair.Grant.ReadAsync(Ct))!.Generation);
+        Assert.False((await west.ReadAsync(Ct))!.Approved);
+        Assert.False((await west.InspectAsync(Ct))!.LoginPending);
+        Assert.Equal(3, pair.Provider.Exchanges);
+    }
+
+    [Fact]
+    public async Task ImpactShowsPendingClientsAcrossPortalsUntilCancelledExpiredOrSuperseded()
+    {
+        BackendGraph();
+        ImpactGraph(1);
+        await using var receiver = new OtlpReceiver();
+        await receiver.StartAsync();
+        await using (var left = await StartAsync(graph, provider, endpoint: receiver.Endpoint))
+        await using (var right = await StartAsync(graph, provider, endpoint: receiver.Endpoint))
+        {
+            using var a = Http(left);
+            using var b = Http(right);
+            var east = SearchGrant(left, null);
+            var west = ImpactWest(right, Proxy);
+            Assert.NotNull(await east.BeginAsync("east", "seeded-east", Ct));
+            var old = await ManageAsync(a, b);
+            Assert.NotNull(await west.BeginAsync("west", "seeded-west", Ct));
+            using var rejected = await RemoveFromPage(a, old, "disconnect");
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+
+            var page = await ManageAsync(b, a);
+            var tab = await Begin(a, provider, Client);
+            using var consent = await Send(b, tab.Path, tab.Cookies);
+            foreach (var html in new[] { page.Html, await consent.Content.ReadAsStringAsync(Ct) })
+            {
+                Assert.Contains(Host + " — no approved clients. Sign-in pending for entra:" + Proxy, html);
+                Assert.Contains("west.example.org — no approved clients. Sign-in pending for oauth:" + Proxy, html);
+                Assert.DoesNotContain("seeded-", html);
+            }
+            Assert.Equal(false, await Sql($"""
+                SELECT EXISTS (SELECT FROM backend_auth.logins WHERE "Id" LIKE '%{Proxy}%'
+                    OR encode("Payload", 'escape') LIKE '%{Proxy}%')
+                """));
+            Assert.True(await west.CancelLoginsAsync(Ct));
+            var remaining = (await ManageAsync(a, b)).Html;
+            Assert.DoesNotContain("oauth:" + Proxy, remaining);
+            Assert.Contains("entra:" + Proxy, remaining);
+            await Sql("""UPDATE backend_auth.logins SET "ExpiresAt" = clock_timestamp()""");
+            Assert.DoesNotContain("Sign-in pending", (await ManageAsync(b, a)).Html);
+            Assert.NotNull(await east.BeginAsync("east", "seeded-other", Ct));
+            await Replace(west);
+            var replaced = (await ManageAsync(a, b)).Html;
+            Assert.DoesNotContain("Sign-in pending", replaced);
+            Assert.Contains("west.example.org — oauth:" + Proxy, replaced);
+
+            var stale = await ManageAsync(a, b);
+            Assert.NotNull(await west.BeginAsync("west", "seeded-replace", Ct));
+            using var refused = await RemoveFromPage(b, stale, "disconnect");
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+            using var portalOnly = await RemoveFromPage(a, await ManageAsync(b, a), "remove-portal");
+            Assert.Equal(HttpStatusCode.OK, portalOnly.StatusCode);
+            var replacement = await ManageAsync(b, a);
+            Assert.Contains("oauth:" + Proxy + ". Sign-in pending for oauth:" + Proxy, replacement.Html);
+            using var removed = await RemoveFromPage(a, replacement, "disconnect");
+            Assert.Equal(HttpStatusCode.OK, removed.StatusCode);
+            Assert.Null(await west.ReadAsync(Ct));
+        }
+        Assert.Contains("Withdraw", receiver.Raw);
+        Assert.Contains("Disconnect", receiver.Raw);
+        foreach (var marker in new[] { "seeded-", "oauth:" + Proxy, "entra:" + Proxy })
+            Assert.DoesNotContain(marker, receiver.Raw);
+    }
+}

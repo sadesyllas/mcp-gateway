@@ -16,16 +16,18 @@ internal sealed class PostgresGrantStore(DbContextOptions<GrantDatabase> options
     private readonly Dictionary<string, PortalDefinition> portals = graph.Portals.Values
         .DistinctBy(p => p.Id).Where(p => p.OAuth != null).ToDictionary(p => p.Id);
 
-    internal sealed class Enlisted(PostgresGrantStore store, DbTransaction transaction) : IGrantStore
+    internal sealed class Enlisted(PostgresGrantStore store, DbTransaction transaction,
+        IReadOnlyList<ConnectionStatus.Access> displayed) : IGrantStore
     {
         public IBackendGrant Open(string portalId, string backendId, CallerContext caller, string connection = "default") =>
-            store.Open(portalId, backendId, caller, connection, transaction);
+            store.Open(portalId, backendId, caller, connection, transaction, displayed);
     }
 
     public IBackendGrant Open(string portalId, string backendId, CallerContext caller, string connection = "default") =>
-        Open(portalId, backendId, caller, connection, null);
+        Open(portalId, backendId, caller, connection, null, null);
 
-    private IBackendGrant Open(string portalId, string backendId, CallerContext caller, string connection, DbTransaction? transaction)
+    private IBackendGrant Open(string portalId, string backendId, CallerContext caller, string connection, DbTransaction? transaction,
+        IReadOnlyList<ConnectionStatus.Access>? displayed)
     {
         if (caller.InteractivePrincipal is not { } principal || !portals.TryGetValue(portalId, out var portal) ||
             !PortalAccess.Evaluate(portal, caller).Allowed ||
@@ -44,7 +46,7 @@ internal sealed class PostgresGrantStore(DbContextOptions<GrantDatabase> options
             BackendReturn.Key(portal, backend), revisions.Assignment(portalId, backendId, connection), revisions.Portal(portalId),
             () => portals.Values.Where(p => p.Backends.Any(b => b.Id == backendId && b.Connection == connection))
                 .Select(p => new PostgresGrant.Mapping(p.Origin.Authority, revisions.Portal(p.Id),
-                    revisions.Assignment(p.Id, backendId, connection))));
+                    revisions.Assignment(p.Id, backendId, connection))), displayed);
     }
 
     // Portal-only edits retire consent, leaving other portals and provider credentials intact.

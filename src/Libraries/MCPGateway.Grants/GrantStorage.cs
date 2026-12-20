@@ -32,13 +32,16 @@ public static class GrantStorage
     }
 
     /// <summary>Join a short browser action on the same primary. The caller owns commit or rollback.
+    /// Destructive actions must be covered by the access displayed to the owner.
     /// Discard this view and all its handles before disposing the transaction.</summary>
-    public static IGrantStore Enlist(IGrantStore grants, System.Data.Common.DbTransaction transaction) =>
-        new PostgresGrantStore.Enlisted((PostgresGrantStore)grants, transaction);
+    public static IGrantStore Enlist(IGrantStore grants, System.Data.Common.DbTransaction transaction,
+        IReadOnlyList<ConnectionStatus.Access> displayed) =>
+        new PostgresGrantStore.Enlisted((PostgresGrantStore)grants, transaction, displayed);
 
     /// <summary>Commit a consumed provider result with its browser cancellation fence, after all external calls.</summary>
-    public static IGrantTransaction Enlist(IGrantTransaction claim, System.Data.Common.DbTransaction transaction) =>
-        ((PostgresGrant.TransactionClaim)claim).Enlist(transaction);
+    public static IGrantTransaction Enlist(IGrantTransaction claim, System.Data.Common.DbTransaction transaction,
+        IReadOnlyList<ConnectionStatus.Access> displayed) =>
+        ((PostgresGrant.TransactionClaim)claim).Enlist(transaction, displayed);
 
     /// <summary>Check backend tables without reading credential payloads.</summary>
     public static async Task<bool> ReadyAsync(IServiceProvider services, CancellationToken ct)
