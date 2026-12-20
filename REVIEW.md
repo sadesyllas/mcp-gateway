@@ -1,9 +1,9 @@
 # REVIEW — open and resolved findings
 
-> **Open findings** None.
+> **Open findings** [R65](#m13--docker-and-openshift-delivery).
 > The thirty-two resolved findings remain under [D040](DECISIONS.md), including [R58](#m11f--browser-transaction-isolation), closed as an accepted limitation.
 
-**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `a7bd022`, M11g through `45f68be`, M12 through `3326617`
+**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `a7bd022`, M11g through `45f68be`, M12 through `3326617`, M13 through `6f00883`
 **Reviewer:** Codex
 **Date:** 2026-12-20
 
@@ -284,3 +284,13 @@
 - **Problem:** `AdmissionBoundsSharedRoutingBeforePortalSelection` timed out in the full Linux suite before checking refusal or reuse. All 22 admission cases passed in isolation. The test locks `Interactions` and waits for exactly eight blocked sessions across the database. A controlled overlap with a real cleanup pass showed eight waiting readers plus one cleanup waiter. The helper timed out even though the next callback received 429 and the original handle worked once on the other replica. This makes the test unreliable. The observed admission behavior was correct.
 - **Resolution:** The test now waits for eight distinct readers on `Interactions` in the fixture database and a separate cleanup lock request. The independent Linux Release rerun passed with real cleanup blocked. The ninth callback received 429 within two seconds with retry and privacy headers, without an exchange. After release the other replica accepted the handle once, and replay failed. Under [B009](DECISIONS.md) only this test was rerun.
 - **Status:** resolved
+
+## M13 — Docker and OpenShift delivery
+
+### R65 — Live Compose lacks a tunnel procedure that preserves release and rotation settings
+
+- **Severity:** minor
+- **Where:** `docs/deployment.md:72–95`, `docs/local-https.md:219–247`, `scripts/local_https.py:166–175,202–229`
+- **Problem:** The live Compose profile publishes no ports and points to the local guide for a tunnel. Its only private tunnel command, `up --deployment`, first runs Compose again. Rendering both sets of files for the same synthetic project showed that the launcher replaces the pinned image with a source build and omits both previous PFX mounts. The guide warns against switching launchers during overlap but gives no way to reach the running release while keeping those settings. The launcher's `down --deployment` also discards the database.
+- **Resolution:** Document a repeatable way to start, check and close a loopback-only tunnel to the selected running portal without recreating it. Verify with a disposable project that both HTTPS names work, the image and previous certificate mounts remain selected, and closing the tunnel leaves the database intact.
+- **Status:** open
