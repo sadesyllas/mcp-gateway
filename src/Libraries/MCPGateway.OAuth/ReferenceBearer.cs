@@ -47,7 +47,7 @@ internal sealed class ReferenceBearer(IOptionsMonitor<AuthenticationSchemeOption
         var result = await Context.AuthenticateAsync(OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme);
         var portal = Context.Features.GetRequiredFeature<PortalDefinition>();
         if (result.Principal is not { } principal ||
-            PortalSession.Read(principal, portal, TimeProvider.GetUtcNow(), access: true) is not { } caller)
+            PortalSession.Read(principal, portal, TimeProvider.GetUtcNow(), Context.RequestServices.GetRequiredService<IMappingRevisions>(), access: true) is not { } caller)
             return AuthenticateResult.Fail("Invalid portal reference.");
 
         Context.Features.Set(caller);

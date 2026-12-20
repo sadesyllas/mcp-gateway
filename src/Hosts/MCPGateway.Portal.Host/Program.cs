@@ -9,6 +9,7 @@ using MCPGateway.Grants;
 using ModelContextProtocol.AspNetCore;
 using ModelContextProtocol.Protocol;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.DataProtection;
 
 namespace MCPGateway.Portal.Host;
 
@@ -18,6 +19,8 @@ public static class Program
     /// <summary>Run until shutdown, or validate configuration without opening a listener using --validate.</summary>
     public static async Task<int> Main(string[] args)
     {
+        if (args is ["--cleanup-preview" or "--cleanup-apply", ..])
+            return await MaintainAsync(args);
         if (args is ["--validate", ..])
         {
             var builder = CreateBuilder(args[1..]);
@@ -33,6 +36,7 @@ public static class Program
                 Console.WriteLine($"{backend.Id} with advertised response iss: {BackendReturn.Redirect(portal, auth.Issuer, true)}");
                 Console.WriteLine($"{backend.Id} otherwise: {BackendReturn.Redirect(portal, auth.Issuer, false)}");
             }
+            Console.WriteLine($"Graph {graph.Fingerprint}");
             Console.WriteLine($"{Product.Name} configuration valid");
             return 0;
         }
@@ -40,6 +44,53 @@ public static class Program
         await using var app = CreateApplication(args);
         await app.RunAsync();
         return 0;
+    }
+
+    private static async Task<int> MaintainAsync(string[] args)
+    {
+        var preview = args[0] == "--cleanup-preview";
+        using var stop = new CancellationTokenSource();
+        void Cancel(object? sender, ConsoleCancelEventArgs e)
+        {
+            e.Cancel = true;
+            stop.Cancel();
+        }
+
+        Console.CancelKeyPress += Cancel;
+        try
+        {
+            var builder = CreateBuilder(args[(preview ? 2 : 3)..]);
+            var directory = builder.Configuration["SecretDirectory"] ?? "/run/secrets";
+            var graph = ConfigurationLoader.Load(builder.Configuration["ConfigDirectory"] ?? "config", directory);
+            var result = await MaintainDatabaseAsync(graph, directory, args[1], preview ? null : args[2], stop.Token);
+            foreach (var (name, count) in result.Counts)
+                Console.WriteLine($"{name} {count}");
+            if (preview)
+                Console.WriteLine($"Receipt {result.Receipt}");
+            return 0;
+        }
+        catch (Exception)
+        {
+            Console.Error.WriteLine("Maintenance failed. Keep traffic closed and check the graph, primary, drain and preview.");
+            return 1;
+        }
+        finally
+        {
+            Console.CancelKeyPress -= Cancel;
+        }
+    }
+
+    /// <summary>Preview or apply on the mounted primary without starting a host or generating keys.</summary>
+    internal static async Task<(string Receipt, Dictionary<string, long> Counts)> MaintainDatabaseAsync(
+        PortalConfiguration graph, string directory, string expected, string? receipt, CancellationToken ct)
+    {
+        var credentials = OAuthCredentials.Load(directory);
+        var services = new ServiceCollection();
+        services.AddLogging();
+        OAuthProxy.AddProtectedStore(services, credentials).DisableAutomaticKeyGeneration();
+        await using var provider = services.BuildServiceProvider();
+        return await DatabaseMaintenance.RunAsync(graph, credentials.RuntimeConnection,
+            provider.GetRequiredService<IDataProtectionProvider>(), expected, receipt, ct);
     }
 
     private static WebApplicationBuilder CreateBuilder(string[] args)
@@ -92,9 +143,9 @@ public static class Program
         {
             builder.Services.AddSingleton(graph);
             builder.Services.AddSingleton<Admission>();
-            builder.Services.AddPortalAuthentication(graph, credentials);
             if (credentials != null)
                 builder.Services.AddGrants(graph, credentials.RuntimeConnection, credentials.ConnectionString);
+            builder.Services.AddPortalAuthentication(graph, credentials);
             BackendClient.Register(builder.Services, graph);
             builder.Services.AddHttpContextAccessor();
             builder.Services.AddSingleton<CatalogHealth>();

@@ -13,6 +13,15 @@ public sealed partial class OAuthTests
     [InlineData(false)]
     public async Task AdmissionOnlyReportsBusyForEligibleCallersAndPreservesFormState(bool relay)
     {
+        var identities = Enumerable.Range(0, 3).Select(_ => Guid.NewGuid().ToString()).ToArray();
+        var users = new List<string>();
+        foreach (var identity in identities)
+        {
+            provider.UserId = identity;
+            await Code();
+            users.Add(provider.AccessToken!);
+        }
+        var unapproved = await Redeem(first, await Code());
         if (relay)
         {
             EnableForms();
@@ -28,18 +37,14 @@ public sealed partial class OAuthTests
         var definition = portal.Services.GetRequiredService<PortalConfiguration>().Portals[Host];
         var health = portal.Services.GetRequiredService<CatalogHealth>();
 
-        var users = new List<string>();
-        for (var i = 0; i < 3; i++)
+        foreach (var identity in identities)
         {
-            provider.UserId = Guid.NewGuid().ToString();
-            await Code();
-            users.Add(provider.AccessToken!);
+            provider.UserId = identity;
             if (!relay)
                 await Replace(SearchGrant(portal, null));
         }
         var approved = users.Last();
         var workload = await WorkloadAsync();
-        var unapproved = await Redeem(first, await Code());
         var pending = (await Call(client, approved))["result"];
         Assert.NotNull(pending?["requestState"]);
         target.Reply = null;

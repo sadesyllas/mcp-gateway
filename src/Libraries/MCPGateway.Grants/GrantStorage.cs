@@ -28,7 +28,8 @@ public static class GrantStorage
         }
         services.AddHostedService(provider => new GrantCleanup(
             options, provider.GetRequiredService<TimeProvider>(),
-            provider.GetRequiredService<Observability.PortalTelemetry>(), GrantDatabase.Options(migrationConnection), revisions, graph));
+            provider.GetRequiredService<Observability.PortalTelemetry>(), GrantDatabase.Options(migrationConnection), revisions, graph,
+            provider.GetRequiredService<Microsoft.Extensions.Hosting.IHostApplicationLifetime>()));
     }
 
     /// <summary>Protected snapshot from the confirmation page. Compare the credential version

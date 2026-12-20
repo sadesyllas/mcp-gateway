@@ -15,6 +15,17 @@ public sealed partial class OAuthTests
     [InlineData(false, false)]
     public async Task AdmissionIsolatesBrowserAndMcpWorkOnOneBackend(bool grantLock, bool browserFirst)
     {
+        var identities = Enumerable.Range(0, 16).Select(_ => Guid.NewGuid().ToString()).ToArray();
+        var users = new List<string>();
+        foreach (var identity in identities.Take(grantLock ? 2 : 16))
+        {
+            provider.UserId = identity;
+            users.Add(await Redeem(first, await Code()));
+        }
+        provider.UserId = Guid.NewGuid().ToString();
+        var reference = await Redeem(first, await Code());
+        var direct = provider.AccessToken!;
+        var independent = provider.UserId;
         BackendGraph();
         AddFixedBackend();
         graph.Edit("backends/search", b =>
@@ -44,20 +55,16 @@ public sealed partial class OAuthTests
         var portal = graph.Load().Portals[Host];
         var registration = await app.Services.GetRequiredService<Backends.BackendOAuth>()
             .DiscoverAsync(portal, portal.Backends.Single(b => b.Id == "search"), Ct);
-        var users = new List<string>();
         var pages = new List<(string Cookies, string Csrf)>();
         for (var i = 0; i < 16; i++)
         {
-            provider.UserId = Guid.NewGuid().ToString();
+            provider.UserId = identities[i];
             if (grantLock)
             {
-                if (i < 2)
-                    users.Add(await Redeem(first, await Code()));
                 await Replace(SearchGrant(app));
             }
             else
             {
-                users.Add(await Redeem(first, await Code()));
                 var grant = SearchGrant(app);
                 var state = await grant.BeginAsync("owner", "seeded-verifier", Ct);
                 var login = await grant.TakeAsync("owner", state!, Ct);
@@ -68,9 +75,7 @@ public sealed partial class OAuthTests
             pages.Add(await Consent(client, client));
         }
 
-        provider.UserId = Guid.NewGuid().ToString();
-        var reference = await Redeem(first, await Code());
-        var direct = provider.AccessToken!;
+        provider.UserId = independent;
         async Task Independent()
         {
             Assert.Equal("MCPGateway ready", await client.GetStringAsync("/health/ready", Ct));

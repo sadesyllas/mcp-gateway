@@ -91,7 +91,11 @@ public sealed partial class OAuthTests
         await List(http, provider.AccessToken!, HttpStatusCode.Unauthorized);
         using var revoke = await Send(http, "/revoke", "", new() { ["client_id"] = Client, ["token"] = token },
             "https://west.example.org");
-        await Both(token, HttpStatusCode.OK);
+        await using var peer = await StartAsync(graph, provider);
+        using var a = Http(west);
+        using var b = Http(peer);
+        await List(a, token, HttpStatusCode.OK);
+        await List(b, token, HttpStatusCode.OK);
     }
 
     [Fact]

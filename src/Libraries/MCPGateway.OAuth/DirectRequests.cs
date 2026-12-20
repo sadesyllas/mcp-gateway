@@ -36,8 +36,8 @@ internal sealed class DirectRequests(OAuthStore store, IDataProtectionProvider p
         var pending = new Request(InteractionStore.RandomValue(), caller, deadline);
         var payload = Protector(portal, id).Protect(JsonSerializer.Serialize(pending));
         await store.Database.ExecuteSqlAsync($"""
-            INSERT INTO "Interactions" ("Id", "ExpiresAt", "Payload") VALUES ({id}, {deadline}, {payload})
-            ON CONFLICT ("Id") DO UPDATE SET "ExpiresAt" = EXCLUDED."ExpiresAt", "Payload" = EXCLUDED."Payload"
+            INSERT INTO "Interactions" ("Id", "ExpiresAt", "Payload","Revision") VALUES ({id}, {deadline}, {payload}, {revisions.Portal(portal.Id)})
+            ON CONFLICT ("Id") DO UPDATE SET "Revision" = EXCLUDED."Revision", "ExpiresAt" = EXCLUDED."ExpiresAt", "Payload" = EXCLUDED."Payload"
             WHERE "Interactions"."ExpiresAt" <= {now}
             """, ct);
     }

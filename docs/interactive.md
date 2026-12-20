@@ -87,7 +87,7 @@ from logs on both hosts. Keep health probes on internal listeners.
 When adding an authority or moving a return, register the resulting paths
 before switching the graph, including **all** redirects that change when
 crossing between one and several authorities. Validate, drain old replicas,
-restart together and retire obsolete redirects. Pending browser actions
+[publish the change](grant-storage.md#publish-a-change) and retire obsolete redirects. Pending browser actions
 must restart after this upgrade or changes to the portal's login settings.
 Before [disabling the last interactive portal](grant-storage.md#disable-the-last-interactive-portal),
 retire pending returns on the drained primary, even on an empty graph.
@@ -227,6 +227,9 @@ Startup applies the checked-in EF migration and synchronizes client rows before
 serving traffic. The database must already exist and the login needs schema
 creation and update privileges. Inspect any new EF migration before deployment.
 Run a single replica first during a schema change, with other versions drained.
+Upgrade with unchanged bindings. Before changing portals, clients, mappings
+or backend trust, [publish the complete graph offline](grant-storage.md#mapping-changes).
+A removed client loses its sessions on the affected portal, even if re-added.
 
 For scheduled rotation, keep the retiring certificates available as
 `oauth_signing_previous.pfx` and `oauth_encryption_previous.pfx`.
@@ -237,10 +240,10 @@ transactions expire, and retain access to certificates needed to decrypt the
 Data Protection ring. Rewrap or replace the ring before losing that access.
 Replacing the ring invalidates outstanding browser interactions.
 
-Expired interactions are unusable immediately and cleared during subsequent
-writes. Schedule removal of expired token records and orphaned authorizations
-using the OpenIddict managers after the required audit retention period.
-Preserve revocations while a dependent credential could still be presented.
+Expired interactions are unusable immediately. [Idle cleanup](grant-storage.md#idle-cleanup)
+reclaims them and prunes eligible tokens, orphaned authorizations and unused
+applications. The minimum age defaults to 14 days. Live replay and revocation
+dependencies remain protected. Arrange audit retention separately.
 After data loss or a stale restore, follow the [recovery procedure](grant-storage.md#recovery) with traffic closed. Invalidate affected
 sessions, tokens and transactions before reopening, or provision an empty
 authorization database with new keys and require all clients to sign in again.

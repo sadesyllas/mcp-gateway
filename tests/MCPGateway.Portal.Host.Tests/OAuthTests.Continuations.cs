@@ -135,6 +135,24 @@ public sealed partial class OAuthTests
         Assert.NotNull((await Call(left, token, step, 2, p => p["arguments"]!["q"] = "changed"))["error"]);
         Assert.NotNull((await Call(left, direct, userStep, 2, p => p["requestState"] = new string('x', 43)))["error"]);
 
+        using var east = Http(a);
+        east.DefaultRequestHeaders.Host = "east.example.org";
+        var options = a.Services.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>().Get("DirectEntra:east");
+        options.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(provider.Configuration());
+        Assert.NotNull((await Call(east, direct, userStep, 2))["error"]);
+        Assert.NotNull((await Call(left, direct, userStep, 2, credential: "seeded-alternate"))["error"]);
+        Assert.Equal(count, target.Messages.Count);
+
+        target.Intercept = async (m, _, _) =>
+        {
+            if (m.Method == "tools/list")
+                (await Revoke(left, token)).EnsureSuccessStatusCode().Dispose();
+            return false;
+        };
+        Assert.NotNull((await Call(left, token, step, 2))["error"]);
+        Assert.Equal(2, target.Calls.Count());
+        target.Intercept = null;
+        count = target.Messages.Count;
         async Task Changed(string id = "search")
         {
             await using var changed = await StartAsync(graph, provider);
@@ -153,22 +171,7 @@ public sealed partial class OAuthTests
         foreach (var portal in new[] { "atlassian-mcp", "east", "west" })
             graph.Edit($"portals/{portal}", p => p["backends"] = new JsonArray("same"));
         await Changed("same");
-        using var east = Http(a);
-        east.DefaultRequestHeaders.Host = "east.example.org";
-        var options = a.Services.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>().Get("DirectEntra:east");
-        options.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(provider.Configuration());
-        Assert.NotNull((await Call(east, direct, userStep, 2))["error"]);
-        Assert.NotNull((await Call(left, direct, userStep, 2, credential: "seeded-alternate"))["error"]);
         Assert.Equal(count, target.Messages.Count);
-
-        target.Intercept = async (m, _, _) =>
-        {
-            if (m.Method == "tools/list")
-                (await Revoke(first, token)).EnsureSuccessStatusCode().Dispose();
-            return false;
-        };
-        Assert.NotNull((await Call(left, token, step, 2))["error"]);
-        Assert.Equal(2, target.Calls.Count());
     }
 
     [Fact]

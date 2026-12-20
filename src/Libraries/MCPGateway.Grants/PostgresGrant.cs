@@ -13,9 +13,9 @@ using static MCPGateway.Grants.PostgresGrantStore;
 
 namespace MCPGateway.Grants;
 
-internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, TimeProvider time,
+internal sealed partial class PostgresGrant(DbContextOptions<GrantDatabase> options, TimeProvider time,
     BackendDefinition backend, string key, string binding, IDataProtector protector, IDataProtectionProvider protection, CallerContext caller,
-    DbTransaction? transaction, string registrationKey, Guid revision, string portalRevision,
+    DbTransaction? transaction, string registrationKey, Guid deployment, Guid revision, string portalRevision,
     Func<IEnumerable<PostgresGrant.Mapping>> mappings, GrantStorage.Confirmation? displayedAccess) : IBackendGrant
 {
     internal sealed record Mapping(string Authority, string Wizard, Guid Revision);
@@ -28,9 +28,15 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
     }
 
     private byte[] Protect<T>(string field, T value) =>
+        Encode(protector, field, value);
+
+    private static byte[] Encode<T>(IDataProtector protector, string field, T value) =>
         protector.CreateProtector(field).Protect(JsonSerializer.SerializeToUtf8Bytes(value));
 
     private T Unprotect<T>(string field, byte[] value) =>
+        Decode<T>(protector, field, value);
+
+    private static T Decode<T>(IDataProtector protector, string field, byte[] value) =>
         JsonSerializer.Deserialize<T>(protector.CreateProtector(field).Unprotect(value))
             ?? throw new CryptographicException();
 
@@ -65,6 +71,7 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
         {
             Owner = key,
             Id = id,
+            Revision = portalRevision,
             Payload = Protect(id, new Login(slot.Current?.Generation, end, verifier, null, registration?.Generation, caller.ClientKey)),
             ExpiresAt = end
         });
@@ -102,7 +109,7 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
         }, ct);
 
     private PostgresGrant Enlisted(DbTransaction tx, GrantStorage.Confirmation displayed) =>
-        new(options, time, backend, key, binding, protector, protection, caller, tx, registrationKey, revision, portalRevision, mappings, displayed);
+        new(options, time, backend, key, binding, protector, protection, caller, tx, registrationKey, deployment, revision, portalRevision, mappings, displayed);
 
     internal sealed class TransactionClaim(PostgresGrant owner, string id, string verifier, Guid claim, byte[] receipt) : IGrantTransaction
     {
@@ -146,6 +153,7 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
         {
             Owner = key,
             Binding = binding,
+            Revision = MappingRevisions.Slot(binding, backend.Connection),
             ExpiresAt = record.StoredUntil,
             Payload = Protect("grant", record),
             Permissions = Protect(PermissionPurpose(record), new Dictionary<string, Permission> { [client] = Consent() })
@@ -209,13 +217,14 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
             slot.Row?.ExpiresAt <= now, access.Any(p => p.Pending), access);
     }, ct);
 
-    private void SaveWithdrawal(Slot slot, GrantRecord current)
+    private static void SaveWithdrawal(IDataProtector protector, GrantDatabase.Grant row, GrantRecord current,
+        Dictionary<string, Permission> clients)
     {
-        slot.Row!.Permissions = Protect(PermissionPurpose(current), slot.Clients);
+        row.Permissions = Encode(protector, PermissionPurpose(current), clients);
         // Release an unsent lease immediately. A submitted rotation must stay fenced
         // until its owner records the outcome for the remaining approved clients.
-        if (current.RefreshLease is { Dispatched: false } lease && !slot.Clients.Values.Any(p => p.Approval == lease.Approval))
-            slot.Row.Payload = Protect("grant", current with { RefreshLease = null });
+        if (current.RefreshLease is { Dispatched: false } lease && !clients.Values.Any(p => p.Approval == lease.Approval))
+            row.Payload = Encode(protector, "grant", current with { RefreshLease = null });
     }
 
     public Task<bool> RemovePortalAsync(Guid? generation, CancellationToken ct) => Run(async slot =>
@@ -227,7 +236,7 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
         {
             foreach (var item in slot.Clients.Where(p => p.Value.Revision == revision).ToArray())
                 slot.Clients.Remove(item.Key);
-            SaveWithdrawal(slot, current);
+            SaveWithdrawal(protector, slot.Row!, current, slot.Clients);
         }
         return await slot.SaveAsync(slot.Until);
     }, ct);
@@ -239,7 +248,7 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
             return false;
         var prefix = LoginPrefix(slot);
         await slot.Db.Logins.Where(l => l.Owner == key && l.Id.StartsWith(prefix)).ExecuteDeleteAsync(ct);
-        SaveWithdrawal(slot, current);
+        SaveWithdrawal(protector, slot.Row!, current, slot.Clients);
         return await slot.SaveAsync(slot.Until);
     }, ct);
 
@@ -417,7 +426,11 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
             // The advisory lock also serializes first logins where no row exists. Hash collisions
             // only serialize unrelated operations. Row locks coordinate with SKIP LOCKED cleanup.
             if (!loginsOnly || transaction == null)
-                await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
+                await db.Database.SqlQuery<Guid>($"""
+                    SELECT d.generation AS "Value" FROM backend_auth.deployment d
+                    CROSS JOIN pg_advisory_xact_lock(hashtextextended({key}, 0))
+                    WHERE d.generation = {deployment} AND d.pending IS NULL FOR SHARE OF d
+                    """).SingleAsync(ct);
             // Sign-out cancels transactions without depending on decrypting the retained credentials.
             var row = loginsOnly ? null : await db.Grants.FromSql($"""
                 SELECT * FROM backend_auth.named_grants WHERE "Owner" = {key} FOR UPDATE
@@ -432,11 +445,23 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
                 return default;
             }
             GrantRecord? current = null;
+            var tagLegacy = false;
             if (row != null && row.Binding == binding && row.ExpiresAt > now)
             {
                 current = Unprotect<GrantRecord>("grant", row.Payload);
                 if (current.StoredUntil != row.ExpiresAt)
                     throw new CryptographicException();
+                var name = MappingRevisions.Slot(binding, backend.Connection);
+                if (row.Revision != null && row.Revision != name)
+                    throw new CryptographicException();
+                if (row.Revision == null)
+                {
+                    // A real owner lookup on the original bindings is conclusive even
+                    // for a legacy grant with multiple names and no remaining approvals.
+                    tagLegacy = true;
+                    row.Revision = name;
+                    await db.SaveChangesAsync(ct);
+                }
                 if (current.Registration != null && current.Registration != registration)
                     current = null;
             }
@@ -452,6 +477,8 @@ internal sealed class PostgresGrant(DbContextOptions<GrantDatabase> options, Tim
             // A read-only Keep also depends on the live grant through publication.
             displayedAccess?.RequireBefore(slot.Until);
             var result = await action(slot);
+            if (transaction == null && tagLegacy && db.Database.CurrentTransaction != null && result is GrantSnapshot or ConnectionStatus)
+                await db.Database.CommitTransactionAsync(ct);
             scope?.Complete(result is false or null ? Outcome.Rejected : Outcome.Success);
             return result;
         }

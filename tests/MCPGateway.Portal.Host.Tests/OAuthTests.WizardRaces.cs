@@ -202,6 +202,8 @@ public sealed partial class OAuthTests
     [Fact]
     public async Task WizardDirectSelectionWalksAllBackendsAndWithdrawsOnlyTheSelectedClient()
     {
+        var original = await Redeem(first, await Code());
+        var direct = provider.AccessToken!;
         SharedGraph();
         await using var left = await StartAsync(graph, provider);
         await using var right = await StartAsync(graph, provider);
@@ -214,8 +216,6 @@ public sealed partial class OAuthTests
             target.Attach(left, id);
             target.Attach(right, id);
         }
-        var original = await Redeem(first, await Code());
-        var direct = provider.AccessToken!;
         foreach (var id in new[] { "alpha", "middle", "beta" })
             await Replace(left.Services.GetRequiredService<IGrantStore>().Open("atlassian-mcp", id, SearchCaller()));
         Assert.Equal(3, (await WireBackend.SendAsync(b, original))["result"]!["tools"]!.AsArray().Count);

@@ -110,6 +110,9 @@ without searching another root.
 Mount the directories read-only. Validate an immutable revision before restarting
 the host. JSON and secret changes take effect on restart. For security-sensitive
 changes, drain the previous revision before opening traffic to the new one.
+For interactive stores [publish changed bindings](grant-storage.md#publish-a-change)
+before startup. Save the `Graph` fingerprint from a separately validated,
+complete source configuration. A validation run makes no database changes.
 
 ## File layout
 
@@ -427,7 +430,10 @@ named `portal-vault` authorized to read the portal's KV path.
 
 4. Use a new versioned ConfigMap name for a changed graph. For credential
    rotation, verify the expected Secret revision has synced first. Restart
-   after validation with `oc rollout restart deployment/mcpgateway` and check
+   for unchanged bindings after validation with `oc rollout restart deployment/mcpgateway` and check
    `oc rollout status deployment/mcpgateway` and readiness. Mounted updates
    alone do not reload the startup snapshot. Drain previous replicas first
-   for sensitive changes. Follow the [shared key and database rollout](interactive.md#shared-state-and-rollout).
+   for sensitive changes. For binding changes, stop all writers first and
+   run the [offline commands](grant-storage.md#publish-a-change) in a one-off
+   pod with the intended image, mounts and primary before scaling back up.
+   Follow the [shared key and database rollout](interactive.md#shared-state-and-rollout).

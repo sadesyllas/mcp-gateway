@@ -84,14 +84,8 @@ public static class OAuthProxy
         foreach (var portal in portals)
             EntraSignIn.Configure(browser, portal);
         services.AddSingleton(credentials);
-        services.AddDbContext<OAuthStore>(options => options.UseNpgsql(credentials.RuntimeConnection)
-            .LogTo((id, _) => id == RelationalEventId.CommandExecuted || id == RelationalEventId.CommandError ||
-                id == RelationalEventId.CommandCanceled || id == RelationalEventId.ConnectionError, ObserveStore));
+        AddProtectedStore(services, credentials);
         services.AddHostedService<StoreInitialization>();
-        // M11d key-ring discriminator. Changing it invalidates existing protected records.
-        services.AddDataProtection().SetApplicationName("MCPKoskino")
-            .PersistKeysToDbContext<OAuthStore>().ProtectKeysWithCertificate(credentials.Encryption[0])
-            .UnprotectKeysWithAnyCertificate(credentials.Encryption);
         services.AddAuthentication()
             .AddScheme<AuthenticationSchemeOptions, ReferenceBearer>(nameof(ReferenceBearer), null);
         services.AddOpenIddict()
@@ -179,5 +173,16 @@ public static class OAuthProxy
                 options.EnableAuthorizationEntryValidation().EnableTokenEntryValidation();
                 options.UseAspNetCore().DisableAccessTokenExtractionFromBodyForm().DisableAccessTokenExtractionFromQueryString();
             });
+    }
+
+    internal static IDataProtectionBuilder AddProtectedStore(IServiceCollection services, OAuthCredentials credentials)
+    {
+        services.AddDbContext<OAuthStore>(options => options.UseNpgsql(credentials.RuntimeConnection)
+            .LogTo((id, _) => id == RelationalEventId.CommandExecuted || id == RelationalEventId.CommandError ||
+                id == RelationalEventId.CommandCanceled || id == RelationalEventId.ConnectionError, ObserveStore));
+        // M11d key-ring discriminator. Changing it invalidates existing protected records.
+        return services.AddDataProtection().SetApplicationName("MCPKoskino")
+            .PersistKeysToDbContext<OAuthStore>().ProtectKeysWithCertificate(credentials.Encryption[0])
+            .UnprotectKeysWithAnyCertificate(credentials.Encryption);
     }
 }

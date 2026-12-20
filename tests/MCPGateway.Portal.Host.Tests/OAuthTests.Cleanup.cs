@@ -1,13 +1,26 @@
+using System.Net;
+using System.Text.Json.Nodes;
+using MCPGateway.Core;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.EntityFrameworkCore;
 using MCPGateway.Grants;
 using MCPGateway.Observability;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Xunit;
 
 namespace MCPGateway.Portal.Host.Tests;
 
 public sealed partial class OAuthTests
 {
+    private static async Task<Dictionary<string, long>> PublishAsync(ExampleGraph graph)
+    {
+        var config = graph.Load();
+        var preview = await Program.MaintainDatabaseAsync(config, graph.Secrets, config.Fingerprint, null, Ct);
+        var apply = await Program.MaintainDatabaseAsync(config, graph.Secrets, config.Fingerprint, preview.Receipt, Ct);
+        graph.Published = config.Fingerprint;
+        return apply.Counts;
+    }
+
     [Fact]
     public async Task CleanupIdleRetentionPreservesLiveFamiliesAndDrainsBoundedBatchesAcrossReplicas()
     {
@@ -56,5 +69,287 @@ public sealed partial class OAuthTests
         Assert.Equal(3L, await Sql("""
             SELECT count(*) FROM pg_indexes WHERE indexname IN ('token_retention','authorization_retention','token_expiration')
             """));
+    }
+
+    [Fact]
+    public async Task CleanupPublicationRequiresDrainMatchingPrimaryAndCompleteGraph()
+    {
+        var before = graph.Load();
+        var reference = await Redeem(first, await Code());
+        var code = await Code();
+        var retained = await Redeem(first, await Code(Document), Document);
+        var generation = await Sql("SELECT generation FROM backend_auth.deployment");
+        graph.Edit("portals/atlassian-mcp", p => p["oauth"]!["clients"]!.AsArray().RemoveAt(0));
+        var after = graph.Load();
+        Task<(string Receipt, Dictionary<string, long> Counts)> Maintain(string? receipt = null) =>
+            Program.MaintainDatabaseAsync(after, graph.Secrets, after.Fingerprint, receipt, Ct);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Maintain());
+        Assert.Equal(0, await Program.Main(["--validate", .. graph.Arguments]));
+        await using (var stale = Program.CreateApplication(["--urls", "http://127.0.0.1:0", .. graph.Arguments]))
+            await Assert.ThrowsAsync<InvalidOperationException>(() => stale.StartAsync(Ct));
+        await Both(reference, HttpStatusCode.OK);
+        await Task.WhenAll(one.StopAsync(Ct), two.StopAsync(Ct));
+        Assert.Equal(1, await Program.Main(["--cleanup-preview", before.Fingerprint, .. graph.Arguments]));
+        Assert.Equal(0, await Program.Main(["--cleanup-preview", after.Fingerprint, .. graph.Arguments]));
+        var preview = await Maintain();
+        Assert.Equal(2L, preview.Counts["retiredSessions"]);
+        Assert.Equal(2L, preview.Counts["retiredTokens"]);
+        Assert.Equal(generation, await Sql("SELECT generation FROM backend_auth.deployment"));
+        Assert.Equal(0L, await Sql("""SELECT count(*) FROM "OpenIddictTokens" WHERE "Status" = 'revoked' """));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Maintain(new string('F', 64)));
+        var apply = await Maintain(preview.Receipt);
+        Assert.Equal(preview.Counts, apply.Counts);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Maintain(preview.Receipt));
+        graph.Published = after.Fingerprint;
+        await using (var app = await StartAsync(graph, provider))
+        {
+            using var client = Http(app);
+            await List(client, reference, HttpStatusCode.Unauthorized);
+            await List(client, retained, HttpStatusCode.OK);
+        }
+
+        graph.Edit("portals/atlassian-mcp", p => p["oauth"]!["clients"]!.AsArray().Insert(0, new JsonObject
+        {
+            ["id"] = Client,
+            ["registration"] = "preRegistered",
+            ["redirectUris"] = new JsonArray(Redirect, WebRedirect, "http://127.0.0.1/callback", "http://localhost:37841/callback")
+        }));
+        await using var reattached = await StartAsync(graph, provider);
+        using var http = Http(reattached);
+        await List(http, retained, HttpStatusCode.OK);
+        await List(http, reference, HttpStatusCode.Unauthorized);
+        using var rejected = await http.PostAsync("/token", new FormUrlEncodedContent(Redemption(code, Client)), Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+    }
+
+    [Fact]
+    public async Task CleanupScopePreservesSharedOwnersNamesAndClientsAcrossPortalCutovers()
+    {
+        SharedBackends();
+        graph.Edit("portals/west", p => p["backends"]!.AsArray().Add(JsonNode.Parse("""
+            {"backend":"search","connection":"archive","prefix":"arch"}
+            """)));
+        var user = SearchCaller();
+        var other = user with { Identity = user.Identity with { ObjectId = Guid.NewGuid() } };
+        IBackendGrant Open(WebApplication app, CallerContext caller, string portal = "west", string name = "default") =>
+            app.Services.GetRequiredService<IGrantStore>().Open(portal, "search", portal == "west"
+                ? caller with { EntraApplicationId = Guid.Parse(WestProxy), ApiAudience = Guid.Parse(WestApi) }
+                : caller, name);
+
+        async Task<GrantSnapshot> ConnectGrant(IBackendGrant slot)
+        {
+            var pending = await slot.BeginAsync("browser", "seeded-verifier", Ct);
+            var login = await slot.TakeAsync("browser", pending!, Ct);
+            Assert.True(await login!.CommitAsync(new BackendTokens("seeded-access", DateTimeOffset.UtcNow.AddMinutes(10),
+                "seeded-refresh"), ["read"], "seeded-owner", Ct));
+            return (await slot.ReadAsync(Ct))!;
+        }
+
+        GrantSnapshot live;
+        GrantSnapshot archive;
+        await using (var a = await StartAsync(graph, provider))
+        await using (var b = await StartAsync(graph, provider))
+        {
+            live = await ConnectGrant(Open(a, user));
+            await ConnectGrant(Open(b, other));
+            archive = await ConnectGrant(Open(b, user, name: "archive"));
+            var east = Open(a, user, "atlassian-mcp");
+            Assert.True(await east.ApproveAsync(live.Generation, Ct));
+            Assert.True(await Open(a, user with { OAuthClientId = Document }).ApproveAsync(live.Generation, Ct));
+            Assert.NotNull(await east.BeginAsync("browser", "seeded-verifier", Ct));
+            Assert.NotNull(await Open(b, other).BeginAsync("browser", "seeded-verifier", Ct));
+            Assert.NotNull(await east.TryLeaseAsync(live.Version, TimeSpan.FromMinutes(1), Ct));
+        }
+        var original = Path.Combine(graph.Root, "portals/atlassian-mcp.json");
+        File.Move(original, original + ".away");
+        await using (var stale = Program.CreateApplication(["--urls", "http://127.0.0.1:0", .. graph.Arguments]))
+            await Assert.ThrowsAsync<InvalidOperationException>(() => stale.StartAsync(Ct));
+        Assert.Equal(3L, await Sql("SELECT count(*) FROM backend_auth.named_grants"));
+        var result = await PublishAsync(graph);
+        Assert.Equal(1L, result["removedPermissions"]);
+        Assert.Equal(1L, result["obsoleteLogins"]);
+        Assert.Equal(0L, result["retiredGrants"]);
+        Assert.Equal(1L, await Sql("SELECT count(*) FROM backend_auth.logins"));
+        File.Move(original + ".away", original);
+        await using (var restored = await StartAsync(graph, provider))
+        {
+            Assert.False((await Open(restored, user, "atlassian-mcp").ReadAsync(Ct))!.Approved);
+            Assert.True((await Open(restored, user).ReadAsync(Ct))!.Approved);
+            Assert.False((await Open(restored, user).ReadAsync(Ct))!.RefreshPending);
+            Assert.True((await Open(restored, user with { OAuthClientId = Document }).ReadAsync(Ct))!.Approved);
+            Assert.True((await Open(restored, other).InspectAsync(Ct))!.LoginPending);
+        }
+        graph.Edit("portals/west", p => p["oauth"]!["clients"]!.AsArray().RemoveAt(1));
+        Assert.Equal(1L, (await PublishAsync(graph))["removedPermissions"]);
+        graph.Edit("portals/west", p => p["backends"]!.AsArray().RemoveAt(0));
+        MapSearch("[]");
+        Assert.Equal(2L, (await PublishAsync(graph))["retiredGrants"]);
+        MapSearch("""["search"]""");
+        await using (var restored = await StartAsync(graph, provider))
+        {
+            Assert.Null(await Open(restored, user, "atlassian-mcp").ReadAsync(Ct));
+            Assert.Equal(archive.Generation, (await Open(restored, user, name: "archive").ReadAsync(Ct))!.Generation);
+        }
+        graph.Edit("portals/west", p => p["backends"] = new JsonArray());
+        Assert.Equal(1L, (await PublishAsync(graph))["retiredGrants"]);
+        Assert.Equal(0L, await Sql("SELECT count(*) FROM backend_auth.named_grants"));
+        Assert.Equal(0, provider.Exchanges);
+    }
+
+    [Fact]
+    public async Task CleanupInterruptionBlocksStartupAndResumesOnlyTheSameTarget()
+    {
+        await Task.WhenAll(one.StopAsync(Ct), two.StopAsync(Ct));
+        await Sql("""
+            INSERT INTO backend_auth.continuations ("Id","Payload","ExpiresAt")
+            SELECT i::text,'seeded',now() - interval '1 minute' FROM generate_series(1,205) i;
+            """);
+        var config = graph.Load();
+        var preview = await Program.MaintainDatabaseAsync(config, graph.Secrets, config.Fingerprint, null, Ct);
+        Assert.Equal(205L, preview.Counts["continuations"]);
+        await using (var tx = await db.BeginTransactionAsync(Ct))
+        {
+            await Sql("""SELECT "Id" FROM backend_auth.continuations FOR UPDATE LIMIT 1""");
+            await Assert.ThrowsAsync<Npgsql.PostgresException>(() =>
+                Program.MaintainDatabaseAsync(config, graph.Secrets, config.Fingerprint, preview.Receipt, Ct));
+            await tx.RollbackAsync(Ct);
+        }
+        Assert.Equal(true, await Sql("SELECT pending IS NOT NULL FROM backend_auth.deployment"));
+        await using (var app = Program.CreateApplication(["--urls", "http://127.0.0.1:0", .. graph.Arguments]))
+            await Assert.ThrowsAsync<InvalidOperationException>(() => app.StartAsync(Ct));
+        EnableGrants();
+        Assert.Equal(1, await Program.Main(["--cleanup-preview", graph.Load().Fingerprint, .. graph.Arguments]));
+        await Program.MaintainDatabaseAsync(config, graph.Secrets, config.Fingerprint, preview.Receipt, Ct);
+        Assert.Equal(0L, await Sql("SELECT count(*) FROM backend_auth.continuations"));
+        Assert.Equal(true, await Sql("SELECT pending IS NULL FROM backend_auth.deployment"));
+        await PublishAsync(graph);
+        await using var restored = await StartAsync(graph, provider);
+        using var http = Http(restored);
+        Assert.Equal(HttpStatusCode.OK, (await http.GetAsync("/health/ready", Ct)).StatusCode);
+    }
+
+    private Task<object?> RevertRetentionSchemaAsync() => Sql("""
+            DROP TABLE backend_auth.deployment;
+            ALTER TABLE backend_auth.named_grants DROP COLUMN "Revision";
+            ALTER TABLE backend_auth.logins DROP COLUMN "Revision";
+            ALTER TABLE backend_auth.continuations DROP COLUMN "Revision";
+            DROP INDEX backend_auth."IX_registrations_Started";
+            DELETE FROM backend_auth."__EFMigrationsHistory" WHERE "MigrationId" = '20261220123622_Retention';
+            ALTER TABLE "Interactions" DROP COLUMN "Revision";
+            DROP INDEX token_retention, token_expiration, authorization_retention;
+            DELETE FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261220123621_Retention';
+            """);
+
+    [Fact]
+    public async Task CleanupAdoptsPopulatedNamedStoreAndRequiresProofForUnapprovedLegacyName()
+    {
+        BackendGraph();
+        MapSearch("""["search",{"backend":"search","connection":"archive","prefix":"archive"}]""");
+        var config = graph.Load();
+        var options = GrantDatabase.Options(File.ReadAllText(Path.Combine(graph.Secrets, "oauth_database")));
+        await using var storage = new GrantDatabase(options);
+        IMappingRevisions old;
+        GrantSnapshot live;
+        await using (var app = await StartAsync(graph, provider))
+        {
+            old = app.Services.GetRequiredService<IMappingRevisions>();
+            var primary = SearchGrant(app);
+            var alternate = app.Services.GetRequiredService<IGrantStore>().Open("atlassian-mcp", "search", SearchCaller(), "archive");
+            await Replace(primary);
+            await Replace(alternate);
+            live = (await primary.ReadAsync(Ct))!;
+            Assert.True(await alternate.WithdrawAsync((await alternate.ReadAsync(Ct))!.Generation, Ct));
+        }
+        foreach (var portal in config.Portals.Values.DistinctBy(p => p.Id))
+            foreach (var backend in portal.Backends)
+            {
+                var oldKey = MappingRevisions.AssignmentKey(config, portal, backend, true);
+                var revision = old.Assignment(portal.Id, backend.Id, backend.Connection);
+                Assert.Equal(1, await storage.Database.ExecuteSqlAsync($"""
+                    UPDATE backend_auth.named_mappings SET "Id" = {oldKey} WHERE "Revision" = {revision}
+                    """, Ct));
+            }
+        await Sql("""DELETE FROM backend_auth.named_mappings WHERE "Id" LIKE '%:%' AND "Id" NOT LIKE 'portal:%' """);
+        await RevertRetentionSchemaAsync();
+        await using (var upgraded = await StartAsync(graph, provider))
+        {
+            Assert.Equal(old.Portal("atlassian-mcp"), upgraded.Services.GetRequiredService<IMappingRevisions>().Portal("atlassian-mcp"));
+            Assert.Equal(2L, await Sql("""SELECT count(*) FROM backend_auth.named_grants WHERE "Revision" IS NULL"""));
+        }
+        EnableForms();
+        var changed = graph.Load();
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Program.MaintainDatabaseAsync(changed, graph.Secrets, changed.Fingerprint, null, Ct));
+        MapSearch("""["search",{"backend":"search","connection":"archive","prefix":"archive"}]""");
+        await using (var original = await StartAsync(graph, provider))
+        {
+            var alternate = original.Services.GetRequiredService<IGrantStore>().Open("atlassian-mcp", "search", SearchCaller(), "archive");
+            Assert.False((await alternate.ReadAsync(Ct))!.Approved);
+        }
+        EnableForms();
+        Assert.Equal(1L, (await PublishAsync(graph))["retiredGrants"]);
+        await using var updated = await StartAsync(graph, provider);
+        var retained = (await SearchGrant(updated).ReadAsync(Ct))!;
+        Assert.Equal(live.Generation, retained.Generation);
+        Assert.True(retained.Approved);
+    }
+
+    [Fact]
+    public async Task CleanupKeepsCompatibleRegistrationUntilTheBackendDefinitionDisappears()
+    {
+        BackendGraph();
+        var file = Path.Combine(graph.Root, "backends/search.json");
+        var graphBefore = graph.Load();
+        var portal = graphBefore.Portals[Host];
+        var key = Configuration.BackendReturn.Key(portal, portal.Backends.Single());
+        var calls = 0;
+        await using (var app = await StartAsync(graph, provider))
+            await app.Services.GetRequiredService<IBackendRegistrationStore>().GetOrRegisterAsync(key, "binding", null,
+                _ => Task.FromResult("seeded-" + ++calls), Ct);
+        foreach (var id in new[] { "atlassian-mcp", "east", "west" })
+            graph.Edit("portals/" + id, p => p["backends"] = new JsonArray());
+        Assert.Equal(0L, (await PublishAsync(graph))["obsoleteRegistrations"]);
+        File.Move(file, file + ".away");
+        Assert.Equal(1L, (await PublishAsync(graph))["obsoleteRegistrations"]);
+        File.Move(file + ".away", file);
+        EnableForms();
+        await using var restored = await StartAsync(graph, provider);
+        Assert.Null(await restored.Services.GetRequiredService<IBackendRegistrationStore>().ReadAsync(key, Ct));
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public async Task CleanupPreviewProjectsOrphansAndStaleWorkersCannotDeleteNewState()
+    {
+        var old = (MappingRevisions)one.Services.GetRequiredService<IMappingRevisions>();
+        var graphBefore = graph.Load();
+        await Task.WhenAll(one.StopAsync(Ct), two.StopAsync(Ct));
+        await Sql("""
+            INSERT INTO "OpenIddictApplications" ("Id","ClientId") VALUES ('app','seeded-removed');
+            INSERT INTO "OpenIddictAuthorizations" ("Id","CreationDate","ApplicationId","Status")
+            VALUES ('family',now()-interval '2 hours','app','revoked');
+            INSERT INTO "OpenIddictTokens" ("Id","AuthorizationId","ApplicationId","Status","CreationDate","ExpirationDate")
+            VALUES ('retired','family','app','revoked',now()-interval '2 hours',now() + interval '1 hour');
+            """);
+        EnableGrants();
+        graph.Edit("defaults", f => f["openIddictRetention"] = "01:00:00");
+        var config = graph.Load();
+        var preview = await Program.MaintainDatabaseAsync(config, graph.Secrets, config.Fingerprint, null, Ct);
+        foreach (var category in new[] { "tokens", "authorizations", "applications" })
+            Assert.Equal(1L, preview.Counts[category]);
+        var applied = await PublishAsync(graph);
+        Assert.Equal(preview.Counts, applied);
+        await Sql("""
+            INSERT INTO backend_auth.continuations ("Id","Payload","ExpiresAt")
+            VALUES ('new','seeded',now()-interval '1 minute');
+            """);
+        var options = GrantDatabase.Options(File.ReadAllText(Path.Combine(graph.Secrets, "oauth_database")));
+        using var telemetry = new PortalTelemetry(null);
+        using var stale = new GrantCleanup(options, TimeProvider.System, telemetry, revisions: old, graph: graphBefore);
+        Assert.False(await stale.SweepAsync(Ct));
+        Assert.Equal(1L, await Sql("SELECT count(*) FROM backend_auth.continuations"));
+        var next = await Program.MaintainDatabaseAsync(config, graph.Secrets, config.Fingerprint, null, Ct);
+        Assert.Equal(0, await Program.Main(["--cleanup-apply", config.Fingerprint, next.Receipt, .. graph.Arguments]));
+        Assert.Equal(0L, await Sql("SELECT count(*) FROM backend_auth.continuations"));
     }
 }

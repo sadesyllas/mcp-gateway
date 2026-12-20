@@ -325,7 +325,7 @@ public static class OAuthEndpoints
             // logout only after that network work, then commit before returning the code.
             var store = http.RequestServices.GetRequiredService<OAuthStore>();
             await using var tx = await store.Database.BeginTransactionAsync(http.RequestAborted);
-            var session = PortalSession.Create(owner, portal);
+            var session = PortalSession.Create(owner, portal, http.RequestServices.GetRequiredService<IMappingRevisions>());
             http.Features.Set(new Issuance(session.GetClaim(OpenIddictConstants.Claims.Subject)!));
             await http.SignInAsync(Server, session);
             return;
@@ -334,7 +334,7 @@ public static class OAuthEndpoints
         var result = await http.AuthenticateAsync(Server);
         var storeForCode = http.RequestServices.GetRequiredService<OAuthStore>();
         if (result.Principal is not { } principal ||
-            PortalSession.Read(principal, portal, now, access: false) is not { } caller ||
+            PortalSession.Read(principal, portal, now, http.RequestServices.GetRequiredService<IMappingRevisions>(), access: false) is not { } caller ||
             caller.OAuthClientId != request.ClientId || !PortalAccess.Evaluate(portal, caller).Allowed ||
             principal.GetExpirationDate() is not { } expires ||
             !await storeForCode.GuardAuthorizationAsync(principal.GetAuthorizationId()!, http.RequestAborted))

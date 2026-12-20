@@ -67,6 +67,7 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
         }
         revisions = new MappingRevisions(graph.Load());
         await revisions.InitializeAsync(db, Ct);
+        db.ChangeTracker.Clear();
     }
 
     public async ValueTask DisposeAsync()
@@ -80,6 +81,15 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
         IDataProtectionProvider? protection = null, string connection = "default") =>
         new PostgresGrantStore(options, protection ?? ring, graph.Load(), clock, revisions)
             .Open(portal, backend, caller ?? user, connection);
+
+    private async Task PublishAsync()
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(Ct);
+        await revisions.PlanAsync(db, await Deployment.ReadAsync(db, Ct), Ct);
+        await revisions.PublishAsync(db, Ct);
+        await tx.CommitAsync(Ct);
+        db.ChangeTracker.Clear();
+    }
 
     [Fact]
     public async Task NamedGrantUpgradeIsAtomicAndRejectsLegacyReadersAndRollback()
@@ -152,7 +162,7 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
         var other = user with { Identity = user.Identity with { ObjectId = Guid.NewGuid() } };
         graph.Edit("portals/west", p => p["backends"] = JsonNode.Parse("""[{"backend":"alpha","connection":"west"}]"""));
         revisions = new MappingRevisions(graph.Load());
-        await revisions.InitializeAsync(db, Ct);
+        await PublishAsync();
         IBackendGrant Separate(CallerContext client, string portal, string backend) =>
             Open(client, portal, backend, connection: portal == "west" ? "west" : "default");
         var connections = new[]
@@ -215,7 +225,7 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
         foreach (var portal in new[] { "east", "west" })
             graph.Edit($"portals/{portal}", p => p["oauth"]!["clients"]![0]!["id"] = client);
         revisions = new MappingRevisions(graph.Load());
-        await revisions.InitializeAsync(db, Ct);
+        await PublishAsync();
         var east = Open();
         var west = Open(portal: "west");
         var eastProxy = Open(proxy);
@@ -282,7 +292,8 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
     [Fact]
     public async Task MappingRevisionsPreserveEquivalentAssignmentsAndOtherPortalApprovals()
     {
-        var east = await Connect(Open());
+        var previous = Open();
+        var east = await Connect(previous);
         var west = (await Open(portal: "west").ReadAsync(Ct))!;
         Assert.False(west.Approved);
         Assert.Equal(east.Generation, west.Generation);
@@ -291,13 +302,14 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
         {
             graph.Edit("portals/east", p => p["backends"]![0] = JsonNode.Parse(assignment));
             revisions = new MappingRevisions(graph.Load());
-            await revisions.InitializeAsync(db, Ct);
+            await PublishAsync();
             var unaffected = await Open(portal: "west").ReadAsync(Ct);
             Assert.True(unaffected!.Approved);
             Assert.Equal(west.Generation, unaffected.Generation);
         }
 
         await Reload("""{"backend":"alpha"}""");
+        await Assert.ThrowsAsync<GrantStoreException>(() => previous.WithdrawAsync(east.Generation, Ct));
         Assert.True((await Open().ReadAsync(Ct))!.Approved);
         await Reload("""{"backend":"alpha","prefix":"a","allow":["search","other"],"deny":["absent"]}""");
         Assert.True((await Open().ReadAsync(Ct))!.Approved);
@@ -324,7 +336,7 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
         {
             graph.Edit("portals/east", p => p["backends"] = JsonNode.Parse(assignments));
             revisions = new MappingRevisions(graph.Load());
-            await revisions.InitializeAsync(db, Ct);
+            await PublishAsync();
             Assert.True((await Open().ReadAsync(Ct))!.Approved);
             var status = (await Open().InspectAsync(Ct))!;
             Assert.Equal(eastPending, status.Portals.Single(p => p.Authority == "east.example.org").Pending);
@@ -738,6 +750,40 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
         Assert.Equal(["expanded"], (await Open().ReadAsync(Ct))!.Scopes);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CleanupSkipsReplacementOrDisconnectInProgress(bool replace)
+    {
+        var grant = Open();
+        var current = await Connect(grant);
+        var pending = await Pending(grant);
+        using var telemetry = new PortalTelemetry(null);
+        using var cleanup = new GrantCleanup(options, clock, telemetry, revisions: revisions);
+        await using (var tx = await db.Database.BeginTransactionAsync(Ct))
+        {
+            await db.Database.ExecuteSqlRawAsync("SELECT * FROM backend_auth.named_grants FOR UPDATE", Ct);
+            var change = replace ? pending.CommitAsync(Tokens("new"), [], null, Ct) : grant.RemoveAsync(current.Generation, Ct);
+            Assert.False(await cleanup.SweepAsync(Ct));
+            Assert.False(change.IsCompleted);
+            await tx.CommitAsync(Ct);
+            Assert.True(await change);
+        }
+        Assert.False(await cleanup.SweepAsync(Ct));
+        if (replace)
+        {
+            var next = (await grant.ReadAsync(Ct))!;
+            Assert.NotEqual(current.Generation, next.Generation);
+            Assert.Equal("seeded-access-new", next.Access(Now));
+            Assert.False(await grant.RemoveAsync(current.Generation, Ct));
+        }
+        else
+        {
+            Assert.Null(await grant.ReadAsync(Ct));
+            Assert.False(await pending.CommitAsync(Tokens("late"), [], null, Ct));
+        }
+    }
+
     [Fact]
     public async Task IndexedCleanupIsBoundedCancellableAndSafeDuringRenewal()
     {
@@ -801,6 +847,7 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
         Assert.Contains("GrantCleanup", receiver.Raw);
         Assert.Contains("portal.grants.removed", receiver.Raw);
         Assert.Contains("portal.grants.backlog", receiver.Raw);
+        Assert.Contains("portal.cleanup.lag", receiver.Raw);
         Assert.DoesNotContain("seeded-", receiver.Raw);
     }
 
@@ -818,7 +865,7 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
         Assert.NotNull(pending);
         graph.Edit("policies/engineering", p => p["anyOf"]![0]!["anyRole"] = new JsonArray("Engineer"));
         revisions = new MappingRevisions(graph.Load());
-        await revisions.InitializeAsync(db, Ct);
+        await PublishAsync();
         var retained = (await Open().ReadAsync(Ct))!;
         Assert.Equal(current.Version, retained.Version);
         Assert.False(retained.Approved);

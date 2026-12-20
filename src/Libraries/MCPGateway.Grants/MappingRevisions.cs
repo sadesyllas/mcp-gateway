@@ -5,73 +5,178 @@ using static MCPGateway.Grants.PostgresGrantStore;
 
 namespace MCPGateway.Grants;
 
-// Run once before serving traffic, with the entire graph and the old fleet drained.
-// Deleting absent digests makes a later rollback or re-add get a new random revision.
-// No grant rows, user identifiers or credentials are needed during this transition.
+// Plan against a stable snapshot. Only the offline publisher can change an accepted set.
+// Each opaque key persists continuously until removed. Re-adding allocates a fresh revision.
 internal sealed class MappingRevisions(PortalConfiguration graph) : IMappingRevisions
 {
     private readonly Dictionary<(string Portal, string Backend, string Connection), Guid> assignments = [];
     private readonly Dictionary<string, string> portals = [];
+    private readonly Dictionary<(string Portal, string Client), string> sessions = [];
+    private readonly HashSet<(string Portal, string Client)> legacySessions = [];
+    private readonly Dictionary<string, Guid> next = [];
+    private readonly HashSet<(Guid Revision, string Client)> approvals = [];
+    private readonly HashSet<Guid> direct = [];
+    private readonly Dictionary<Guid, string> oldSlots = [];
 
     public Guid Assignment(string portal, string backend, string connection) => assignments[(portal, backend, connection)];
     public string Portal(string portal) => portals[portal];
+    public string Session(string portal, string client) => sessions[(portal, client)];
+    public bool Owns(string portal, string client, string subject) =>
+        sessions.TryGetValue((portal, client), out var revision) &&
+        (subject.StartsWith(revision + ".", StringComparison.Ordinal) ||
+            subject.Length == 32 && legacySessions.Contains((portal, client)));
+
+    internal string[] Sessions => sessions.Values.ToArray();
+    internal string[] Wizards => portals.Values.ToArray();
+    internal string[] Assignments => assignments.SelectMany(a =>
+        sessions.Where(s => s.Key.Portal == a.Key.Portal).Select(s => a.Value.ToString("N") + "." + s.Value)
+            .Append(a.Value.ToString("N"))).ToArray();
+    internal bool Approved(Guid revision, string client) =>
+        client.StartsWith("entra:", StringComparison.Ordinal) ? direct.Contains(revision) : approvals.Contains((revision, client));
+
+    internal static string Slot(string binding, string connection) => binding + ":" + Digest(connection);
+
+    // Pre-upgrade grants may have no name tag and no remaining approvals. Their owner
+    // hash cannot be reversed. Never narrow that candidate set by guessing a name.
+    internal string? Resolve(string binding, string? tagged, IEnumerable<Guid> permissions)
+    {
+        var known = permissions.Where(oldSlots.ContainsKey).Select(id => oldSlots[id]).Distinct().ToArray();
+        if (tagged != null || known.Length != 0)
+        {
+            var slot = tagged ?? known.Single();
+            if (!slot.StartsWith(binding + ":", StringComparison.Ordinal) || !oldSlots.ContainsValue(slot) ||
+                known.Any(value => value != slot))
+                throw new InvalidOperationException("Inconsistent grant ownership.");
+            return slot;
+        }
+        var candidates = oldSlots.Values.Where(s => s.StartsWith(binding + ":", StringComparison.Ordinal)).Distinct().ToArray();
+        if (candidates.Length > 0 && candidates.All(Retains) && next.Keys.Count(k => k.StartsWith("slot:" + binding + ":", StringComparison.Ordinal)) == candidates.Length)
+            return null;
+        throw new InvalidOperationException("Unresolved legacy grant ownership.");
+    }
+
+    internal bool Retains(string slot) => next.ContainsKey("slot:" + slot);
+
+    internal static string Seal(IEnumerable<KeyValuePair<string, Guid>> entries) =>
+        Digest(entries.OrderBy(p => p.Key, StringComparer.Ordinal));
+
+    public Guid Generation { get; private set; }
+    private string? accepted;
+    internal string Accepted => accepted ??= Seal(next);
 
     internal async Task InitializeAsync(GrantDatabase db, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlRawAsync("LOCK TABLE backend_auth.named_mappings IN SHARE ROW EXCLUSIVE MODE", ct);
-        // A mixed restore must not leave the old tables usable by a legacy reader.
-        if (await db.Database.SqlQueryRaw<bool>("""
-            SELECT to_regclass('backend_auth.grants') IS NOT NULL OR
-                to_regclass('backend_auth.mappings') IS NOT NULL AS "Value"
-            """).SingleAsync(ct))
-            throw new InvalidOperationException("Legacy backend storage is still present.");
-        var previous = await db.Mappings.ToDictionaryAsync(m => m.Id, ct);
+        await db.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '2s'; LOCK TABLE backend_auth.named_mappings IN SHARE ROW EXCLUSIVE MODE", ct);
+        var current = await Deployment.ReadAsync(db, ct);
+        Generation = current.Generation;
+        if (current.Pending != null)
+            throw new InvalidOperationException("Incomplete database publication.");
+        await PlanAsync(db, current, ct);
+        if (current.Accepted == null)
+            await PublishAsync(db, ct);
+        else if (current.Accepted != Accepted)
+            throw new InvalidOperationException("Publish the complete deployment offline.");
+        await tx.CommitAsync(ct);
+    }
 
-        Guid RetainOrCreate(string id)
+    internal static string AssignmentKey(PortalConfiguration graph, PortalDefinition portal, BackendDefinition backend, bool legacy)
+    {
+        var proxy = portal.OAuth;
+        return Digest(new
         {
-            if (previous.Remove(id, out var current))
-                return current.Revision;
-            var revision = Guid.NewGuid();
-            db.Mappings.Add(new() { Id = id, Revision = revision });
-            return revision;
+            Portal = portal.Id,
+            backend.Id,
+            backend.Code,
+            backend.Connection,
+            Trust = proxy != null && backend.Auth is BackendAuthentication.OAuth oauth
+                ? AssignmentBinding(graph, portal, backend, oauth, legacy)
+                : Digest(new
+                {
+                    portal.Origin,
+                    portal.Hosts,
+                    portal.ApiAudiences,
+                    portal.Policy,
+                    Proxy = proxy?.ClientId,
+                    backend.Endpoint,
+                    backend.AllowPrivate,
+                    Auth = (object)backend.Auth
+                }),
+            backend.Options.AllowAll,
+            Names = backend.PolicyNames()
+        });
+    }
+
+    internal async Task PlanAsync(GrantDatabase db, Deployment current, CancellationToken ct)
+    {
+        var previous = await db.Mappings.AsNoTracking().ToDictionaryAsync(m => m.Id, m => m.Revision, ct);
+        if (current.Accepted != null && current.Accepted != Seal(previous))
+            throw new InvalidOperationException("Incomplete database bindings.");
+        var upgrade = current.Accepted == null && previous.Count > 0;
+        // The preceding named-connection migration deliberately emptied all
+        // mappings. Its independent OpenIddict sessions still use legacy subjects.
+        var legacy = upgrade || current.Accepted == null && await db.Database.SqlQueryRaw<bool>("""
+            SELECT to_regclass('public."OpenIddictTokens"') IS NOT NULL AS "Value"
+            """).SingleAsync(ct) && await db.Database.SqlQueryRaw<bool>("""
+            SELECT EXISTS (SELECT FROM "OpenIddictTokens" WHERE length("Subject") = 32) AS "Value"
+            """).SingleAsync(ct);
+        var legacyKeys = new HashSet<string>();
+        foreach (var (id, revision) in previous)
+            if (id.StartsWith("grant:", StringComparison.Ordinal))
+                oldSlots.Add(revision, id[6..id.LastIndexOf(':')]);
+
+        Guid Retain(string id, string? old = null)
+        {
+            if (next.TryGetValue(id, out var duplicate))
+                return duplicate;
+            var key = upgrade && old != null ? old : id;
+            if (upgrade && old != null)
+                legacyKeys.Add(old);
+            var value = previous.TryGetValue(key, out var revision) ? revision : Guid.NewGuid();
+            next.Add(id, value);
+            return value;
         }
 
+        foreach (var key in graph.RegistrationKeys)
+            Retain("registration:" + key);
         foreach (var portal in graph.Portals.Values.DistinctBy(p => p.Id))
         {
+            var proxy = portal.OAuth;
+            var retainedClients = new List<string>();
+            if (proxy != null)
+                foreach (var client in proxy.Clients.Values)
+                {
+                    var id = Digest(new { portal.Id, portal.Origin, proxy.ClientId, proxy.Audience, client });
+                    if (previous.ContainsKey("client:" + id))
+                        retainedClients.Add("oauth:" + client.Id);
+                    sessions.Add((portal.Id, client.Id), Retain("client:" + id).ToString("N"));
+                    if (legacy || previous.ContainsKey("legacy:" + id))
+                    {
+                        Retain("legacy:" + id);
+                        legacySessions.Add((portal.Id, client.Id));
+                    }
+                }
+
             foreach (var backend in portal.Backends)
             {
-                var id = Digest(new
+                var prefix = "mapping:";
+                if (proxy != null && backend.Auth is BackendAuthentication.OAuth auth)
                 {
-                    Portal = portal.Id,
-                    backend.Id,
-                    backend.Code,
-                    backend.Connection,
-                    Trust = portal.OAuth != null && backend.Auth is BackendAuthentication.OAuth oauth
-                        ? AssignmentBinding(graph, portal, backend, oauth)
-                        : Digest(new
-                        {
-                            portal.Origin,
-                            portal.Hosts,
-                            portal.ApiAudiences,
-                            portal.Policy,
-                            Proxy = portal.OAuth?.ClientId,
-                            backend.Endpoint,
-                            backend.AllowPrivate,
-                            Auth = (object)backend.Auth
-                        }),
-                    backend.Options.AllowAll,
-                    Names = backend.PolicyNames()
-                });
-                assignments.Add((portal.Id, backend.Id, backend.Connection), RetainOrCreate(id));
+                    var slot = Slot(TrustBinding(graph, portal, backend, auth), backend.Connection);
+                    Retain("slot:" + slot);
+                    prefix = "grant:" + slot + ":";
+                }
+                var revision = Retain(prefix + AssignmentKey(graph, portal, backend, false),
+                    upgrade ? AssignmentKey(graph, portal, backend, true) : null);
+                assignments.Add((portal.Id, backend.Id, backend.Connection), revision);
+                direct.Add(revision);
+                foreach (var client in retainedClients)
+                    approvals.Add((revision, client));
             }
 
-            // A surviving assignment keeps its approvals. The ordered portal list
-            // has a separate lifetime, even if it is empty or returns to a prior order.
+            // Changing the ordered wizard retires pending work without retiring
+            // approvals on an unchanged assignment or a sibling client's session.
             var ordered = portal.Backends.Select(b => Assignment(portal.Id, b.Id, b.Connection));
-            // Include the complete interactive trust boundary even on an empty portal.
-            // Sorting registered clients makes the revision stable across replica processes.
-            var proxy = portal.OAuth;
             var portalKey = "portal:" + Digest(new
             {
                 portal.Id,
@@ -87,14 +192,26 @@ internal sealed class MappingRevisions(PortalConfiguration graph) : IMappingRevi
                 ApplicationIdUri = proxy?.ApplicationIdUri,
                 Clients = proxy?.Clients.Values.OrderBy(client => client.Id, StringComparer.Ordinal)
             });
-            portals.Add(portal.Id, RetainOrCreate(portalKey).ToString("N"));
+            portals.Add(portal.Id, Retain(portalKey, portalKey).ToString("N"));
         }
-        // Retire changed or removed backend trust before a later rollback can restore it.
-        // A mapping-only change retires consent but leaves the configured client reusable.
-        var slots = graph.RegistrationKeys.ToArray();
-        await db.Set<GrantDatabase.Registration>().Where(r => !slots.Contains(r.Id)).ExecuteDeleteAsync(ct);
-        db.Mappings.RemoveRange(previous.Values);
+        if (current.Accepted == null)
+        {
+            var keys = graph.RegistrationKeys.ToArray();
+            if (upgrade && !legacyKeys.SetEquals(previous.Keys) ||
+                !upgrade && await db.Grants.AnyAsync(ct) ||
+                await db.Set<GrantDatabase.Registration>().AnyAsync(r => !keys.Contains(r.Id), ct))
+                throw new InvalidOperationException("Upgrade the original complete graph first.");
+        }
+    }
+
+    internal async Task PublishAsync(GrantDatabase db, CancellationToken ct)
+    {
+        await db.Mappings.ExecuteDeleteAsync(ct);
+        db.Mappings.AddRange(next.Select(pair => new GrantDatabase.Mapping { Id = pair.Key, Revision = pair.Value }));
         await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
+        Generation = Guid.NewGuid();
+        await db.Database.ExecuteSqlAsync($"""
+            UPDATE backend_auth.deployment SET accepted = {Accepted}, pending = NULL, generation = {Generation}
+            """, ct);
     }
 }

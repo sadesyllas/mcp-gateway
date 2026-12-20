@@ -17,7 +17,7 @@ namespace MCPGateway.OAuth;
 
 internal sealed class ConnectionsPage(InteractionStore interactions, DirectRequests requests, OAuthStore database,
     IDataProtectionProvider protection, TimeProvider time, IOpenIddictAuthorizationManager authorizations,
-    IOpenIddictTokenManager tokens, CatalogHealth health)
+    IOpenIddictTokenManager tokens, CatalogHealth health, IMappingRevisions revisions)
 {
     // Stable wire prefix for existing browser sessions, including logout.
     private const string SessionCookie = "__Host-koskino.";
@@ -45,7 +45,7 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
         {
             var session = JsonSerializer.Deserialize<Session>(SessionProtector(portal).Unprotect(cookie));
             return session is not null && key == SessionCookie + session.Subject && session.User == user &&
-                session.ExpiresAt > time.GetUtcNow() ? session : null;
+                revisions.Owns(portal.Id, session.ClientId, session.Subject) && session.ExpiresAt > time.GetUtcNow() ? session : null;
         }
         catch (CryptographicException)
         {

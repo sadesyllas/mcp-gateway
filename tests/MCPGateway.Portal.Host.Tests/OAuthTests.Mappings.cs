@@ -115,6 +115,7 @@ public sealed partial class OAuthTests
             Assert.Equal(1, oauth.Exchanges);
         }
 
+        var removed = false;
         foreach (var mappings in new[] { narrow, "[]", narrow })
         {
             MapSearch(mappings);
@@ -127,8 +128,17 @@ public sealed partial class OAuthTests
             Assert.Equal(HttpStatusCode.BadRequest, stale.StatusCode);
             Assert.Empty(target.Messages);
             if (mappings == "[]")
+            {
+                removed = true;
                 continue;
+            }
             var grant = SearchGrant(app);
+            if (removed)
+            {
+                Assert.Null(await grant.ReadAsync(Ct));
+                Assert.False(await grant.ApproveAsync(generation, Ct));
+                continue;
+            }
             Assert.False((await grant.ReadAsync(Ct))!.Approved);
             Assert.True(await grant.ApproveAsync(generation, Ct));
         }

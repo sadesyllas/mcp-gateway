@@ -13,7 +13,7 @@ internal sealed class PostgresContinuations(DbContextOptions<GrantDatabase> opti
     private IDataProtector Scope(string binding, string id) =>
         protection.CreateProtector("tool-interaction-v1", binding, id);
 
-    public async Task<string> SaveAsync(string binding, byte[] payload, DateTimeOffset expires, CancellationToken ct)
+    public async Task<string> SaveAsync(string binding, byte[] payload, DateTimeOffset expires, CancellationToken ct, string? revision = null)
     {
         using var operation = PortalTelemetry.Begin(Operation.ContinuationStore);
         await using var db = new GrantDatabase(options);
@@ -25,6 +25,7 @@ internal sealed class PostgresContinuations(DbContextOptions<GrantDatabase> opti
         db.Continuations.Add(new()
         {
             Id = id,
+            Revision = revision,
             Payload = Scope(binding, id).Protect(payload),
             ExpiresAt = expires
         });

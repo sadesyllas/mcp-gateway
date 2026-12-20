@@ -41,17 +41,20 @@ internal sealed class PostgresGrantStore(DbContextOptions<GrantDatabase> options
         // second live key that could shadow a disconnect or account replacement.
         var key = Digest(new { principal, backendId, connection });
         var binding = TrustBinding(graph, portal, backend, oauth);
-        var protector = protection.CreateProtector("backend-grants-v2", key, binding);
+        var protector = Protector(protection, key, binding);
         return new PostgresGrant(options, time, backend, key, binding, protector, protection, caller, transaction,
-            BackendReturn.Key(portal, backend), revisions.Assignment(portalId, backendId, connection), revisions.Portal(portalId),
+            BackendReturn.Key(portal, backend), revisions.Generation, revisions.Assignment(portalId, backendId, connection), revisions.Portal(portalId),
             () => portals.Values.Where(p => p.Backends.Any(b => b.Id == backendId && b.Connection == connection))
                 .Select(p => new PostgresGrant.Mapping(p.Origin.Authority, revisions.Portal(p.Id),
                     revisions.Assignment(p.Id, backendId, connection))), displayed);
     }
 
+    internal static IDataProtector Protector(IDataProtectionProvider ring, string key, string binding) =>
+        ring.CreateProtector("backend-grants-v2", key, binding);
+
     // Portal-only edits retire consent, leaving other portals and provider credentials intact.
     internal static string AssignmentBinding(PortalConfiguration graph, PortalDefinition portal,
-        BackendDefinition backend, BackendAuthentication.OAuth oauth) =>
+        BackendDefinition backend, BackendAuthentication.OAuth oauth, bool legacy) =>
         Digest(new
         {
             portal.Origin,
@@ -62,11 +65,11 @@ internal sealed class PostgresGrantStore(DbContextOptions<GrantDatabase> options
             portal.OAuth.Audience,
             portal.OAuth.ApplicationIdUri,
             portal.OAuth.Scopes,
-            Clients = portal.OAuth.Clients.Values.OrderBy(c => c.Id, StringComparer.Ordinal),
+            Clients = legacy ? portal.OAuth.Clients.Values.OrderBy(c => c.Id, StringComparer.Ordinal) : null,
             Trust = TrustBinding(graph, portal, backend, oauth)
         });
 
-    private static string TrustBinding(PortalConfiguration graph, PortalDefinition portal,
+    internal static string TrustBinding(PortalConfiguration graph, PortalDefinition portal,
         BackendDefinition backend, BackendAuthentication.OAuth oauth) =>
         Digest(new
         {

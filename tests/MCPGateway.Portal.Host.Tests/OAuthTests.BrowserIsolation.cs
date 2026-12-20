@@ -12,6 +12,9 @@ namespace MCPGateway.Portal.Host.Tests;
 
 public sealed partial class OAuthTests
 {
+    private static Task<bool> CleanupPass(IServiceProvider services) =>
+        services.GetServices<IHostedService>().OfType<GrantCleanup>().Single().SweepAsync(Ct);
+
     private static Task<HttpResponseMessage> SignOut(HttpClient client, (string Cookies, string Html) page) =>
         Send(client, "/connections", page.Cookies, new() { ["csrf"] = Field(page.Html), ["logout"] = "yes" });
 
@@ -192,6 +195,7 @@ public sealed partial class OAuthTests
         await WaitForGrantLocksAsync(1);
         var secondRequest = redeemFirst ? SignOut(first, page) : Exchange();
         await WaitForGrantLocksAsync(2);
+        Assert.False(await CleanupPass(two.Services));
         await barrier.RollbackAsync(Ct);
         using var logout = await (redeemFirst ? secondRequest : firstRequest);
         using var exchange = await (redeemFirst ? firstRequest : secondRequest);
@@ -215,6 +219,7 @@ public sealed partial class OAuthTests
         await using var barrier = await BlockTokenInsert();
         var issuing = Finish(pending);
         await WaitForGrantLocksAsync(1);
+        Assert.False(await CleanupPass(two.Services));
         using var logout = await SignOut(second, page).WaitAsync(TimeSpan.FromSeconds(2), Ct);
         Assert.Equal(HttpStatusCode.OK, logout.StatusCode);
         await barrier.RollbackAsync(Ct);
@@ -239,6 +244,7 @@ public sealed partial class OAuthTests
         await Sql("SELECT 1 FROM backend_auth.named_grants FOR UPDATE");
         var withdrawal = Choose(pair.A, tab, "withdraw");
         await WaitForGrantLocksAsync(1);
+        Assert.False(await CleanupPass(pair.Right.Services));
         using var logout = await SignOut(pair.B, page).WaitAsync(TimeSpan.FromSeconds(2), Ct);
         Assert.Equal(HttpStatusCode.OK, logout.StatusCode);
         await barrier.RollbackAsync(Ct);
@@ -344,8 +350,7 @@ public sealed partial class OAuthTests
             {
                 case "cleanup":
                     pair.Clock.Advance(5);
-                    var cleanup = pair.Right.Services.GetServices<IHostedService>().OfType<GrantCleanup>().Single();
-                    Assert.False(await cleanup.SweepAsync(Ct));
+                    Assert.False(await CleanupPass(pair.Right.Services));
                     Assert.Equal(0L, await Sql("SELECT count(*) FROM backend_auth.named_grants"));
                     break;
                 case "refresh":

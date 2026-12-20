@@ -9,6 +9,9 @@ public sealed record PortalConfiguration(
     FrozenDictionary<string, PortalDefinition> Portals,
     ImmutableArray<string> Warnings)
 {
+    /// <summary>Fingerprint of all validated JSON documents, excluding mounted credential values.</summary>
+    public string Fingerprint { get; internal init; } = "";
+
     /// <summary>Minimum age of otherwise disposable OpenIddict tokens and authorizations.</summary>
     public TimeSpan OpenIddictRetention { get; internal init; } = TimeSpan.FromDays(14);
 

@@ -18,6 +18,7 @@ public static partial class ConfigurationLoader
     public static PortalConfiguration Load(string directory, string secretDirectory)
     {
         var defaults = Document(Path.Combine(directory, "defaults.json"), "defaults");
+        var documents = new List<JsonElement> { defaults.Element };
         defaults.Object("version", "trustedProxies", "settings", "callbackOrigin", "openIddictRetention");
         var proxies = defaults["trustedProxies"].List(ProxyAddress, optional: true, allowEmpty: true);
 
@@ -26,10 +27,10 @@ public static partial class ConfigurationLoader
         // Validate even settings overridden by every backend.
         _ = Settings(shared, shared);
 
-        var policies = Definitions(directory, "policies", ReadPolicy);
+        var policies = Definitions(directory, "policies", documents, ReadPolicy);
         var codes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var credentials = new AuthenticationReader(secretDirectory);
-        var backends = Definitions(directory, "backends", (root, id) =>
+        var backends = Definitions(directory, "backends", documents, (root, id) =>
         {
             root.Object("version", "id", "code", "endpoint", "allowPrivate", "auth", "settings");
             var code = ToolCode(root["code"]);
@@ -44,7 +45,7 @@ public static partial class ConfigurationLoader
 
         var warnings = ImmutableArray.CreateBuilder<string>();
         var lookup = new Dictionary<string, PortalDefinition>(StringComparer.OrdinalIgnoreCase);
-        Definitions(directory, "portals", (root, id) =>
+        Definitions(directory, "portals", documents, (root, id) =>
         {
             root.Object("version", "id", "hosts", "origin", "apiAudiences", "policy", "backends", "oauth");
             var origin = Destination.Https(root["origin"], origin: true);
@@ -86,12 +87,14 @@ public static partial class ConfigurationLoader
         if (lookup.Count == 0)
             throw new ConfigurationException("portals", "at least one portal is required");
         BindReturns(defaults["callbackOrigin"], lookup);
-        var interactive = lookup.Values.FirstOrDefault(p => p.EntraReturn != null);
+        var authority = lookup.Values.FirstOrDefault(p => p.EntraReturn != null)?.EntraReturn?.Authority ??
+            (defaults["callbackOrigin"].Missing ? null : new Uri(defaults["callbackOrigin"].Token()).Authority);
         return new(proxies.ToFrozenSet(), lookup.ToFrozenDictionary(lookup.Comparer), warnings.ToImmutable())
         {
+            Fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(documents))),
             OpenIddictRetention = Duration(defaults["openIddictRetention"], TimeSpan.FromDays(14)),
-            RegistrationKeys = interactive == null ? [] : backends.Values.Where(b => b.Auth is BackendAuthentication.OAuth)
-                .Select(b => BackendReturn.Key(interactive, b)).ToImmutableArray()
+            RegistrationKeys = authority == null ? [] : backends.Values.Where(b => b.Auth is BackendAuthentication.OAuth)
+                .Select(b => BackendReturn.Key(authority, b)).ToImmutableArray()
         };
     }
 
@@ -184,7 +187,7 @@ public static partial class ConfigurationLoader
     private static T Resolve<T>(Dictionary<string, T> definitions, Field field) =>
         definitions.TryGetValue(field.Identifier(), out var value) ? value : throw field.Error("unresolved reference");
 
-    private static Dictionary<string, T> Definitions<T>(string directory, string kind, Func<Field, string, T> read)
+    private static Dictionary<string, T> Definitions<T>(string directory, string kind, List<JsonElement> documents, Func<Field, string, T> read)
     {
         var definitions = new Dictionary<string, T>(StringComparer.Ordinal);
         string[] paths;
@@ -204,6 +207,7 @@ public static partial class ConfigurationLoader
             if (Path.GetFileNameWithoutExtension(path) != id || definitions.ContainsKey(id))
                 throw root["id"].Error("duplicate ID or filename mismatch");
             definitions.Add(id, read(root, id));
+            documents.Add(root.Element);
         }
         return definitions;
     }

@@ -10,6 +10,8 @@ END $$;
 
 TRUNCATE backend_auth.registrations, backend_auth.continuations, backend_auth.logins, backend_auth.named_grants, public."Interactions",
     public."OpenIddictTokens", public."OpenIddictAuthorizations", public."DataProtectionKeys";
+-- A restored database must never accept an acknowledgement for its source.
+UPDATE backend_auth.deployment SET identity_id = gen_random_uuid(), generation = gen_random_uuid(), pending = NULL;
 COMMIT;
 
 -- Require true on the designated primary before starting any portal.

@@ -5,6 +5,10 @@ before startup to preserve the existing profile, PostgreSQL volume and sessions.
 **Upgrading any interactive deployment from portal-bound grants requires an
 [offline migration](docs/grant-storage.md#named-connection-cutover).**
 Users must reconnect and grant access again.
+For existing named storage, upgrade with the original complete graph.
+[Preview and apply changed bindings offline](docs/grant-storage.md#publish-a-change)
+before restarting the portal, including [final detach](docs/grant-storage.md#disable-the-last-interactive-portal).
+Interactive replicas [clean both stores while idle](docs/grant-storage.md#idle-cleanup).
 
 MCPGateway selects a portal by HTTPS authority and serves stateless MCP
 tool lists and calls at `/mcp`. Authorized clients use direct Entra access

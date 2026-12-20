@@ -2,26 +2,46 @@ using MCPGateway.Configuration;
 using MCPGateway.Observability;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
+using Npgsql;
 
 namespace MCPGateway.Grants;
 
 internal sealed class GrantCleanup(DbContextOptions<GrantDatabase> options, TimeProvider time,
     PortalTelemetry telemetry, DbContextOptions<GrantDatabase>? migration = null, MappingRevisions? revisions = null,
-    PortalConfiguration? graph = null) : BackgroundService
+    PortalConfiguration? graph = null, IHostApplicationLifetime? lifetime = null) : BackgroundService
 {
     internal const int BatchSize = 100;
+    private GrantDatabase? lease;
+
+    public override async Task StopAsync(CancellationToken cancellationToken)
+    {
+        await base.StopAsync(cancellationToken);
+        if (lease != null)
+            await lease.DisposeAsync();
+    }
+
+    public override void Dispose()
+    {
+        base.Dispose();
+        lease?.Dispose();
+    }
 
     public override async Task StartAsync(CancellationToken cancellationToken)
     {
         try
         {
             await using var db = new GrantDatabase(migration ?? options);
+            lease = await DeploymentLease.AcquireAsync(db.Database.GetConnectionString()!, false, cancellationToken);
             await db.Database.MigrateAsync(cancellationToken);
             if (revisions != null)
                 await revisions.InitializeAsync(db, cancellationToken);
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception e)
         {
+            if (lease != null)
+                await lease.DisposeAsync();
+            if (e is OperationCanceledException)
+                throw;
             throw new InvalidOperationException("Backend store setup failed.");
         }
         await base.StartAsync(cancellationToken);
@@ -29,10 +49,23 @@ internal sealed class GrantCleanup(DbContextOptions<GrantDatabase> options, Time
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        while (!stoppingToken.IsCancellationRequested)
+        try
         {
-            var backlog = await SweepAsync(stoppingToken);
-            await Task.Delay(TimeSpan.FromSeconds(backlog ? 1 : 60), time, stoppingToken);
+            if (lifetime != null)
+            {
+                var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                using var registration = lifetime.ApplicationStarted.Register(() => ready.TrySetResult());
+                await ready.Task.WaitAsync(stoppingToken);
+            }
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                var backlog = await SweepAsync(stoppingToken);
+                await Task.Delay(TimeSpan.FromSeconds(backlog ? 1 : 60), time, stoppingToken);
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // A drained host can stop in the middle of any batch or wait.
         }
     }
 
@@ -52,7 +85,7 @@ internal sealed class GrantCleanup(DbContextOptions<GrantDatabase> options, Time
             var backlog = false;
             foreach (var batch in oauth ? CleanupBatch.OAuth(graph!, now) : CleanupBatch.Expired(now))
             {
-                var removed = await batch.RunAsync(db, ct);
+                var removed = await ApplyBatchAsync(db, batch, ct);
                 var lag = await batch.LagAsync(db, now, ct);
                 backlog |= lag.HasValue;
                 telemetry.CleanupResult(batch.Name, removed, lag);
@@ -69,6 +102,31 @@ internal sealed class GrantCleanup(DbContextOptions<GrantDatabase> options, Time
         {
             scope.Complete(Outcome.Unavailable);
             return false;
+        }
+    }
+
+    private async Task<int> ApplyBatchAsync(GrantDatabase db, CleanupBatch batch, CancellationToken ct)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
+            try
+            {
+                if (revisions != null && !await db.Database.SqlQuery<bool>($"""
+                    SELECT EXISTS(SELECT FROM backend_auth.deployment
+                        WHERE generation = {revisions.Generation} AND accepted = {revisions.Accepted} AND pending IS NULL FOR SHARE) AS "Value"
+                    """).SingleAsync(ct))
+                    throw new InvalidOperationException("Retired cleanup worker.");
+                var removed = await batch.RunAsync(db, ct);
+                await tx.CommitAsync(ct);
+                return removed;
+            }
+            catch (PostgresException ex) when (attempt == 0 && ex.SqlState == PostgresErrorCodes.SerializationFailure)
+            {
+                // A concurrent batch committed after our snapshot. PostgreSQL
+                // aborted this transaction, so take one fresh snapshot.
+                await tx.RollbackAsync(ct);
+            }
         }
     }
 }

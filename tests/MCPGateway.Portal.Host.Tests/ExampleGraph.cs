@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using MCPGateway.Configuration;
 using Xunit;
+using Microsoft.AspNetCore.Builder;
 
 namespace MCPGateway.Portal.Host.Tests;
 
@@ -11,6 +12,9 @@ internal sealed class ExampleGraph : IDisposable
     internal string Secrets => Path.Combine(Root, "secrets");
     internal string Token => Path.Combine(Secrets, "search_token");
     internal string[] Arguments => ["--ConfigDirectory", Root, "--SecretDirectory", Secrets];
+
+    internal string? Published { get; set; }
+    internal List<(WebApplication App, CancellationToken Stopping)> Hosts { get; } = [];
 
     internal ExampleGraph()
     {

@@ -7,7 +7,7 @@ namespace MCPGateway.Grants;
 // All SQL fragments are fixed by the adapter. Values from the graph and clock are parameters.
 // The offline planner reuses these predicates, projecting the earlier deletions for dependents.
 internal sealed record CleanupBatch(string Name, string Table, string Eligible, string Due,
-    Func<object[]> Parameters)
+    Func<object[]> Parameters, bool Revoke = false)
 {
     internal static IEnumerable<CleanupBatch> Expired(DateTimeOffset now)
     {
@@ -20,21 +20,52 @@ internal sealed record CleanupBatch(string Name, string Table, string Eligible, 
     private static CleanupBatch Expiring(string name, string table, DateTimeOffset now) =>
         new(name, table, """r."ExpiresAt" <= @now""", """r."ExpiresAt" """, () => [new NpgsqlParameter("now", now)]);
 
-    internal static IEnumerable<CleanupBatch> OAuth(PortalConfiguration graph, DateTimeOffset now, bool preview = false)
+    private static string Retired(string alias) =>
+        $"""(length({alias}."Subject") = 65 AND split_part({alias}."Subject", '.', 1) <> ALL(@sessions))""";
+
+    internal static IEnumerable<CleanupBatch> Retirement(PortalConfiguration graph, MappingRevisions target, DateTimeOffset now)
+    {
+        foreach (var (name, table, retained) in new[]
+        {
+            ("obsoleteLogins", "backend_auth.logins", target.Wizards),
+            ("obsoleteContinuations", "backend_auth.continuations", target.Assignments),
+            ("obsoleteInteractions", "\"Interactions\"", target.Wizards)
+        })
+            yield return new(name, table, """r."Revision" <> ALL(@retained) AND r."Revision" IS NOT NULL AND r."ExpiresAt" > @now""",
+                """r."Revision" """, () => [new NpgsqlParameter("retained", retained), new NpgsqlParameter("now", now)]);
+        yield return new("obsoleteRegistrations", "backend_auth.registrations", """
+            r."Id" <> ALL(@keys) AND (r."Payload" IS NOT NULL OR r."Started" >= @limit)
+            """, """r."Id" """, () => [new NpgsqlParameter("keys", graph.RegistrationKeys.ToArray()), new NpgsqlParameter("limit", now.AddMinutes(-1))]);
+
+        foreach (var (name, table) in new[]
+        {
+            ("retiredSessions", "\"OpenIddictAuthorizations\""),
+            ("retiredTokens", "\"OpenIddictTokens\"")
+        })
+            yield return new(name, table, $"""r."Status" = 'valid' AND {Retired("r")}""", """r."Id" """,
+                () => [new NpgsqlParameter("sessions", target.Sessions)], true);
+    }
+
+    internal static IEnumerable<CleanupBatch> OAuth(PortalConfiguration graph, DateTimeOffset now, MappingRevisions? projection = null)
     {
         yield return Expiring("interactions", "\"Interactions\"", now);
         var age = graph.OpenIddictRetention;
         var cutoff = age > now - DateTimeOffset.MinValue ? DateTimeOffset.MinValue : now - age;
-        object[] TokenParameters() => [new NpgsqlParameter("cutoff", cutoff), new NpgsqlParameter("now", now)];
+        var preview = projection != null;
+        object[] TokenParameters() => projection == null
+            ? [new NpgsqlParameter("cutoff", cutoff), new NpgsqlParameter("now", now)]
+            : [new NpgsqlParameter("cutoff", cutoff), new NpgsqlParameter("now", now), new NpgsqlParameter("sessions", projection.Sessions)];
 
         // A redeemed code is replay evidence for its entire live family. Never delete
         // it during exchange or while another valid member could still be revoked.
-        static string Tokens(string alias) => $$"""
+        string Tokens(string alias) => $$"""
             {{alias}}."CreationDate" <= @cutoff
-            AND ({{alias}}."ExpirationDate" <= @now OR {{alias}}."Status" IN ('revoked','rejected'))
+            AND ({{alias}}."ExpirationDate" <= @now OR {{alias}}."Status" IN ('revoked','rejected')
+                {{(preview ? $"OR ({alias}.\"Status\" = 'valid' AND {Retired(alias)})" : "")}})
             AND ({{alias}}."Status" <> 'redeemed' OR NOT EXISTS (
                 SELECT FROM "OpenIddictTokens" sibling
                 WHERE sibling."AuthorizationId" = {{alias}}."AuthorizationId" AND sibling."Status" = 'valid'
+                {{(preview ? $"AND ({Retired("sibling")}) IS NOT TRUE" : "")}}
                 AND (sibling."ExpirationDate" IS NULL OR sibling."ExpirationDate" > @now)))
             """;
 
@@ -68,7 +99,8 @@ internal sealed record CleanupBatch(string Name, string Table, string Eligible, 
             WITH batch AS MATERIALIZED (
                 SELECT r.ctid FROM {Table} r WHERE {Eligible}
                 ORDER BY {Due} LIMIT {GrantCleanup.BatchSize} FOR UPDATE {(offline ? "NOWAIT" : "SKIP LOCKED")})
-            DELETE FROM {Table} r WHERE r.ctid IN (SELECT ctid FROM batch) AND ({Eligible})
+            {(Revoke ? $"UPDATE {Table} r SET \"Status\" = 'revoked', \"ConcurrencyToken\" = gen_random_uuid()::text" : $"DELETE FROM {Table} r")}
+            WHERE r.ctid IN (SELECT ctid FROM batch) AND ({Eligible})
             """, Parameters(), ct);
 
     internal async Task<double?> LagAsync(GrantDatabase db, DateTimeOffset now, CancellationToken ct)

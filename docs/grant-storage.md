@@ -92,64 +92,112 @@ a backup to regain prior credentials or resume an old fleet.
 
 ## Mapping changes
 
-Before upgrading or changing the graph, validate the entire configuration,
-stop traffic and drain **all** old writers. Start one replica with the new
-graph and check readiness before starting peers with that exact graph.
-Use a dedicated database for one complete graph. Never start a partial graph
-or a different revision against the serving database, even for a test.
-`--validate` does not publish changes.
+Use a dedicated primary for one complete configuration. A fresh interactive
+store records its initial bindings at startup. An unchanged deployment or
+an edit outside these bindings, such as a retention interval adjustment,
+can start normally. Ordinary startup refuses a different binding set.
+Validation only inspects the mounted files.
 
-On startup the portal reconciles `backend_auth.named_mappings` under a transaction
-lock, including when a portal has no assignments. Each continuously present
-assignment keeps a random revision keyed by a digest of portal, backend, name,
-trust, effective prefix and tool policy. Removed or changed assignments lose
-their revision. Rolling the configuration back or adding a mapping again
-creates a fresh revision. Other portals keep their own approvals.
+For an upgrade from named storage, drain first. Start one isolated replica
+with the **original complete configuration**, keys and primary before making
+changes. Check readiness and the two retention migrations
+(`20261220123621_Retention` in the default history and
+`20261220123622_Retention` in `backend_auth`). Older portal-bound stores
+require the [named connection cutover](#named-connection-cutover) first.
+Use only binaries that enforce the new publication checks afterwards.
 
-A separate row with an ID starting with `portal:` tracks the ordered
-assignment list for each portal, including empty lists. Adding, removing
-or reordering entries retires this row and invalidates the portal's
-outstanding browser forms, direct requests, login attempts and paging
-cursors. Restoring the previous order cannot revive them. Approvals for
-unchanged assignments survive. Restart login and relist tools after cutover.
+The database stores opaque revisions for portals, clients, assignments,
+shared connection slots and provider registrations. Changing the ordered
+wizard, its trust or clients retires pending browser work. A prefix, tool
+policy or trust change requires fresh consent on the affected assignment.
+Removing one client's binding retires its codes, sessions and approvals.
+Other clients and portals can still use their continuously assigned grants.
+After the final assignment of a given backend and name is removed, all its
+owners must reconnect. Restoring an old configuration allocates fresh
+revisions for retired bindings. It cannot restore access.
 
-Upgrading from any portal-bound grant format, including client-only
-permissions, requires the [offline named connection cutover](#named-connection-cutover).
-Every existing user must reconnect and grant access again. Roll back only
-to a binary compatible with named storage and scoped consent. Older hosts
-that understand mappings alone cannot enforce these permissions.
+### Publish a change
 
-After that cutover, a prefix or tool access change on one mapping requires
-fresh approval there. An otherwise usable shared grant keeps its deadlines
-and can be approved without another provider login. Other portals retain
-their access. Changing trust or credential ownership may require a full
-reconnect.
+1. Validate an immutable, complete **intended** graph independently of the
+   deployment mount. Check every expected portal, client, policy, backend
+   and secret version. Save the `Graph` value as `expected`. This fingerprint
+   covers the ordered JSON documents, including settings outside the
+   protected bindings. It excludes mounted credentials. Never derive it
+   from a suspected partial mount. Use the same binary for all steps.
+2. Close ingress, drain requests, stop all replicas and jobs, disable
+   automatic restarts and fence old writers, including earlier binaries.
+   Verify the designated primary independently and retain a protected
+   backup. Hosts hold one extra unpooled PostgreSQL session each. Maintenance
+   requires the corresponding exclusive advisory lock and a writable primary.
+   Neither check establishes that a promoted or restored copy is current.
+3. With the new graph, existing key ring and matching secret files mounted
+   read-only, run the preview. Check exit status, inspect the counts, and
+   copy the `Receipt` value into `receipt` only if the plan is intended.
+   It binds acknowledgement to the graph, effective registration slots,
+   database identity and accepted generation. Stop on any discrepancy.
+
+```sh
+dotnet MCPGateway.Portal.Host.dll --validate --ConfigDirectory "$intended" --SecretDirectory "$secrets"
+# After draining, check the deployed graph against the independent Graph value.
+dotnet MCPGateway.Portal.Host.dll --cleanup-preview "$expected" --ConfigDirectory "$config" --SecretDirectory "$secrets"
+# After checking counts and receipt, apply on the same primary.
+dotnet MCPGateway.Portal.Host.dll --cleanup-apply "$expected" "$receipt" --ConfigDirectory "$config" --SecretDirectory "$secrets"
+```
+
+With Compose, use the same project, mounts and image as the deployment.
+Keep PostgreSQL running. Replace `dotnet MCPGateway.Portal.Host.dll` with
+`docker compose run --rm --no-deps -T portal` and use the container paths.
+
+Preview uses a read-only snapshot. Apply commits a pending marker, then
+rechecks and retires local state in batches of at most 100 records per
+table. No provider is contacted. Revocation and later deletion are
+separate counts. An existing grant can lose several permissions. Deadlines
+passing between commands can change the totals. A successful apply publishes
+the revisions and advances the generation, invalidating the receipt.
+Verify success on the same primary and repeat preview. Expect no outstanding
+retirements, apart from newly eligible expirations.
+
+```sql
+SELECT NOT pg_is_in_recovery() AND pending IS NULL AND accepted IS NOT NULL AS published
+FROM backend_auth.deployment;
+```
+
+Require one true result. Start one replica with this graph, check readiness
+and test retained access and removed bindings before scaling out and
+reopening ingress. Restart pending login and relist tools after cutover.
+If interrupted, keep traffic closed. Release conflicting maintenance or
+repair mounts, then repeat preview and apply for **the same target**.
+A pending publication blocks startup and other targets. Never clear the
+marker manually or restore an older database for rollback. To revert
+configuration, complete the cutover and publish the previous graph as a
+new change. Follow [recovery](#recovery) on possible data loss.
+
+Older grants may lack name tags. Continuous permission revisions or a
+successful owner lookup under the original bindings can establish ownership
+without saving names in clear text. If an unresolved legacy grant could be
+affected, keep the original deployment until its owner opens the connection
+or the grant expires, then preview again. Never infer ownership from a lack
+of approvals. Legacy sessions require a continuous client binding. Untagged
+one-use state loses authority through the original revision checks and is
+swept on expiry. Cancellation records survive until their deadlines.
 
 ### Disable the last interactive portal
 
-Direct-only startup never opens the OAuth database. Before removing the last
-`oauth` block or detaching the primary, retire the portal revisions offline.
-An empty assignment list alone still allows pending Entra returns to resume
-if the old graph is restored quickly.
+Before switching to direct-only traffic, run **both** offline steps using
+the complete intended direct graph. Keep `oauth_database`, both OAuth PFX
+files and any required previous certificates mounted for maintenance.
+Preserve the previous `callbackOrigin` explicitly to retain compatible
+registrations for trusted definitions that remain configured. The former
+SQL-only detach procedure is obsolete.
 
-1. Close ingress, drain all replicas and prevent automatic restarts. Start
-   one isolated replica with the complete graph, **empty assignments on
-   every portal**, interactive login still enabled and the same primary.
-   Check readiness. Stop it and keep every writer stopped.
-2. Run [detach-interactive.sql](../scripts/detach-interactive.sql) on that
-   writable primary. For example, with the correct database and credentials
-   selected through a protected PostgreSQL service profile, run
-   `psql -X -v ON_ERROR_STOP=1 -f scripts/detach-interactive.sql`.
-   Require successful exit and `detached = t`. On error keep traffic closed
-   and check that all assignments were removed on the intended primary.
-3. Deploy the direct-only graph. If reattaching, start one replica first
-   with the authoritative primary and confirm readiness before reopening.
-
-The script refuses remaining assignments and removes only portal revisions.
-Running it again while drained is safe. Old returns, handoffs, forms and
-cursors lose their binding even if unexpired. Fresh revisions are allocated
-on reattachment. Sessions, protected keys and compatible grants are preserved. Revoke
-sessions separately if needed.
+Direct-only startup and operation need no PostgreSQL connection. Schedule
+later offline sweeps of the detached database with a fresh preview and
+apply using the accepted direct graph. Publish the interactive graph again
+before reattaching. Users must sign in, reconnect and approve again.
+Housekeeping does not revoke grants or remove registrations at providers.
+Review them there separately. Apply your retention and disposal policy to
+backups, which can still contain old credentials. Explicit disconnect still
+attempts provider revocation.
 
 For direct-only deployments with shared cursor keys, allow two minutes
 after draining to expire outstanding cursors before restoring earlier rules.
@@ -165,8 +213,8 @@ Separate backend IDs always use independent records. One stale discovery
 cannot overwrite a newer generation. Replacing or losing a registration
 invalidates pending logins and grants derived from it, even if a new client
 has the same public ID. No refresh or revocation registers a new client.
-Removing an assignment alone preserves a compatible registration. On
-startup, removing the backend definition or changing provider trust retires
+Removing an assignment alone preserves a compatible registration. At
+publication, removing the backend definition or changing provider trust retires
 the obsolete registration. Keep the mounted secret consistent
 across replicas. Rotate it during a drained cutover and reconnect. A concurrent
 first login may need to restart after registration completes. A failed
@@ -176,7 +224,7 @@ logout. The offline recovery script clears them with the protected keys.
 Review obsolete registrations at the provider when changing deployments.
 
 For client-assisted calls, `backend_auth.continuations` stores only the digest
-of a random handle, the expiry and a protected payload. Only the replica
+of a random handle, the expiry, opaque binding and a protected payload. Only the replica
 that consumes the row may proceed. Restore invalidation clears these rows too.
 
 Each delegated principal (Entra environment, principal kind, tenant and
@@ -361,6 +409,9 @@ psql -X -v ON_ERROR_STOP=1 -f scripts/invalidate-restored-state.sql
 ```
 
 Require a successful exit and `invalidated = t` on the authoritative primary.
+The script also rotates database identity and generation to invalidate
+previous acknowledgements. Publish the verified current graph offline if
+the restored binding set differs.
 If verification fails, keep traffic closed. Check the client registrations,
 policy, mounts and signing credentials against current configuration. Restart
 every replica so none can use cached keys. Check readiness and confirm a
@@ -380,6 +431,8 @@ the recovery script only against an isolated restore.
 dotnet test --solution MCPGateway.slnx --configuration Release --no-build "${browser_exclusions[@]}" --filter-method '*Grant*'
 ```
 
+Use `--filter-method '*Cleanup*'` to include the [publication and idle
+cleanup checks](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.Cleanup.cs).
 [GrantTests](../tests/MCPGateway.Portal.Host.Tests/GrantTests.cs) covers
 isolation, expiry, concurrent changes and retention.
 [OAuthTests.Grants](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.Grants.cs)

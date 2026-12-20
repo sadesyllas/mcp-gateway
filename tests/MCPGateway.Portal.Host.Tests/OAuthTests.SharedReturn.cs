@@ -248,14 +248,9 @@ public sealed partial class OAuthTests
     [Fact]
     public async Task SharedReturnDetachRetiresLiveStateBeforeDirectOnlyStartup()
     {
-        var detach = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "detach-interactive.sql"));
         var token = await Redeem(first, await Code());
         await one.StopAsync(Ct);
         await two.StopAsync(Ct);
-        var refused = await Assert.ThrowsAsync<Npgsql.PostgresException>(() => Sql(detach));
-        Assert.Contains("empty backend assignments", refused.MessageText);
-        Assert.True((long)(await Sql("SELECT count(*) FROM backend_auth.named_mappings"))! > 0);
-
         SharedLogin();
         foreach (var portal in graph.Load().Portals.Values.DistinctBy(p => p.Id))
             graph.Edit("portals/" + portal.Id, p => p["backends"] = new JsonArray());
@@ -278,9 +273,6 @@ public sealed partial class OAuthTests
             using var client = Http(drained);
             Assert.Equal("MCPGateway ready", await client.GetStringAsync("/health/ready", Ct));
         }
-        Assert.Equal(0L, await Sql("""SELECT count(*) FROM backend_auth.named_mappings WHERE "Id" NOT LIKE 'portal:%' """));
-        Assert.Equal(true, await Sql(detach));
-        Assert.Equal(true, await Sql(detach));
         var registrations = new Dictionary<string, JsonNode>();
         foreach (var id in new[] { "atlassian-mcp", "west" })
             graph.Edit("portals/" + id, portal =>
@@ -288,6 +280,8 @@ public sealed partial class OAuthTests
                 registrations[id] = portal["oauth"]!.DeepClone();
                 portal.AsObject().Remove("oauth");
             });
+        await PublishAsync(graph);
+        Assert.All((await PublishAsync(graph)).Values, count => Assert.Equal(0L, count));
         var mount = Path.Combine(graph.Secrets, "oauth_database");
         File.Move(mount, mount + ".offline");
         await using (var direct = await StartAsync(graph, provider))
@@ -304,12 +298,12 @@ public sealed partial class OAuthTests
         await using var right = await StartAsync(graph, provider);
         using var a = Http(left);
         using var b = Http(right);
-        Assert.Equal(2L, await Sql("""SELECT count(*) FROM "Interactions" WHERE "ExpiresAt" > clock_timestamp()"""));
+        Assert.Equal(0L, await Sql("""SELECT count(*) FROM "Interactions" WHERE "ExpiresAt" > clock_timestamp()"""));
         var count = provider.Exchanges;
         using var stale = await Hop(a, old.Callback, old.Auth, 400);
         using var late = await Hop(b, receipt, cookie, 400);
         Assert.Equal(count, provider.Exchanges);
-        await List(a, token, HttpStatusCode.OK);
+        await List(a, token, HttpStatusCode.Unauthorized);
         var fresh = await SharedStart(b, a);
         using var valid = await Hop(b, fresh.Callback, fresh.Auth);
         using var page = await Hop(a, valid.Headers.Location!.AbsoluteUri, fresh.Portal, 200);
@@ -320,6 +314,7 @@ public sealed partial class OAuthTests
     [Fact]
     public async Task SharedReturnFailsClosedOnExpiryLogoutAndStaleConfiguration()
     {
+        using var issued = await Finish(await Wizard());
         SharedLogin();
         await using var left = await StartAsync(graph, provider);
         using var a = Http(left);
@@ -327,10 +322,11 @@ public sealed partial class OAuthTests
         var valid = await SharedStart(a, a);
         using var receipt = await Hop(a, valid.Callback, valid.Auth);
         var resume = receipt.Headers.Location!.AbsoluteUri;
-        var session = await Wizard();
-        using var issued = await Finish(session);
-        var page = await Connections(Cookies(issued));
-        using var logout = await Send(first, "/connections", page.Cookie, new() { ["csrf"] = page.Csrf, ["logout"] = "yes" });
+        var management = await SharedStart(a, a);
+        using var login = await Hop(a, management.Callback, management.Auth);
+        using var page = await Hop(a, login.Headers.Location!.AbsoluteUri, management.Portal + "; " + Cookies(issued), 200);
+        using var logout = await Send(a, "/connections", Cookies(page) + "; " + Cookies(issued),
+            new() { ["csrf"] = Field(await page.Content.ReadAsStringAsync(Ct)), ["logout"] = "yes" });
         Assert.Equal(HttpStatusCode.OK, logout.StatusCode);
         using var late = await Hop(a, resume, valid.Portal, 400);
         var expired = await SharedStart(a, a);

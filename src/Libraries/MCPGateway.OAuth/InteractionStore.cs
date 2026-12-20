@@ -175,14 +175,15 @@ internal sealed partial class InteractionStore(OAuthStore store, IDataProtection
     internal async Task SaveAsync(PortalDefinition portal, string stage, string key, Pending pending, CancellationToken ct)
     {
         var (id, protector) = Binding(portal, stage, key);
-        await InsertAsync(id, pending.Deadline, protector.Protect(JsonSerializer.Serialize(pending)), ct);
+        await InsertAsync(portal, id, pending.Deadline, protector.Protect(JsonSerializer.Serialize(pending)), ct);
     }
 
-    private async Task InsertAsync(string id, DateTimeOffset expires, string payload, CancellationToken ct)
+    private async Task InsertAsync(PortalDefinition portal, string id, DateTimeOffset expires, string payload, CancellationToken ct)
     {
         store.Interactions.Add(new OAuthStore.Interaction
         {
             Id = id,
+            Revision = revisions.Portal(portal.Id),
             ExpiresAt = expires,
             Payload = payload
         });

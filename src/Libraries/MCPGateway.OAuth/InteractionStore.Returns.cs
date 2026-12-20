@@ -55,7 +55,7 @@ internal sealed partial class InteractionStore
             RequireBefore(expires);
         }
         var payload = flow with { Stage = stage, Expires = expires };
-        await InsertAsync(id, expires, ReturnProtector(id).Protect(JsonSerializer.Serialize(payload)), ct);
+        await InsertAsync(portal, id, expires, ReturnProtector(id).Protect(JsonSerializer.Serialize(payload)), ct);
         if (tx != null && !await TryCommitReturnAsync(portal, flow.Pending, ct))
             return null;
         return handle;

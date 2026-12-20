@@ -33,6 +33,9 @@ internal sealed class ToolOperation(HttpContext http, PortalDefinition portal, B
     internal bool Forms => store != null && http.Request.Headers["MCP-Protocol-Version"] == "2026-07-28" &&
         request.Context?.ClientCapabilities?.Elicitation?.Form != null;
 
+    private IMappingRevisions Revisions => http.RequestServices.GetRequiredService<IMappingRevisions>();
+    private Guid Revision => Revisions.Assignment(portal.Id, backend.Id, backend.Connection);
+
     private string Binding() => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
     {
         portal.Id,
@@ -40,7 +43,7 @@ internal sealed class ToolOperation(HttpContext http, PortalDefinition portal, B
         portal.Hosts,
         portal.ApiAudiences,
         portal.Policy,
-        Revision = http.RequestServices.GetRequiredService<IMappingRevisions>().Assignment(portal.Id, backend.Id, backend.Connection),
+        Revision,
         Proxy = portal.OAuth?.ClientId,
         reference?.AuthorizationId,
         caller.Identity,
@@ -164,7 +167,10 @@ internal sealed class ToolOperation(HttpContext http, PortalDefinition portal, B
         }
         await AuthorizeAsync(ct);
         var expiry = new[] { step.Deadline, caller.ExpiresAt, time.GetUtcNow().AddMinutes(10) }.Min();
-        var handle = await store!.SaveAsync(Binding(), JsonSerializer.SerializeToUtf8Bytes(step), expiry, ct);
+        var owner = Revision.ToString("N");
+        if (caller.OAuthClientId is { } client)
+            owner += "." + Revisions.Session(portal.Id, client);
+        var handle = await store!.SaveAsync(Binding(), JsonSerializer.SerializeToUtf8Bytes(step), expiry, ct, owner);
         round?.Complete(Outcome.Success);
         return new InputRequiredException(prompts, handle);
     }

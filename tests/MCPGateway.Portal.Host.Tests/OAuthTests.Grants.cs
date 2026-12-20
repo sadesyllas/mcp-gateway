@@ -52,6 +52,9 @@ public sealed partial class OAuthTests
     public async Task GrantStorageUsesExistingMountsAndReadinessChecksOnlyRequiredStores()
     {
         Assert.Null(one.Services.GetService<IGrantStore>());
+        await Sql("ALTER TABLE backend_auth.named_grants RENAME TO inaccessible");
+        Assert.Equal(HttpStatusCode.OK, (await first.GetAsync("/health/ready", Ct)).StatusCode);
+        await Sql("ALTER TABLE backend_auth.inaccessible RENAME TO named_grants");
         EnableGrants();
         Assert.Equal(0, await Program.Main(["--validate", .. graph.Arguments]));
         await using var portal = await StartAsync(graph, provider);
@@ -59,11 +62,10 @@ public sealed partial class OAuthTests
         Assert.Equal(HttpStatusCode.OK, (await http.GetAsync("/health/ready", Ct)).StatusCode);
         await Sql("ALTER TABLE backend_auth.named_grants RENAME TO inaccessible");
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await http.GetAsync("/health/ready", Ct)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await first.GetAsync("/health/ready", Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await http.GetAsync("/health/live", Ct)).StatusCode);
         await DisableDatabaseAsync();
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await first.GetAsync("/health/ready", Ct)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await first.GetAsync("/health/live", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await http.GetAsync("/health/ready", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await http.GetAsync("/health/live", Ct)).StatusCode);
     }
 
     [Fact]
@@ -134,14 +136,21 @@ public sealed partial class OAuthTests
             _ => Task.FromResult("seeded-public-id"), Ct);
         await database.BackupAsync(db.Database, Ct);
 
-        using var revoked = await Revoke(first, token);
-        await Both(token, HttpStatusCode.Unauthorized);
+        await using var b = await StartAsync(graph, provider);
+        using var left = Http(a);
+        using var right = Http(b);
+        using var revoked = await Revoke(left, token);
+        await List(left, token, HttpStatusCode.Unauthorized);
+        await List(right, token, HttpStatusCode.Unauthorized);
         Assert.NotNull(await grant.TakeAsync("browser", state, Ct));
         Assert.True(await grant.RemoveAsync(record.Generation, Ct));
         clock.Advance(31);
         Assert.Null(await shortGrant.ReadAsync(Ct));
-        await Task.WhenAll(a.StopAsync(Ct), one.StopAsync(Ct), two.StopAsync(Ct));
+        await Task.WhenAll(a.StopAsync(Ct), b.StopAsync(Ct));
+        var config = graph.Load();
+        var preview = await Program.MaintainDatabaseAsync(config, graph.Secrets, config.Fingerprint, null, Ct);
         await DisableDatabaseAsync();
+        Assert.Equal(1, await Program.Main(["--cleanup-apply", config.Fingerprint, preview.Receipt, .. graph.Arguments]));
 
         // Restore into a different database, with no portal attached until invalidation succeeds.
         var restored = await database.RestoreAsync(db.Database, Ct);
@@ -159,6 +168,7 @@ public sealed partial class OAuthTests
         await using var purge = new NpgsqlCommand(script, isolated);
         Assert.Equal(true, await purge.ExecuteScalarAsync(Ct));
         File.WriteAllText(Path.Combine(graph.Secrets, "oauth_database"), restored);
+        Assert.Equal(1, await Program.Main(["--cleanup-apply", config.Fingerprint, preview.Receipt, .. graph.Arguments]));
         await using var reopened = await StartAsync(graph, provider);
         Assert.Equal("fresh", (await reopened.Services.GetRequiredService<IBackendRegistrationStore>()
             .GetOrRegisterAsync("bound", "metadata", null, _ => Task.FromResult("fresh"), Ct)).ClientId);

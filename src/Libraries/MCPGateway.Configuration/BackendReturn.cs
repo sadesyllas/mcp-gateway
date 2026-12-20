@@ -16,12 +16,15 @@ public static class BackendReturn
 
     /// <summary>Identify the configured registration slot. Exclude portal and tool policy.
     /// The protected registration additionally binds the actual metadata and issued client.</summary>
-    public static string Key(PortalDefinition portal, BackendDefinition backend)
+    public static string Key(PortalDefinition portal, BackendDefinition backend) =>
+        Key(portal.EntraReturn!.Authority, backend);
+
+    internal static string Key(string authority, BackendDefinition backend)
     {
         var auth = (BackendAuthentication.OAuth)backend.Auth;
         return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
         {
-            portal.EntraReturn!.Authority,
+            Authority = authority,
             backend.Id,
             backend.Endpoint,
             backend.AllowPrivate,

@@ -5,6 +5,9 @@ using MCPGateway.Core;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
+using OpenIddict.Server;
+using OpenIddict.Abstractions;
+using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace MCPGateway.Portal.Host.Tests;
@@ -404,7 +407,17 @@ public sealed partial class OAuthTests
     [InlineData(false)]
     public async Task SharedBackendUpgradeRetiresLegacyRecordsOnceAndPreservesPortalSession(bool beforeRegistrationBinding)
     {
-        var reference = await Redeem(first, await Code());
+        var code = await Code();
+        // Pre-cutover references had a random unprefixed subject.
+        one.Services.GetRequiredService<IOptionsMonitor<OpenIddictServerOptions>>().CurrentValue.Handlers.Insert(0,
+            OpenIddictServerHandlerDescriptor.CreateBuilder<OpenIddictServerEvents.ProcessSignInContext>()
+                .UseInlineHandler(context =>
+                {
+                    context.Principal!.SetClaim(OpenIddictConstants.Claims.Subject, Guid.NewGuid().ToString("N"));
+                    return ValueTask.CompletedTask;
+                }).SetOrder(int.MinValue).Build());
+        var reference = await Redeem(first, code);
+        Assert.Equal(32, await Sql("""SELECT length("Subject") FROM "OpenIddictTokens" WHERE "Status" = 'valid' """));
         BackendGraph();
         (string Path, string Cookies) callback;
         (string Cookies, string Csrf) choice;
@@ -424,6 +437,7 @@ public sealed partial class OAuthTests
             Assert.Equal(1, oauth.Registrations);
             Assert.Equal(1L, await Sql("SELECT count(*) FROM backend_auth.logins"));
         }
+        await RevertRetentionSchemaAsync();
         // Recreate a populated pre-cutover database without attempting a destructive downgrade.
         await Sql("""
             ALTER TABLE backend_auth.named_grants RENAME TO grants;

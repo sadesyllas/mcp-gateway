@@ -11,6 +11,13 @@ public sealed partial class OAuthTests
     [InlineData(16, 4)]
     public async Task AdmissionBoundsBlockedGrantChecksAndPreservesReferenceCapacity(int stalledCalls, int checks)
     {
+        var identities = Enumerable.Range(0, 5).Select(_ => Guid.NewGuid().ToString()).ToArray();
+        var users = new List<string>();
+        foreach (var identity in identities)
+        {
+            provider.UserId = identity;
+            users.Add(await Redeem(first, await Code()));
+        }
         BackendGraph();
         AddFixedBackend();
         await using var target = new WireBackend { Reply = AskOnce };
@@ -19,11 +26,9 @@ public sealed partial class OAuthTests
         target.Attach(portal);
         target.Attach(portal, "issues");
         using var client = Http(portal);
-        var users = new List<string>();
-        for (var i = 0; i < 5; i++)
+        foreach (var identity in identities)
         {
-            provider.UserId = Guid.NewGuid().ToString();
-            users.Add(await Redeem(first, await Code()));
+            provider.UserId = identity;
             await Replace(SearchGrant(portal));
         }
         var independent = users.Last();

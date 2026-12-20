@@ -249,6 +249,21 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
     private static async Task<WebApplication> StartAsync(ExampleGraph graph, Provider provider, bool https = false,
         string endpoint = "", TimeProvider? time = null)
     {
+        // These synthetic deployments share one dedicated database per test. Drain
+        // the previous graph explicitly, exercising the same publication as operators.
+        var deployment = graph.Load();
+        if (deployment.Portals.Values.Any(p => p.OAuth != null))
+        {
+            if (graph.Published != null && graph.Published != deployment.Fingerprint)
+            {
+                foreach (var (host, stopping) in graph.Hosts)
+                    if (!stopping.IsCancellationRequested)
+                        await host.StopAsync(Ct);
+                graph.Hosts.Clear();
+                await PublishAsync(graph);
+            }
+            graph.Published = deployment.Fingerprint;
+        }
         var app = Program.CreateApplication(["--environment", "Development", "--urls", https ? "https://127.0.0.1:0" : "http://127.0.0.1:0",
             "--Kestrel:Certificates:Default:Path", Path.Combine(graph.Secrets, "oauth_signing.pfx"),
             "--OTEL_EXPORTER_OTLP_ENDPOINT", endpoint, .. graph.Arguments], time);
@@ -265,6 +280,7 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
         var metadata = app.Services.GetRequiredService<IOptionsMonitor<HttpClientFactoryOptions>>().Get("ClientMetadata");
         metadata.HttpMessageHandlerBuilderActions.Add(builder => builder.PrimaryHandler = provider);
         await app.StartAsync(Ct);
+        graph.Hosts.Add((app, app.Lifetime.ApplicationStopping));
         return app;
     }
 
