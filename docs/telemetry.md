@@ -53,7 +53,7 @@ caller-supplied IDs as untrusted. They confer no permissions.
 | `Policy` with `Forbidden` | Verify the current portal policy and assigned permissions. |
 | `Store` with `Unavailable` | Check PostgreSQL health. A direct JWT request may still succeed if its optional browser handoff could not be recorded. |
 | `Grants` with `Unavailable` | Check the [primary, backend schema and key ring](grant-storage.md). Record authentication failures also prevent access. |
-| `GrantCleanup` | Check removal counts in `portal.grants.removed` and the per-replica `portal.grants.backlog` gauge. A value of 1 means expired rows remain after a batch. Sustained backlog or failures warrant investigation. |
+| `GrantCleanup`, `OAuthCleanup` | Check batch counts in `portal.grants.removed`, the `portal.grants.backlog` flag and `portal.cleanup.lag` in seconds by table. A flag of 1 means eligible rows remain. Lag measures time since expiry or claim timeout, or age since creation for eligible OpenIddict records. Investigate persistent backlog and unavailable outcomes. |
 | `LeaseContention` | A refresh lease is already held for a grant. Repeated contention can indicate slow provider responses. |
 | `Refresh` | `Success` means the current version was read back. `Unavailable` and `Cancelled` can indicate dependency failure or budget exhaustion. `Stale` means the result lost authority. `InvalidGrant` or `Uncertain` requires reconnection. |
 | `RefreshTakeover` | An expired lease was reclaimed. `Success` means the prior owner had not started the POST. `Uncertain` means the token may have rotated and must never be resubmitted. |

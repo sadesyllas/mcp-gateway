@@ -18,7 +18,7 @@ public static partial class ConfigurationLoader
     public static PortalConfiguration Load(string directory, string secretDirectory)
     {
         var defaults = Document(Path.Combine(directory, "defaults.json"), "defaults");
-        defaults.Object("version", "trustedProxies", "settings", "callbackOrigin");
+        defaults.Object("version", "trustedProxies", "settings", "callbackOrigin", "openIddictRetention");
         var proxies = defaults["trustedProxies"].List(ProxyAddress, optional: true, allowEmpty: true);
 
         var shared = defaults["settings"];
@@ -89,6 +89,7 @@ public static partial class ConfigurationLoader
         var interactive = lookup.Values.FirstOrDefault(p => p.EntraReturn != null);
         return new(proxies.ToFrozenSet(), lookup.ToFrozenDictionary(lookup.Comparer), warnings.ToImmutable())
         {
+            OpenIddictRetention = Duration(defaults["openIddictRetention"], TimeSpan.FromDays(14)),
             RegistrationKeys = interactive == null ? [] : backends.Values.Where(b => b.Auth is BackendAuthentication.OAuth)
                 .Select(b => BackendReturn.Key(interactive, b)).ToImmutableArray()
         };
@@ -258,20 +259,19 @@ public static partial class ConfigurationLoader
                 "maxContinuationRounds", "maxRequestedInputs", "allowAll", "allow", "deny");
     }
 
+    private static TimeSpan Duration(Field field, TimeSpan fallback)
+    {
+        if (field.Missing)
+            return fallback;
+        var token = field.Token();
+        return DurationSyntax().IsMatch(token) &&
+            TimeSpan.TryParseExact(token, "c", CultureInfo.InvariantCulture, out var value) && value > TimeSpan.Zero
+            ? value : throw field.Error("expected a positive duration");
+    }
+
     private static BackendDefinition.Settings Settings(Field settings, Field shared)
     {
         Field Effective(string name) => settings[name].Missing ? shared[name] : settings[name];
-
-        TimeSpan Duration(string name, TimeSpan fallback)
-        {
-            var field = Effective(name);
-            if (field.Missing)
-                return fallback;
-            var token = field.Token();
-            return DurationSyntax().IsMatch(token) &&
-                TimeSpan.TryParseExact(token, "c", CultureInfo.InvariantCulture, out var value) && value > TimeSpan.Zero
-                ? value : throw field.Error("expected a positive duration");
-        }
 
         int Limit(string name, int fallback, int maximum = int.MaxValue)
         {
@@ -282,9 +282,9 @@ public static partial class ConfigurationLoader
                 ? value : throw field.Error($"expected an integer between 1 and {maximum}");
         }
 
-        var cap = Duration("maxSessionTime", TimeSpan.FromDays(1));
+        var cap = Duration(Effective("maxSessionTime"), TimeSpan.FromDays(1));
         var all = Effective("allowAll");
-        return new(cap, Duration("storageTtl", cap), Duration("timeout", TimeSpan.FromSeconds(30)),
+        return new(cap, Duration(Effective("storageTtl"), cap), Duration(Effective("timeout"), TimeSpan.FromSeconds(30)),
             Limit("maxPages", 20), Limit("maxBytes", 4194304), Limit("maxTools", 1000),
             Limit("maxContinuationRounds", 4, 32), Limit("maxRequestedInputs", 16, 256), !all.Missing && all.Boolean(),
             Effective("allow").List(f => f.Token(), optional: true, allowEmpty: true),

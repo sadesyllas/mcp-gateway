@@ -11,6 +11,21 @@ public sealed class ConfigurationTests : IDisposable
     public void Dispose() => graph.Dispose();
 
     [Fact]
+    public void RetentionOnlyChangesOpenIddictHousekeeping()
+    {
+        Assert.Equal(TimeSpan.FromDays(14), graph.Load().OpenIddictRetention);
+        graph.Edit("defaults", f => f["openIddictRetention"] = "00:00:01");
+        var config = graph.Load();
+        Assert.Equal(TimeSpan.FromSeconds(1), config.OpenIddictRetention);
+        Assert.Equal(TimeSpan.FromDays(1), config.Portals["west.example.org"].Backends.Single().Options.MaxSessionTime);
+        foreach (var value in new[] { "0", "00:00:00", "-01:00:00", "15", "01:61:00" })
+        {
+            graph.Edit("defaults", f => f["openIddictRetention"] = value);
+            graph.Invalid("defaults.openIddictRetention");
+        }
+    }
+
+    [Fact]
     public void SchemaDefaultsMatchEffectiveSettingsAndBackendOverrides()
     {
         var definitions = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "schema.json")))!["$defs"]!;

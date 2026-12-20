@@ -16,7 +16,7 @@ partial class GrantDatabaseModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220084651_NamedConnections";
+    public override string LastMigrationId => "20261220123622_Retention";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -40,9 +40,14 @@ partial class GrantDatabaseModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("bytea");
 
+                b.Property<string>("Revision")
+                    .HasColumnType("text");
+
                 b.HasKey("Id");
 
                 b.HasIndex("ExpiresAt");
+
+                b.HasIndex("Revision");
 
                 b.ToTable("continuations", "backend_auth");
             });
@@ -67,9 +72,14 @@ partial class GrantDatabaseModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("bytea");
 
+                b.Property<string>("Revision")
+                    .HasColumnType("text");
+
                 b.HasKey("Owner");
 
                 b.HasIndex("ExpiresAt");
+
+                b.HasIndex("Revision");
 
                 b.ToTable("named_grants", "backend_auth");
             });
@@ -90,11 +100,16 @@ partial class GrantDatabaseModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("bytea");
 
+                b.Property<string>("Revision")
+                    .HasColumnType("text");
+
                 b.HasKey("Id");
 
                 b.HasIndex("ExpiresAt");
 
                 b.HasIndex("Owner");
+
+                b.HasIndex("Revision");
 
                 b.ToTable("logins", "backend_auth");
             });
@@ -127,6 +142,9 @@ partial class GrantDatabaseModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone");
 
                 b.HasKey("Id");
+
+                b.HasIndex("Started")
+                    .HasFilter("\"Payload\" IS NULL");
 
                 b.ToTable("registrations", "backend_auth");
             });

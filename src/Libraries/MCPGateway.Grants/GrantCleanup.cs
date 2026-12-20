@@ -1,3 +1,4 @@
+using MCPGateway.Configuration;
 using MCPGateway.Observability;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
@@ -5,7 +6,8 @@ using Microsoft.Extensions.Hosting;
 namespace MCPGateway.Grants;
 
 internal sealed class GrantCleanup(DbContextOptions<GrantDatabase> options, TimeProvider time,
-    PortalTelemetry telemetry, DbContextOptions<GrantDatabase>? migration = null, MappingRevisions? revisions = null) : BackgroundService
+    PortalTelemetry telemetry, DbContextOptions<GrantDatabase>? migration = null, MappingRevisions? revisions = null,
+    PortalConfiguration? graph = null) : BackgroundService
 {
     internal const int BatchSize = 100;
 
@@ -34,29 +36,27 @@ internal sealed class GrantCleanup(DbContextOptions<GrantDatabase> options, Time
         }
     }
 
-    // Only fixed table names below enter the statement. Lock at most one batch per table.
-    // An in-flight renewal is skipped, and a renewed row no longer matches the outer predicate.
-    private static string Batch(string table) => $$"""
-        DELETE FROM backend_auth.{{table}} AS target
-        WHERE target."ExpiresAt" <= {0} AND target.ctid IN (
-            SELECT ctid FROM backend_auth.{{table}}
-            WHERE "ExpiresAt" <= {0} ORDER BY "ExpiresAt" LIMIT {1} FOR UPDATE SKIP LOCKED)
-        """;
-
     internal async Task<bool> SweepAsync(CancellationToken ct)
     {
-        using var scope = telemetry.Cleanup();
+        var grants = await SweepStoreAsync(false, ct);
+        return graph != null && await SweepStoreAsync(true, ct) || grants;
+    }
+
+    private async Task<bool> SweepStoreAsync(bool oauth, CancellationToken ct)
+    {
+        using var scope = telemetry.Cleanup(oauth);
         try
         {
             await using var db = new GrantDatabase(options);
             var now = await db.NowAsync(time, ct);
-            var removed = 0;
-            foreach (var table in new[] { "logins", "named_grants", "continuations" })
-                removed += await db.Database.ExecuteSqlRawAsync(Batch(table), [now, BatchSize], ct);
-            var backlog = await db.Logins.AnyAsync(l => l.ExpiresAt <= now, ct)
-                || await db.Continuations.AnyAsync(c => c.ExpiresAt <= now, ct)
-                || await db.Grants.AnyAsync(g => g.ExpiresAt <= now, ct);
-            telemetry.CleanupResult(removed, backlog);
+            var backlog = false;
+            foreach (var batch in oauth ? CleanupBatch.OAuth(graph!, now) : CleanupBatch.Expired(now))
+            {
+                var removed = await batch.RunAsync(db, ct);
+                var lag = await batch.LagAsync(db, now, ct);
+                backlog |= lag.HasValue;
+                telemetry.CleanupResult(batch.Name, removed, lag);
+            }
             scope.Complete(Outcome.Success);
             return backlog;
         }

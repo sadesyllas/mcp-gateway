@@ -64,7 +64,7 @@ test('every shipped example selects exactly its local kind and validates offline
 });
 
 const probes = [
-    ['defaults.json', '{|}', ['callbackOrigin'], { callbackOrigin: 'https://auth.example.org/path' }],
+    ['defaults.json', '{|}', ['callbackOrigin', 'openIddictRetention'], { callbackOrigin: 'https://auth.example.org/path' }],
     ['defaults.json', '{"settings":{|}}', ['timeout', 'maxContinuationRounds'], { settings: { maxPages: 0 } }],
     ['backends/search.json', '{"auth":{"mode":|}}', ['"fixedHeaders"', '"opaqueHeaderRelay"', '"interactiveOAuth"'], { code: 'bad__code' }],
     ['policies/internal.json', '{"anyOf":[{"kind":|}]}', ['"delegated"', '"application"'], { anyOf: [] }],

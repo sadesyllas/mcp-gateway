@@ -137,6 +137,14 @@ changes, drain the previous revision before opening traffic to the new one.
 All three definition directories must exist. IDs match their filenames exactly.
 Unknown or repeated properties and explicit nulls fail validation.
 
+## Database retention
+
+Set `openIddictRetention` in `defaults.json` to a positive
+`[days.]hh:mm:ss[.fffffff]` duration. The default `14.00:00:00` retains eligible
+OpenIddict tokens and authorizations for at least 14 days from creation.
+This setting changes neither the validity of any credential nor the lifetime
+of backend grants. See [cleanup](grant-storage.md#idle-cleanup).
+
 ## Portal mappings
 
 Use a backend ID and connection name pair at most once per portal.

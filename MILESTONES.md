@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M11g — Database cleanup after redeployment and expiry
-- **Next action:** Implement authoritative publication and bounded cleanup under [D073–D074](DECISIONS.md).
+- **Next action:** Implement the authoritative offline cutover and revision checks.
 - **Blocker:** None. [R45](REVIEW.md#r45--slow-grant-checks-can-occupy-every-reference-slot) remains open for M12.
-- **Verification:** M11f passed review at `a7bd022`. Two Entra expiry controls confirmed [R58](REVIEW.md#m11f--browser-transaction-isolation) confers no access. All 61 focused regressions passed. The prior 521-test pass applies to unchanged sources. [Ten Playwright cases](README.md#verify-from-source) remain deferred to M14.
+- **Verification:** Release build and 28 targeted retention and grant checks passed. Publication and full verification pending.
 
 ## Tracking
 

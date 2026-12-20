@@ -37,6 +37,7 @@ internal sealed class OAuthStore(DbContextOptions<OAuthStore> options) : DbConte
     {
         public required string Id { get; set; }
         public required DateTimeOffset ExpiresAt { get; set; }
+        public string? Revision { get; init; }
         public required string Payload { get; set; }
     }
 
@@ -44,6 +45,7 @@ internal sealed class OAuthStore(DbContextOptions<OAuthStore> options) : DbConte
     {
         builder.UseOpenIddict();
         builder.Entity<Interaction>().HasIndex(row => row.ExpiresAt);
+        builder.Entity<Interaction>().HasIndex(row => row.Revision);
     }
 
     // Schema generation does not require credentials or a running portal.

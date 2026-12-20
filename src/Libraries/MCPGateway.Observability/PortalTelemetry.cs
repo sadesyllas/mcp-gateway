@@ -23,6 +23,7 @@ public sealed class PortalTelemetry : IDisposable
     private readonly Histogram<double> duration;
     private readonly Histogram<long> cleanupBatch;
     private readonly Gauge<long> cleanupBacklog;
+    private readonly Gauge<double> cleanupLag;
     private readonly Counter<long> operations;
     private readonly UpDownCounter<long> active;
 
@@ -35,6 +36,7 @@ public sealed class PortalTelemetry : IDisposable
         duration = meter.CreateHistogram<double>("portal.operation.duration", "s");
         cleanupBatch = meter.CreateHistogram<long>("portal.grants.removed");
         cleanupBacklog = meter.CreateGauge<long>("portal.grants.backlog");
+        cleanupLag = meter.CreateGauge<double>("portal.cleanup.lag", "s");
         operations = meter.CreateCounter<long>("portal.operations");
         active = meter.CreateUpDownCounter<long>("portal.active");
         string status;
@@ -88,13 +90,15 @@ public sealed class PortalTelemetry : IDisposable
     }
 
     /// <summary>Start a background retention pass outside a portal request.</summary>
-    public Scope Cleanup() => new(this, Operation.GrantCleanup, ActivityKind.Internal, default, null);
+    public Scope Cleanup(bool oauth) => new(this, oauth ? Operation.OAuthCleanup : Operation.GrantCleanup, ActivityKind.Internal, default, null);
 
     /// <summary>Report rows deleted and whether any expired rows remain, without scanning the full backlog.</summary>
-    public void CleanupResult(int removed, bool backlog)
+    public void CleanupResult(string table, int removed, double? seconds)
     {
-        cleanupBatch.Record(removed);
-        cleanupBacklog.Record(backlog ? 1 : 0);
+        KeyValuePair<string, object?> kind = new("table", table);
+        cleanupBatch.Record(removed, kind);
+        cleanupBacklog.Record(seconds.HasValue ? 1 : 0, kind);
+        cleanupLag.Record(seconds ?? 0, kind);
     }
 
     /// <summary>Use the JSON-RPC envelope to distinguish errors delivered with an HTTP 200.</summary>

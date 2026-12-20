@@ -324,6 +324,23 @@ pending logins before any rollback that might restore old access. Keep
 credentials, database parameters and payloads out of traces, logs and
 support bundles.
 
+## Idle cleanup
+
+Each interactive replica sweeps both stores at startup and once a minute,
+or after one second while work remains. It locks up to 100 rows per table
+at a time, skips busy rows and retries on a later pass. It removes expired
+grants, pending logins, continuations and browser state, including elapsed
+cancellation fences. Registration claims abandoned for over a minute are
+eligible too. A lost claim cannot publish a delayed provider response.
+
+After the [minimum age](configuration.md#database-retention), expired or
+revoked tokens and codes can be pruned. A redeemed code remains while a
+live token in the family could still be revoked on replay. Cleanup removes
+orphaned authorizations after the same minimum age, then applications
+absent from every interactive portal once all references are gone. It never
+prunes the key ring, migration history or external provider records.
+Arrange any audit retention separately.
+
 ## Recovery
 
 If a restore or failover could have lost acknowledged changes, keep traffic

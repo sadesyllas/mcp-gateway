@@ -180,13 +180,6 @@ internal sealed partial class InteractionStore(OAuthStore store, IDataProtection
 
     private async Task InsertAsync(string id, DateTimeOffset expires, string payload, CancellationToken ct)
     {
-        // Saving one tab must never wait for expired state locked by another request.
-        if (store.Database.CurrentTransaction == null)
-            await store.Database.ExecuteSqlRawAsync("""
-                DELETE FROM "Interactions" WHERE ctid IN (
-                    SELECT ctid FROM "Interactions" WHERE "ExpiresAt" <= now()
-                    ORDER BY "ExpiresAt" LIMIT 100 FOR UPDATE SKIP LOCKED)
-                """, ct);
         store.Interactions.Add(new OAuthStore.Interaction
         {
             Id = id,

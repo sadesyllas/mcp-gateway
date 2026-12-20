@@ -107,6 +107,9 @@ test('draft 2020-12 and startup agree on shared structural constraints', t => {
     compare(defaults, { version: 1, callbackOrigin: 'https://auth.example.org' }, true);
     for (const callbackOrigin of [null, 'http://auth.example.org', 'https://auth.example.org/path', 'https://*.example.org'])
         compare(defaults, { version: 1, callbackOrigin }, false);
+    compare(defaults, { version: 1, openIddictRetention: '14.00:00:00' }, true);
+    for (const openIddictRetention of ['00:00:00', '14', 'bad', 14])
+        compare(defaults, { version: 1, openIddictRetention }, false);
     const settings = (fields, valid) => compare(defaults, { version: 1, settings: fields }, valid, JSON.stringify(fields));
     compare(defaults, { version: 1, $schema: './schema.json' }, false);
     compare(defaults, { version: 1, trustedProxies: ['*'] }, false);

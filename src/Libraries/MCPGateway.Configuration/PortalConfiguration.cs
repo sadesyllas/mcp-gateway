@@ -9,6 +9,13 @@ public sealed record PortalConfiguration(
     FrozenDictionary<string, PortalDefinition> Portals,
     ImmutableArray<string> Warnings)
 {
+    /// <summary>Minimum age of otherwise disposable OpenIddict tokens and authorizations.</summary>
+    public TimeSpan OpenIddictRetention { get; internal init; } = TimeSpan.FromDays(14);
+
+    /// <summary>All active public clients across interactive portals.</summary>
+    public string[] ClientIds => Portals.Values.Where(p => p.OAuth != null).SelectMany(p => p.OAuth!.Clients.Keys)
+        .Distinct(StringComparer.Ordinal).ToArray();
+
     /// <summary>Configured OAuth provider slots, including backends temporarily absent from all portals.</summary>
     public ImmutableArray<string> RegistrationKeys { get; internal init; } = [];
 

@@ -625,7 +625,7 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
         using var fresh = Http(restarted);
         await List(fresh, access, HttpStatusCode.OK);
         Assert.Equal(2L, await Sql("""SELECT count(*) FROM "OpenIddictApplications" """));
-        Assert.Equal(1L, await Sql("""SELECT count(*) FROM "__EFMigrationsHistory" """));
+        Assert.Equal(2L, await Sql("""SELECT count(*) FROM "__EFMigrationsHistory" """));
         Assert.Equal(1L, await Sql("""SELECT count(*) FROM "OpenIddictAuthorizations" """));
         var persisted = (string)(await Sql("""
             SELECT string_agg(row_to_json(t)::text, '') FROM "OpenIddictTokens" t

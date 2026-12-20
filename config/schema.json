@@ -107,6 +107,11 @@
       "required": ["version"],
       "properties": {
         "version": {"$ref": "#/$defs/version"},
+        "openIddictRetention": {
+          "$ref": "#/$defs/duration",
+          "default": "14.00:00:00",
+          "description": "Minimum age from creation before eligible OpenIddict tokens and authorizations are pruned. Does not extend access."
+        },
         "callbackOrigin": {
           "type": "string",
           "pattern": "^https://[a-z0-9.-]+\\.[a-z0-9-]+(:[1-9][0-9]{0,4})?$",

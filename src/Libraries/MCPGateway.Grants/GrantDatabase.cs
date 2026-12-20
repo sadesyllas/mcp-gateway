@@ -29,6 +29,7 @@ internal sealed class GrantDatabase(DbContextOptions<GrantDatabase> options) : D
 
     internal sealed class Continuation
     {
+        public string? Revision { get; set; }
         public required string Id { get; init; }
         public required byte[] Payload { get; init; }
         public required DateTimeOffset ExpiresAt { get; init; }
@@ -36,6 +37,7 @@ internal sealed class GrantDatabase(DbContextOptions<GrantDatabase> options) : D
 
     internal sealed class Grant
     {
+        public string? Revision { get; set; }
         public required string Owner { get; init; }
         public required string Binding { get; set; }
         public required byte[] Payload { get; set; }
@@ -45,6 +47,7 @@ internal sealed class GrantDatabase(DbContextOptions<GrantDatabase> options) : D
 
     internal sealed class Login
     {
+        public string? Revision { get; set; }
         public required string Id { get; init; }
         public required string Owner { get; init; }
         public required byte[] Payload { get; set; }
@@ -55,11 +58,15 @@ internal sealed class GrantDatabase(DbContextOptions<GrantDatabase> options) : D
     {
         builder.HasDefaultSchema(Schema);
         builder.Entity<Mapping>().ToTable("named_mappings").HasKey(m => m.Id);
+        builder.Entity<Registration>().HasIndex(r => r.Started).HasFilter("\"Payload\" IS NULL");
         builder.Entity<Registration>().ToTable("registrations").HasKey(r => r.Id);
+        builder.Entity<Continuation>().HasIndex(r => r.Revision);
         builder.Entity<Continuation>().ToTable("continuations").HasKey(c => c.Id);
         builder.Entity<Continuation>().HasIndex(c => c.ExpiresAt);
+        builder.Entity<Grant>().HasIndex(r => r.Revision);
         builder.Entity<Grant>().ToTable("named_grants").HasKey(g => g.Owner);
         builder.Entity<Grant>().HasIndex(g => g.ExpiresAt);
+        builder.Entity<Login>().HasIndex(r => r.Revision);
         builder.Entity<Login>().ToTable("logins").HasKey(l => l.Id);
         builder.Entity<Login>().HasIndex(l => l.Owner);
         builder.Entity<Login>().HasIndex(l => l.ExpiresAt);
