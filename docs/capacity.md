@@ -309,12 +309,19 @@ refresh and nine contention events.
 | Recovery, 8 clients and 1 worker | 343 | 29.81 / 44.43 / 49.38 | 117 / 1,325 / 478 | 0.78 | 7 |
 | Rotation, 10 clients and 2 workers | 242 | 28.66 / 249.59 / 265.35 | 117 / 1,565 / 530 | 0.81 | 9 |
 
-The tables show the first isolated run. In two further isolated runs,
-both stores again completed 30 of 30 visits across the five measured
-backlogs with no catch-up passes. Mixed rotation reached 113 and 130
-requests/s, with 44 and 46 complete passes/s. The corresponding drain
-bounds were 2,021 and 1,895 ms. Variation between runs limits what these
-numbers predict for another deployment.
+The tables show the first of five isolated runs. Across those runs each
+store completed 150 of 150 measured visits with no catch-up passes. Every
+run also detected both injected failures and the interruption. The final
+two runs additionally asserted that the worker propagated cancellation.
+The spread limits what these short samples predict for another deployment.
+
+| Mixed rotation | Requests/s | Complete passes/s | Drain by ms |
+| --- | ---: | ---: | ---: |
+| Run 1 | 241.61 | 111.85 | 1,484 |
+| Run 2 | 112.76 | 43.53 | 2,021 |
+| Run 3 | 129.68 | 45.87 | 1,895 |
+| Run 4 | 192.44 | 86.44 | 1,597 |
+| Run 5 | 214.58 | 92.26 | 1,540 |
 
 An earlier exploratory 12-client baseline encountered HTTP 429. Round
 robin balances starts but can leave more than eight outstanding requests

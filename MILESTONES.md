@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M12 — Replica resilience and capacity
-- **Next action:** Finish the full Linux checks for [R63](REVIEW.md#r63--the-mixed-load-test-overlaps-sweeps-and-misses-cleanup-failures) under [B008](DECISIONS.md).
+- **Next action:** Reviewer: review M12 with spec-review, including [R63](REVIEW.md#r63--the-mixed-load-test-overlaps-sweeps-and-misses-cleanup-failures) under [B008](DECISIONS.md).
 - **Blocker:** None.
-- **Verification:** Three isolated two-replica runs passed. Each drained all five backlogs with 30 successful passes per store. The suite is checking cancellation propagation and the remaining regressions.
+- **Verification:** Linux Release, format, package checks, 544 non-browser .NET tests, [five isolated capacity and recovery runs](docs/capacity.md#cleanup-during-load-and-recovery), 17 Python tests, 7 schema checks and telemetry scan passed. [Ten browser cases](README.md#verify-from-source) deferred to M14.
 
 ## Tracking
 
@@ -36,7 +36,7 @@
 | M11e | Named connections and portal permissions | ✅ | ✅ | ✅ |
 | M11f | Browser transaction isolation | ✅ | ✅ | ✅ |
 | M11g | Database cleanup after redeployment and expiry | ✅ | ✅ | ✅ |
-| M12 | Replica resilience and capacity | ⬜ | ⬜ | ⬜ |
+| M12 | Replica resilience and capacity | ✅ | ✅ | ⬜ |
 | M13 | Docker and OpenShift delivery | ⬜ | ⬜ | ⬜ |
 | M14 | Client and operator acceptance | ⬜ | ⬜ | ⬜ |
 | M15 | Animated portal screens with custom Rive artwork | ⬜ | ⬜ | ⬜ |
