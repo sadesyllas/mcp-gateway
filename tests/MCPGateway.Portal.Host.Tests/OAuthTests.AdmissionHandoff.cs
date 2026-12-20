@@ -1,5 +1,8 @@
 using System.Net;
+using MCPGateway.Grants;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Xunit;
 
 namespace MCPGateway.Portal.Host.Tests;
@@ -15,14 +18,32 @@ public sealed partial class OAuthTests
         using var a = Http(left);
         using var b = Http(right);
         var valid = await SharedStart(a, b);
+        // Drive one real cleanup pass without overlapping its scheduled loop.
+        var worker = right.Services.GetServices<IHostedService>().OfType<GrantCleanup>().Single();
+        await worker.StopAsync(Ct);
         await using var hold = await db.BeginTransactionAsync(Ct);
         await Sql("""LOCK TABLE "Interactions" IN ACCESS EXCLUSIVE MODE""");
+        var cleanup = worker.SweepAsync(Ct);
         var unknown = SharedReturn + "?code=seeded-code&state=" + new string('A', 43);
         var lookups = Enumerable.Range(0, 8).Select(_ => Hop(a, unknown, "", 400)).ToArray();
-        await WaitForGrantLocksAsync(8);
+        // Observe the eight routing reads and a blocked cleanup batch together.
+        // Cleanup selects rows for update before deleting them.
+        const string waiting = """
+            SELECT count(DISTINCT pid) FILTER (WHERE mode = 'AccessShareLock') = 8
+                AND bool_or(mode IN ('RowShareLock', 'RowExclusiveLock'))
+            FROM pg_locks
+            WHERE locktype = 'relation' AND NOT granted
+                AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                AND relation = '"Interactions"'::regclass
+            """;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(3));
+        while (await Sql(waiting) is not true)
+            await Task.Delay(10, timeout.Token);
         await AssertRefused(Hop(a, valid.Callback, valid.Auth, 429));
         Assert.Equal(0, provider.Exchanges);
         await hold.RollbackAsync(Ct);
+        await cleanup;
         foreach (var response in await Task.WhenAll(lookups))
             response.Dispose();
         using var accepted = await Hop(b, valid.Callback, valid.Auth);
