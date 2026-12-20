@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M14 — Client and operator acceptance
-- **Next action:** Reviewer to review M14 with `spec-review`.
-- **Blocker:** None. [B010](DECISIONS.md) resolved.
-- **Verification:** Release, format, dependency and unfiltered 555/555 checks passed at `618aca5`, including [ten browser cases](docs/client-verification.md#controlled-browser-coverage). [Live clients](docs/client-verification.md#live-tenant-checks-on-2026-12-20), [both grant trials](docs/cloudflare.md#supervised-verification-on-2026-12-20), workload fixture, delivery, restore, 27 Python and 8 schema checks passed. Docker returned to baseline.
+- **Next action:** `spec-exec` to correct the M14 guidance and hand it back for independent review.
+- **Blocker:** [R66 and R67](REVIEW.md#m14--client-and-operator-acceptance).
+- **Verification:** At `4343b13`, all 555 tests passed independently, including [all ten browser cases](docs/client-verification.md#controlled-browser-coverage). All 27 Python and 8 schema tests, isolated clients, delivery, restore and projected mounts passed. Reviewed [supervised evidence](docs/cloudflare.md#supervised-verification-on-2026-12-20) under [D080](DECISIONS.md). Docker returned to baseline.
 
 ## Tracking
 
