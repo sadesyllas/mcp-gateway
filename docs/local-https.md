@@ -6,9 +6,8 @@ with no backends. Its canonical MCP resource is
 `https://cloudflare-mcp.mcpgateway.test/` and the Entra web callback is
 `https://auth.mcpgateway.test/signin-entra`.
 Register that exact Web redirect on the proxy app. The
-[supervised trial on 2026-12-20](cloudflare.md#supervised-verification-on-2026-12-20)
-used earlier addresses. The new origins require their own supervised
-verification. The synthetic smoke check below stops
+[supervised trial on 2026-12-21](cloudflare.md#supervised-verification-on-2026-12-21)
+verified both names and a read-only Cloudflare call. The synthetic smoke check below stops
 before live sign-in. The portal and callback host share a TLS listener
 and have separate browser cookies.
 Backend OAuth uses [separate paths](interactive.md#shared-backend-return)

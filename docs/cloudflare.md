@@ -29,10 +29,9 @@ exactly `whoami`, `search` and `docs`. It denies `execute` and all other names
 on both lists and calls. The profile explicitly sets `allowAll` to `false`
 even when the shared defaults allow all tools.
 
-Previous live results below used earlier addresses. Verify both new names,
-the proxy Web redirect, dynamic registration, browser returns and the
-permitted call separately. The client now targets
-`https://cloudflare-mcp.mcpgateway.test/mcp`.
+The [supervised check on 2026-12-21](#supervised-verification-on-2026-12-21)
+used `https://cloudflare-mcp.mcpgateway.test/mcp` and the shared returns
+above. Earlier trials used the former local addresses.
 
 ## Run with a temporary local profile
 
@@ -264,6 +263,38 @@ for that project and stop the relay before teardown. For the second project
 repeat the setup with `trials/short` in place of `trials/default`. Keep the old
 installation separate. Use the same `tls_trial` override for removal before
 moving or renewing the staged certificate.
+
+## Supervised verification on 2026-12-21
+
+The operator confirmed the proxy Web redirect, installed a temporary
+two-name certificate and started the loopback relay. Both names resolved
+only to `127.0.0.1` and served the exact staged leaf over trusted macOS
+HTTPS. Readiness returned 200 on the portal and 404 on the restricted
+callback host. The isolated project used a fresh PostgreSQL volume and
+read-only service credentials. It inherited no backend registrations,
+grants or approvals.
+
+Public discovery matched the configured resource and issuer. It advertised
+public registration, S256, the requested scopes and response issuer support.
+That metadata selects `https://auth.mcpgateway.test/signin-backend`.
+The gateway requires that exact path and matching issuer on return.
+The successful end-to-end flow exercised the shared Entra return
+`https://auth.mcpgateway.test/signin-entra`, dynamic registration and the
+backend return. No raw browser redirects or protected records were inspected.
+
+The first Python listener timed out before a valid callback and made no
+tool request. At the user's request a fresh sign-in followed another TLS
+check. The user confirmed **Minimal**. The CPython 3.14.6 client verified
+the original `http://127.0.0.1:38081/return`, issuer and state, redeemed
+the code with S256 and checked that the complete list was exactly
+`cf__docs`, `cf__search` and `cf__whoami`. One read-only `cf__whoami`
+call succeeded. No account data or tool output was recorded.
+
+After teardown, the temporary names no longer resolved, the staged leaf
+no longer passed macOS trust checks and the three listeners were closed.
+Docker containers, volumes, images and build cache IDs matched their
+original inventories. Both temporary profiles were discarded. Local
+teardown leaves Cloudflare consent and registration under the user's control.
 
 ## Controlled verification on 2026-12-20
 

@@ -151,8 +151,8 @@ and a probe row survived restart. Both HTTPS names, discovery, the Entra
 challenge and a direct empty catalog passed. The two-replica solution
 tests cover old-session logout, obsolete handoffs, rollback, access on
 unchanged mappings and fresh approval. Mac trust and host-file operations
-were simulated. Neither those tests nor prior results establish
-[live verification on the new addresses](cloudflare.md#run-with-a-temporary-local-profile).
+were simulated in these tests. A [separate supervised trial](cloudflare.md#supervised-verification-on-2026-12-21)
+verified both trusted names, the provider returns and one read-only call.
 
 ## Verification
 
