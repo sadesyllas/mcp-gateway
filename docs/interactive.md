@@ -368,10 +368,11 @@ differ. A prefix changes tool names only.
   you can explicitly let this client use it instead.
 - **Allow this client to use the existing connection** gives this portal and
   verified client access without another provider login.
-- **Keep** checks your existing approval without changing it. Routine token
+- **Keep access** checks your existing approval without changing it. Routine token
   refresh leaves that approval intact. After withdrawal or replacement,
-  a stale Keep cannot grant access. To opt out, remove this
-  client's access across its sessions. This cancels its earlier choices and
+  a stale **Keep access** cannot grant access.
+- **Revoke access** removes this client's approval across all its sessions
+  on this portal for this connection. This cancels its earlier choices and
   pending sign-ins for this connection, including in other tabs. Other clients
   keep their approvals and pending sign-ins. Start a fresh login to grant
   access again.
@@ -385,7 +386,7 @@ not submit the form.
   portals. Only the initiating client here gains access. Declining consent or
   encountering a provider failure leaves existing permissions unchanged.
   Continue with the remaining backends or restart to try again.
-- **Remove portal access** and **Disconnect all clients** have the same
+- **Remove portal access** and **Disconnect everywhere** have the same
   scope as on the [management page](#connections-and-sign-out). In this
   consent step, read the impact under **Manage connection** first.
   Selecting either action submits it immediately.

@@ -250,7 +250,7 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
                     if (await grant.ReadAsync(ct) is not { } live || live.Generation != selection.Generation ||
                         live.Approval != selection.Approval)
                         return;
-                    summary = "Kept.";
+                    summary = "Kept access.";
                     break;
                 case "approve" when !selection.Approved:
                     if (selection.Generation is not { } generation || !await grant.ApproveAsync(generation, ct))
@@ -261,7 +261,7 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
                     if (!await grant.WithdrawAsync(selection.Generation!.Value, ct))
                         return;
                     cancellation = Removal.Client;
-                    summary = "Access removed for this client.";
+                    summary = "Revoked access for this client.";
                     break;
                 case "remove-portal":
                     if (!await grant.RemovePortalAsync(selection.Generation, ct))

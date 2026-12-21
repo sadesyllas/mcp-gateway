@@ -501,7 +501,7 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
         }
         Assert.Equal(1L, await Sql("""SELECT count(*) FROM "OpenIddictTokens" """));
         await page.GotoAsync(Origin + "connections");
-        await page.GetByRole(AriaRole.Button, new() { Name = "Sign out cli" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Cancel sign-in cli" }).ClickAsync();
         await page.GetByText("Signed out of this portal session.", new() { Exact = false }).WaitForAsync();
         Assert.Equal("revoked", await Sql("""SELECT "Status" FROM "OpenIddictAuthorizations" """));
         Assert.Equal("revoked", await Sql("""SELECT "Status" FROM "OpenIddictTokens" """));

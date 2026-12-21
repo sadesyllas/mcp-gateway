@@ -25,8 +25,10 @@ confirm the updated impact. Each tab has independent one-use forms.
 After a removal on **Your connections**, read the confirmation above
 the updated dashboard. If the visit has expired, the result appears
 alone. Reopen Connections to check current access.
-[Keep and Finish](docs/grant-storage.md#concurrent-browser-actions) can
-proceed while a different named connection is waiting. Keep checks existing
+[Keep access and Finish](docs/grant-storage.md#concurrent-browser-actions) can
+proceed while a different named connection is waiting. **Revoke access**
+affects all of this client's sessions on this portal for the selected
+connection. Other clients keep access. [**Keep access**](docs/portal.md#connection-glossary) checks existing
 consent and cannot restore withdrawn access. If a backend action expires
 during a database wait, the portal rolls back the change and withholds
 the redirect. Reopen Connections or restart authorization in the client

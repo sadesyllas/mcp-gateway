@@ -28,7 +28,9 @@ closes the confirmation without submitting a choice.
 On **Review access**, expand **Manage connection** to see replacement,
 removal of portal access and global disconnect when available. Tap, click or press
 Enter or Space to open or close it. The choice for this client and
-**Cancel login** stay visible.
+**Cancel** stay visible. For an approved client, choose **Keep access**
+to preserve approval or **Revoke access** to withdraw it for this connection
+across all of the client's sessions on this portal. Other clients keep access.
 
 Read **Access across portals** before replacing or removing a connection.
 Client approvals are counted per portal. Pending sign-ins are listed
@@ -37,6 +39,22 @@ Withdrawing one client's permission affects that client's sessions.
 Removing portal access affects all clients on this portal. Disconnecting
 deletes the named connection for you everywhere. Signing out of a portal
 session leaves backend connections in place.
+
+## Connection glossary
+
+A **connection** saves provider access under a name. An **approval** lets
+one client use that connection on one portal. A pending **portal session**
+becomes active when the client redeems its code. Signing out of that
+session leaves saved connections and approvals in place.
+
+| Choice | What changes |
+|---|---|
+| Keep access | **Kept access** confirms the existing approval for this client. It cannot restore revoked access. |
+| Revoke access | **Revoked access** ends this client’s approval across its sessions on this portal and cancels its pending sign-ins for this connection. |
+| Skip | **Skipped** leaves permissions unchanged. It does not grant access. |
+| Remove portal access | All clients on this portal lose approval and pending sign-ins for this connection. The saved connection and other portals’ access remain. |
+| Disconnect everywhere | Delete this named connection locally for every portal and client. Check the separate provider revocation result. |
+| Allow and replace | After successful provider sign-in, replace the connection everywhere. Only this client on this portal has approval for the new connection. |
 
 ## Screen inventory
 
@@ -140,8 +158,11 @@ Skip. On 05 select a direct application. On 06 and 09 expand **Manage
 connection** and compare the affected clients with the overview on 08.
 On 08 open **Details** for default, then **Disconnect** for work. Check
 that **Cancel** leaves the default details open and both connections intact.
-On 30 the same disclosure is already open for the capture. Check the
-other portal's pending sign-in before replacing. Inspect 22 for the static callback
+On 09 choose **Revoke access** and skip work. Check **Revoked access**
+for default and **Skipped** for work in the summary. On 11 **Kept access**
+applies only to default. On 30 **Manage connection** is already open for
+the capture. Check the other portal's pending sign-in before replacing.
+Inspect 22 for the static callback
 exception. Use the actual controls with test accounts or a sandboxed
 copy of the visible controls with identical CSS, no forms, hidden values
 or navigation. Repeat with reduced motion. A screenshot cannot show the

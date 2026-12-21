@@ -50,6 +50,20 @@ public sealed partial class OAuthTests
         return response!;
     }
 
+    private static async Task CheckApprovedChoices(IPage page)
+    {
+        foreach (var label in new[] { "Keep access", "Revoke access", "Cancel" })
+            Assert.True(await page.GetByRole(AriaRole.Button, new() { Name = label, Exact = true }).IsVisibleAsync());
+        Assert.Equal("Manage connection", await page.InnerTextAsync("details.manage summary"));
+        Assert.Equal("revoke-effect", await page.Locator("button[value=withdraw]").GetAttributeAsync("aria-describedby"));
+        var scope = await page.InnerTextAsync("#revoke-effect");
+        Assert.Contains("across all its sessions on this portal", scope);
+        Assert.Contains("Other clients keep access", scope);
+        Assert.Equal("Allow and replace", await page.Locator("details button[value=connect]").TextContentAsync());
+        Assert.Equal("Remove portal access", await page.Locator("details button[value=remove-portal]").TextContentAsync());
+        Assert.Equal("Disconnect everywhere", await page.Locator("details button[value=disconnect]").TextContentAsync());
+    }
+
     private static ILocator DashboardCard(IPage page, string key) =>
         page.Locator("section.connection").Filter(new() { Has = page.Locator(".record").GetByText(key, new() { Exact = true }) });
 
@@ -276,8 +290,12 @@ public sealed partial class OAuthTests
         await Select();
         await Screen(page, "09-withdraw", "Already approved");
         Assert.Equal(["keep", "withdraw", "cancel"], await VisibleActions(page.Locator("main")));
-        await page.Locator("button[value=withdraw]").ClickAsync();
+        await CheckApprovedChoices(page);
+        await page.GetByRole(AriaRole.Button, new() { Name = "Revoke access", Exact = true }).ClickAsync();
+        Assert.Contains("cloudflare/default — Revoked access for this client.", await page.InnerTextAsync(".summary"));
         await page.Locator("button[value=skip]").ClickAsync();
+        Assert.Contains("cloudflare/default — Revoked access for this client.", await page.InnerTextAsync(".summary"));
+        Assert.Contains("cloudflare/work — Skipped.", await page.InnerTextAsync(".summary"));
         Assert.Empty((await WireBackend.SendAsync(a, direct))["result"]!["tools"]!.AsArray());
         await page.GotoAsync(Origin + "connections");
         var disconnect = await ConfirmDisconnect(page, "cloudflare/work");
@@ -293,6 +311,7 @@ public sealed partial class OAuthTests
         oauth.Fault = "down";
         await page.Locator("button[value=connect]").ClickAsync();
         await Screen(page, "11-mixed", "Provider unavailable");
+        Assert.Equal("Kept access.", await page.Locator(".route li span").InnerTextAsync());
         Assert.Equal("cloudflare/default", await page.Locator(".route li bdi").InnerTextAsync());
         Assert.Contains("cloudflare/work", await page.Locator(".summary").InnerTextAsync());
         await OpenReview(page);
@@ -527,6 +546,7 @@ public sealed partial class OAuthTests
         await page.Mouse.MoveAsync(0, 0);
         await page.WaitForFunctionAsync("() => document.getAnimations().length === 0", null, new() { Timeout = 2000 });
         await Screen(page, "30-shared", "west.example.org");
+        await CheckApprovedChoices(page);
         Assert.Contains("Sign-in pending", await page.InnerTextAsync("details"));
         await page.Locator("button[value=connect]").ClickAsync();
         await Screen(page, "31-refused", "Connection declined");

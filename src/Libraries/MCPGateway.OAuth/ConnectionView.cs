@@ -106,10 +106,7 @@ internal static class ConnectionView
             <div class="confirm">
             <h3>Disconnect all clients from <bdi>{Key(backend)}</bdi>?</h3>
             {impact}
-            <div class="effect danger">
-            {DisconnectEffect}
-            <button name="action" value="disconnect" aria-label="Disconnect everywhere · {Key(backend)}">Disconnect everywhere</button>
-            </div>
+            {Disconnect(backend)}
             </div>
             </details>
             """;
@@ -118,7 +115,7 @@ internal static class ConnectionView
             <details class="inspect" name="{group}">
             <summary aria-label="Details for {Key(backend)}">Details</summary>
             <div class="snapshot">{fields}{impact}</div>
-            {(manage ? PortalRemoval(portal, backend, status, compact: true) : "")}
+            {(manage ? PortalRemoval(portal, backend, status) : "")}
             </details>
             {confirm}
             </div>
@@ -224,11 +221,11 @@ internal static class ConnectionView
     private static string Consent(InteractionStore.Pending pending, BackendDefinition backend, GrantSnapshot? current)
     {
         var approve = current == null ? """<button name="action" value="connect">Allow and connect</button>""" :
-            current.Approved ? """<button name="action" value="keep">Keep this client's access</button>""" :
+            current.Approved ? """<button name="action" value="keep">Keep access</button>""" :
             """<button name="action" value="approve">Allow this client to use the existing connection</button>""";
         var skip = current?.Approved == true ? "" : """<button name="action" value="skip">Skip</button>""";
         var effect = current == null ? "Allow and connect opens provider sign-in. Choose the account you want to use." :
-            current.Approved ? "Already approved. Keep lets this client continue using the permitted tools." :
+            current.Approved ? "Already approved. Choose Keep access to let this client continue using the permitted tools." :
             "This connection is saved. This client still needs your approval to use the permitted tools.";
         return $"""
             <div class="decision">
@@ -241,7 +238,7 @@ internal static class ConnectionView
             """;
     }
 
-    private static string PortalRemoval(PortalDefinition portal, BackendDefinition backend, ConnectionStatus status, bool compact)
+    private static string PortalRemoval(PortalDefinition portal, BackendDefinition backend, ConnectionStatus status)
     {
         var local = Local(portal, status);
         var label = $"Remove portal access for {Key(backend)}";
@@ -250,14 +247,17 @@ internal static class ConnectionView
             <p><strong>This portal only</strong> · Remove approvals and cancel pending sign-ins on
             <bdi>{Encode(portal.Origin.Authority)}</bdi> for {Affected(local)}.
             Keep the connection and other portals’ access.</p>
-            <button name="action" value="remove-portal" aria-label="{label}">{(compact ? "Remove portal access" : label)}</button>
+            <button name="action" value="remove-portal" aria-label="{label}">Remove portal access</button>
             </div>
             """;
     }
 
-    private const string DisconnectEffect = """
-        <p><strong>Every portal</strong> · Delete this connection, all approvals and all pending attempts above.
+    private static string Disconnect(BackendDefinition backend) => $"""
+        <div class="effect danger">
+        <p><strong>Every portal</strong> · Delete this connection, all approvals and all pending sign-ins above.
         We will try to revoke provider access. This does not sign you out of the provider.</p>
+        <button name="action" value="disconnect" aria-label="Disconnect everywhere · {Key(backend)}">Disconnect everywhere</button>
+        </div>
         """;
 
     private static string Actions(PortalDefinition portal, BackendDefinition backend, InteractionStore.Pending pending, ConnectionStatus status)
@@ -267,9 +267,10 @@ internal static class ConnectionView
         if (current?.Approved == true)
             choices += $"""
                 <div class="effect">
-                <p><strong>This client only</strong> · Remove access for <bdi>{Client(pending)}</bdi> on this portal.
+                <p id="revoke-effect"><strong>This client only</strong> · Revoke access to this connection for
+                <bdi>{Client(pending)}</bdi> across all its sessions on this portal.
                 This cancels its pending sign-ins for this connection. Other clients keep access.</p>
-                <button name="action" value="withdraw">Remove access for this client across all its sessions</button>
+                <button name="action" value="withdraw" aria-describedby="revoke-effect">Revoke access</button>
                 </div>
                 """;
         if (CanManage(status))
@@ -279,7 +280,7 @@ internal static class ConnectionView
                 <p><strong>Replace everywhere</strong> · A successful sign-in replaces <code>{Key(backend)}</code>
                 across every portal. All existing approvals and pending sign-ins end.
                 Only <bdi>{Client(pending)}</bdi> on this portal gets access.</p>
-                <button name="action" value="connect">Allow and replace (reconnect)</button>
+                <button name="action" value="connect">Allow and replace</button>
                 </div>
                 """;
             choices += $"""
@@ -287,18 +288,15 @@ internal static class ConnectionView
                 <summary>Manage connection</summary>
                 {Impact(status)}
                 {replace}
-                {PortalRemoval(portal, backend, status, compact: false)}
-                <div class="effect danger">
-                {DisconnectEffect}
-                <button name="action" value="disconnect">Disconnect all clients from {Key(backend)} globally</button>
-                </div>
+                {PortalRemoval(portal, backend, status)}
+                {Disconnect(backend)}
                 </details>
                 """;
         }
         return choices + """
             <div class="effect">
             <p>Cancelling ends this request. Completed changes stay in place.</p>
-            <button name="action" value="cancel">Cancel login</button>
+            <button name="action" value="cancel">Cancel</button>
             </div>
             """;
     }
