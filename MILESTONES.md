@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15a — Cloudflare portal and MCPGateway local names.
-- **Next action:** Implement the local cutover, cookie compatibility and walkthrough, then verify both installation paths.
-- **Blocker:** Supervised sign-in on the new origins requires operator setup.
-- **Verification:** M15 reviewed at `93a95ff`. M15a checks pending.
+- **Next action:** Implementer to complete the [supervised trial](docs/cloudflare.md#run-with-a-temporary-local-profile) with the user and record sanitized results before review.
+- **Blocker:** B012 requires trusted two-name HTTPS, the proxy Web redirect and supervised Entra sign-in and Cloudflare consent on the new origins.
+- **Verification:** Release and format, 584 solution tests, 8 schema checks, 30 Python tests, Colima delivery, [upgrade](docs/rename.md#local-address-verification), OpenShift rendering and all 39 walkthrough pairs passed. Live verification pending.
 
 ## Tracking
 
@@ -40,7 +40,7 @@
 | M13 | Docker and OpenShift delivery | ✅ | ✅ | ✅ |
 | M14 | Client and operator acceptance | ✅ | ✅ | ✅ |
 | M15 | Animated portal controls and interaction feedback | ✅ | ✅ | ✅ |
-| M15a | Cloudflare portal and MCPGateway local names | ⬜ | ⬜ | ⬜ |
+| M15a | Cloudflare portal and MCPGateway local names | ✅ | ⬜ | ⬜ |
 | M15b | User-managed named connections | ⬜ | ⬜ | ⬜ |
 | M15c | Direct application names, access review and safe redeployment | ⬜ | ⬜ | ⬜ |
 | M15d | Optional HTTP hooks for tool calls | ⬜ | ⬜ | ⬜ |
