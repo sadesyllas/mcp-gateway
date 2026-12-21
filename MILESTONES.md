@@ -5,7 +5,7 @@
 ## Current work
 
 - **Milestone:** M15 — Animated portal controls and interaction feedback.
-- **Next action:** Discuss the condensed overview on 04 and continue the [screen walkthrough](docs/portal.md#screen-inventory) with the user.
+- **Next action:** Continue the [screen walkthrough](docs/portal.md#screen-inventory) with the user from 05. The direct application changes are planned for M15c.
 - **Blocker:** Complete the user walkthrough and rerun checks before Tested or independent review.
 - **Verification:** 26 focused checks, 9 preview checks and gallery validation passed. Unfiltered and packaged HTTPS reruns pending after feedback.
 
@@ -42,6 +42,7 @@
 | M15 | Animated portal controls and interaction feedback | ✅ | ⬜ | ⬜ |
 | M15a | Cloudflare portal and MCPGateway local names | ⬜ | ⬜ | ⬜ |
 | M15b | User-managed named connections | ⬜ | ⬜ | ⬜ |
+| M15c | Direct application names and access review | ⬜ | ⬜ | ⬜ |
 | M16 | Illustrated README, operator runbook and source documentation | ⬜ | ⬜ | ⬜ |
 
 - **Done** means the implementer has implemented the acceptance criteria.
@@ -426,20 +427,39 @@ Document the sole exception in the README and affected guides. Caller expiry dur
 - Race a switch against changing impact, another switch, logout, withdrawal, refresh, replacement and disconnect. Reject stale forms, callbacks, cursors and continuations, including after switching back. Verify Keep, Skip and same-choice reuse preserve independent approvals. After a switch require fresh consent per client, reject stale access and verify no fallback. Exercise policy tightening, mapping removal, last eligible mapping retirement, cleanup preview, interrupted migration, re-addition, rollback and restore. Verify no retired authority returns.
 - Extend the M15 desktop and mobile gallery with selection, creation, limits, conflicts, switch confirmation and outcomes. Inspect all pairs and interaction examples under M15 accessibility, fallback and privacy checks. Check links, update the inventory and make the walkthrough available to the user.
 
+## M15c — Direct application names and access review
+
+**Scope.** After M15b review, clarify [direct application requests](SPEC.md#direct-application-requests) on screen 05 and in the subsequent consent flow. Update request handling, version 1 configuration, local schemas, sanitized examples, README, configuration and client guides, portal guidance and walkthrough. Preserve the earlier walkthrough and dated verification evidence.
+
+**Acceptance criteria.**
+
+- Administrators may map verified Entra calling application GUIDs to a `displayName`. Show the configured name with the full verified GUID visibly beneath it, or the GUID alone if unknown. Render names as text. Never look up names in Microsoft Graph or trust client hints. Labels have no effect on policy, selection identity, consent, stored permissions or tool access.
+- Use **Applications requesting access** and **Review access**. Explain why discovery or listing created each request, how to check the application ID and that review opens a separate decision for each connection. Selecting and submitting an application grants no access. Keep explicit per-client approval for fixed and user-selected connections.
+- Without an `interactiveOAuth` backend mapping, create no pending direct requests and offer no selection or prompt, even with portal OAuth enabled. Reject stale selections. Keep portal sessions, sign-out and permitted header tools available. Mixed portals still offer review for their OAuth mappings, including when no tools are yet visible. Preserve workload and proxy behavior.
+
+**Required tests.**
+
+- Repeat M11a offline schema, editor, loader and `--validate` checks with and without names. Exercise invalid and duplicate GUID keys, missing or blank names and two applications sharing a name. Verify omitted configuration remains valid.
+- Exercise authenticated `initialize`, `server/discover` and `tools/list` on empty, header-only, OAuth-only and mixed portals with controlled HTTPS providers. Check stored requests, rendered choices and submissions. Test portal OAuth enabled without OAuth backends, removal of the last OAuth mapping, a mapped but empty catalog, sign-out and permitted header calls without browser approval.
+- On two replicas verify GUID fallback, equal names, renamed labels and untrusted client names. Keep different users, portals, applications and an identically named proxy client isolated. Check expiry, replay, explicit approval, Skip, relisting and actual tool access before and after consent. Confirm no directory lookup.
+- Refresh the desktop and mobile walkthrough, including 05, subsequent review and the empty portal. Replace the obsolete empty selection receipt on 29 with evidence that no request appears. Update the inventory, examples and client verification steps. Inspect keyboard and touch selection, visible IDs, long and markup-like names, zoom, reduced motion and failed assets under M15 checks. Verify gallery links and make the walkthrough available to the user.
+
 ## M16 — Illustrated README, operator runbook and source documentation
 
-**Scope.** After M15b review, use the [current names](SPEC.md#local-names-and-cutover) throughout the text, code examples and visuals. Deliver the [root README and RUNBOOK](SPEC.md#readme-and-operator-runbook), rendered infographics and maintainable sources. Reconcile linked client, deployment and operational guidance with the final product. Complete [source documentation](SPEC.md#source-documentation) across MCPGateway’s production code using `code-quality` and existing project conventions.
+**Scope.** After M15c review, use the [current names](SPEC.md#local-names-and-cutover) throughout the text, code examples and visuals. Deliver the [root README and RUNBOOK](SPEC.md#readme-and-operator-runbook), rendered infographics and maintainable sources. Reconcile linked client, deployment and operational guidance with the final product. Complete [source documentation](SPEC.md#source-documentation) across MCPGateway’s production code using `code-quality` and existing project conventions.
 
 **Acceptance criteria.**
 
 - The README gives a working quick start, explains the finished browser journey and links to setup, compatibility evidence and limitations. Accessible infographics render in the repository with legible labels, directional arrows, trust boundaries and text equivalents. Readers can trace direct and interactive identities, shared return routing, fixed and user-selected connections, scoped consent and removal, credentials, tool discovery, dispatch and continuations, session and grant storage, expiry, refresh, revocation and telemetry boundaries.
 - `RUNBOOK.md` takes an operator through Docker Compose, private local HTTPS and OpenShift with Vault, ExternalSecret and mounted files. Include prerequisites, the local auth host and production callback configuration, issuer-specific exceptions, mapping IDs, eligibility and creation policy, shared limits and reservations, switching versus replacement, registration changes, onboarding, offline reconnect migration, probes, functional checks, rollout, rollback, rotation, monitoring, troubleshooting, retention, cleanup preview, portal and backend removal, offline detach, safe restore and teardown. Identify expected outcomes and actions for common failures.
 - Cover every supported setting and override, including CLI, environment, Compose, scripts, telemetry, deployment paths and all JSON fields. State consumers, types, defaults, required conditions, units, limits, precedence, inheritance, restart behavior and handling of secrets. Provide usable sanitized examples and distinguish live prerequisites from controlled checks.
+- Explain optional direct application names, verified GUIDs and fallback, when requests appear and how **Review access** differs from granting access.
 - Public API documentation tells callers what inputs are valid, what results or failures to expect and which side effects and constraints matter. Comments beside non-obvious decisions explain the invariants they protect, including callback ownership, rejection of stale refresh results after disconnect and the distinction between protocol continuations and transport retries. Documentation changes preserve runtime behavior.
 
 **Required tests.**
 
 - Compare the reference with the final schemas, loader, host, scripts, image, Compose files and OpenShift manifests. Verify the runbook leads readers through [M11a](#m11a--json-schemas-and-configuration-examples) editor setup and example graph validation with `--validate`. Exercise defaults, inheritance, explicit overrides and precedence, including independent config and secret directories. Verify invalid settings fail as described. Follow the fixed and selectable examples through creation, cap enforcement, reuse, switching, renewed consent and retirement. Compare the walkthrough with the documented interactions.
+- Follow the direct application guide with a named and an unknown client on a mixed portal. Verify the visible GUIDs and separate consent steps against the walkthrough. Check the documented absence of requests on an OAuth-enabled portal with only header mappings.
 - Follow the documented clean Docker and local HTTPS procedures in isolation with synthetic credentials. Verify both local HTTPS names, readiness, discovery, authorization, cross-portal approval and removal, a permitted call, teardown and troubleshooting. Render and validate OpenShift resources and trace the Vault-to-file mappings against the tested mounts. Repeat the cleanup preview and offline detach with disposable records. Check recovery and rollout steps against M13 evidence. Report live checks separately.
 - Render the README and runbook, regenerate the diagrams from source and compare them with the committed visuals and actual request and storage flows. Check readability, text equivalents, links, anchors, commands and asset paths. Repeat the M15a name audit on the final guides, diagram sources, rendered graphics and walkthrough. Scan examples, graphics, source files and captured output for secrets and private data.
 - Inspect the host, each library, browser code and operator scripts for missing or stale contracts and explanations. Compare public API documentation with implementations and call sites. Trace callback binding, competing refresh and disconnect, and continuation and failure handling against the relevant tests. Check the source diff for unintended behavior changes.
