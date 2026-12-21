@@ -79,6 +79,12 @@ internal sealed partial class InteractionStore(OAuthStore store, IDataProtection
     private static string Connection(CallerContext caller, BackendWizard.Selection selection) =>
         "connection:" + Digest(JsonSerializer.Serialize(new { caller.Identity, selection.Backend, selection.Connection }));
 
+    private static string Mapping(string owner, BackendWizard.Selection selection) =>
+        owner + "mapping:" + Digest(selection.Backend + "|" + selection.Preference!.Mapping);
+
+    internal Task<DateTimeOffset> SwitchAsync(PortalDefinition portal, Pending pending, CancellationToken ct) =>
+        FenceAsync(Mapping(Owner(portal, pending.Caller!), pending.Selection!), ct);
+
     internal async Task<bool> CurrentAsync(PortalDefinition portal, Pending pending, CancellationToken ct)
     {
         var owner = Owner(portal, pending.Caller!);
@@ -97,11 +103,19 @@ internal sealed partial class InteractionStore(OAuthStore store, IDataProtection
         }
         var cutoff = pending.Started + OAuthProxy.InteractionLifetime;
         var target = owner + connection;
+        var mapping = pending.Selection?.Preference == null ? null : Mapping(owner, pending.Selection);
+        var switched = pending.Selection?.Switched;
+        var prior = pending.Selection?.Preference?.Name is { } old ?
+            Connection(pending.Caller!, pending.Selection with { Connection = old }) : null;
+        var priorClient = prior == null ? null : Withdrawal(owner + prior, pending.Direct ?? pending.Caller!);
         var withdrawal = connection == null || pending.Management
             ? null : Withdrawal(target, pending.Direct ?? pending.Caller!);
         // Only the successful initiator can consume its receipt after its own global fence.
         var completed = pending.Selection?.Completed;
         return !await store.Interactions.AnyAsync(row =>
+                row.Id == mapping && row.ExpiresAt >= cutoff && row.ExpiresAt != switched ||
+                prior != null && prior != connection && switched == null &&
+                    (row.Id == prior || row.Id == owner + prior || row.Id == priorClient) && row.ExpiresAt >= cutoff ||
                 (row.Id == owner || row.Id == target || row.Id == withdrawal) && row.ExpiresAt >= cutoff ||
                 row.Id == connection && row.ExpiresAt >= cutoff && row.ExpiresAt != completed, ct) &&
             pending.LiveAt(await AuthorityTimeAsync(ct));
@@ -121,16 +135,22 @@ internal sealed partial class InteractionStore(OAuthStore store, IDataProtection
             Removal.Global => connection!,
             _ => target
         };
-        var expires = await NowAsync(ct) + OAuthProxy.InteractionLifetime;
-        await store.Database.ExecuteSqlAsync($"""
-            INSERT INTO "Interactions" ("Id", "ExpiresAt", "Payload") VALUES ({id}, {expires}, '')
-            ON CONFLICT ("Id") DO UPDATE SET "ExpiresAt" = EXCLUDED."ExpiresAt"
-            """, ct);
+        var expires = await FenceAsync(id, ct);
         if (selection == null)
         {
             var prefix = DirectRequests.Prefix(portal, caller.Identity);
             await store.Interactions.Where(row => row.Id.StartsWith(prefix)).ExecuteDeleteAsync(ct);
         }
+        return expires;
+    }
+
+    private async Task<DateTimeOffset> FenceAsync(string id, CancellationToken ct)
+    {
+        var expires = await NowAsync(ct) + OAuthProxy.InteractionLifetime;
+        await store.Database.ExecuteSqlAsync($"""
+            INSERT INTO "Interactions" ("Id", "ExpiresAt", "Payload") VALUES ({id}, {expires}, '')
+            ON CONFLICT ("Id") DO UPDATE SET "ExpiresAt" = EXCLUDED."ExpiresAt"
+            """, ct);
         return expires;
     }
 

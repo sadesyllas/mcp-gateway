@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15b — User-managed named connections.
-- **Next action:** Verify M15b retirement, upgrade, browser journeys and gallery.
+- **Next action:** Complete full-suite, packaged HTTPS and walkthrough verification.
 - **Blocker:** None.
-- **Verification:** Schema, browser and database races passed. Rerun legacy ownership regression and full suite after fixes.
+- **Verification:** Focused legacy ownership, recovery, choice browser and PostgreSQL race tests passed.
 
 ## Tracking
 

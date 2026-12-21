@@ -1,0 +1,318 @@
+using System.Text.Json.Nodes;
+using MCPGateway.Core;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Playwright;
+using Xunit;
+
+namespace MCPGateway.Portal.Host.Tests;
+
+public sealed partial class OAuthTests
+{
+    [Fact]
+    public async Task ChoiceCursorCannotResumeAfterSwitchingBackToTheSameAccountAndCatalog()
+    {
+        var bearer = await Redeem(first, await Code());
+        SharedGraph();
+        graph.Edit("backends/alpha", b =>
+        {
+            b["settings"]!.AsObject().Remove("allow");
+            b["settings"]!["allowAll"] = true;
+            b["maxUserConnections"] = 1;
+        });
+        const string portal = "cloudflare-mcp";
+        MapSearch("""[{"backend":"alpha","choice":{"id":"primary","allNames":true,"allowCreate":true}}]""");
+        await using var target = new WireBackend { Tools = WireBackend.ToolData(Enumerable.Range(0, 101).Select(i => $"item{i:D3}")) };
+        await target.StartAsync();
+        await using var left = await StartAsync(graph, provider);
+        await using var right = await StartAsync(graph, provider);
+        target.Attach(left, "alpha");
+        target.Attach(right, "alpha");
+        using var a = Http(left);
+        using var b = Http(right);
+        var user = SearchCaller();
+        var store = left.Services.GetRequiredService<IGrantStore>();
+        Task<ConnectionChoices> Current() => store.ChoicesAsync(portal, "alpha", user, ":primary", Ct);
+        await Replace(store.Open("west", "alpha", user));
+        await Replace(store.Open(portal, "alpha", user, "new", (await Current()).Current with { Creating = true }));
+        var cursor = (string)(await WireBackend.SendAsync(a, bearer))["result"]!["nextCursor"]!;
+        Assert.NotNull(cursor);
+        Assert.NotNull((await WireBackend.SendAsync(b, bearer, cursor: cursor))["result"]);
+        foreach (var name in new[] { "default", "new" })
+        {
+            var choice = (await Current()).Current;
+            var previous = (await store.Open(portal, "alpha", user, choice.Name!, choice).InspectAsync(Ct))!;
+            var targetGrant = store.Open(portal, "alpha", user, name, choice with
+            {
+                Version = previous.Grant!.Version,
+                Impact = previous.Portals.Single(p => p.Authority == new Uri(Origin).Authority)
+            });
+            Assert.True(await targetGrant.ApproveAsync((await targetGrant.InspectAsync(Ct))!.Grant!.Generation, Ct));
+            Assert.NotNull((await WireBackend.SendAsync(b, bearer, cursor: cursor))["error"]);
+            Assert.NotNull((await WireBackend.SendAsync(a, bearer))["result"]?["nextCursor"]);
+        }
+    }
+
+    [Fact]
+    public async Task ChoiceBrowserSelectsOneAccountPerMappingWithFreshDirectAndProxyConsent()
+    {
+        SharedGraph();
+        graph.Edit("backends/alpha", b => b["maxUserConnections"] = 1);
+        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = JsonNode.Parse("""
+            [{"backend":"alpha","choice":{"id":"workspace","allNames":true,"allowCreate":true}},"beta"]
+            """));
+        using var oauth = new IndependentProvider { Registered = "registered-alpha" };
+        var prompt = false;
+        await using var target = new WireBackend
+        {
+            Tools = WireBackend.ToolData("search", "read"),
+            Reply = (m, _) => prompt && m.Method == "tools/call" ? Prompt(1, "state") : null
+        };
+        await target.StartAsync();
+        var clock = new RefreshClock();
+        await using var left = await StartAsync(graph, provider, time: clock);
+        await using var right = await StartAsync(graph, provider, time: clock);
+        foreach (var app in new[] { left, right })
+        {
+            oauth.Attach(app);
+            target.Attach(app, "alpha");
+            target.Attach(app, "beta");
+        }
+        using var a = Http(left);
+        using var b = Http(right);
+        using var west = Http(right);
+        west.DefaultRequestHeaders.Host = "west.example.org";
+        await using var ingress = await AlternatingIngress(a, b);
+        await using var endpoints = await BrowserEndpoints(oauth);
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await Browser(playwright, ingress, endpoints);
+        await using var context = await browser.NewContextAsync(new() { IgnoreHTTPSErrors = true, HasTouch = true });
+        var page = await context.NewPageAsync();
+        page.SetDefaultTimeout(15000);
+        async Task Begin(string origin = Origin)
+        {
+            var parameters = Request();
+            parameters["resource"] = origin + "mcp";
+            parameters["redirect_uri"] = WebRedirect;
+            await page.GotoAsync(QueryHelpers.AddQueryString(origin + "authorize", parameters));
+        }
+        async Task<string> Finish(string origin = Origin)
+        {
+            await ChooseConnectionAction(page, "finish");
+            await page.WaitForURLAsync(WebRedirect + "?*");
+            var code = QueryHelpers.ParseQuery(new Uri(page.Url).Query)["code"].ToString();
+            return await Redeem(origin == West ? west : b, code, Client, WebRedirect, origin + "mcp");
+        }
+        async Task Bearer(HttpClient client, string reference, string tool, string expected)
+        {
+            Assert.NotNull((await Call(client, reference, name: tool))["result"]);
+            Assert.Equal("Bearer " + expected, target.Calls.Last().Headers["Authorization"]);
+        }
+
+        await Begin(West);
+        oauth.Access = "seeded-original";
+        await ChooseConnectionAction(page, "connect");
+        var original = await Finish(West);
+        await Begin();
+        await Screen(page, "36-choice", "Review default");
+        await ChooseConnectionAction(page, "choose:default");
+        await Screen(page, "43-reuse", "Use the saved account");
+        await ChooseConnectionAction(page, "cancel");
+        Assert.Equal(1, oauth.Exchanges);
+        await Begin();
+        var field = page.GetByLabel("New connection name");
+        await field.FillAsync("default");
+        await ChooseConnectionAction(page, "create");
+        await Screen(page, "37-unavailable", "Choose another name");
+        await Begin();
+        await field.FillAsync("mynewone");
+        await field.PressAsync("Tab");
+        await page.Keyboard.PressAsync("Enter");
+        await page.Locator(".decision").WaitForAsync();
+        await Screen(page, "38-create", "alpha/mynewone");
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
+        await page.Locator("button[value=connect]").FocusAsync();
+        Assert.Equal(0, await page.EvaluateAsync<int>("document.getAnimations().length"));
+        oauth.Deny = true;
+        await ChooseConnectionAction(page, "connect");
+        await Screen(page, "44-denied", "Connection declined");
+        Assert.Equal(0L, await Sql("SELECT count(*) FROM backend_auth.logins"));
+        oauth.Deny = false;
+        await Begin();
+        await field.FillAsync("mynewone");
+        await ChooseConnectionAction(page, "create");
+        Assert.Equal(1, oauth.Exchanges);
+        oauth.Access = "seeded-independent";
+        oauth.Lifetime = 30;
+        await ChooseConnectionAction(page, "connect");
+        await Screen(page, "39-selected", "Selected and approved");
+        oauth.Lifetime = 3600;
+        oauth.Access = "seeded-unrelated";
+        oauth.Registered = "registered-beta";
+        await ChooseConnectionAction(page, "connect");
+        var reference = await Finish();
+        var tools = (await WireBackend.SendAsync(a, reference))["result"]!["tools"]!.AsArray();
+        Assert.Equal(["a__search", "b__read"], tools.Select(t => (string)t!["name"]!));
+        await Bearer(a, reference, "a__search", "seeded-independent");
+        await Bearer(west, original, "a__search", "seeded-original");
+        await Bearer(b, reference, "b__read", "seeded-unrelated");
+        var direct = provider.AccessToken!;
+        Assert.Empty((await WireBackend.SendAsync(a, direct))["result"]!["tools"]!.AsArray());
+        await page.GotoAsync(Origin + "connections");
+        await page.GetByRole(AriaRole.Radio, new() { Name = Proxy }).CheckAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Confirm selection" }).ClickAsync();
+        await Screen(page, "40-limit", "Connection limit reached");
+        await page.GetByText("Review mynewone", new() { Exact = true }).TapAsync();
+        await page.Locator("button[value=approve]").WaitForAsync();
+        await Screen(page, "45-direct", "Allow this client to use");
+        await ChooseConnectionAction(page, "approve");
+        await Screen(page, "46-independent", "Existing connection approved");
+        await ChooseConnectionAction(page, "skip");
+        await Screen(page, "47-outcome", "List tools again");
+        await Bearer(a, direct, "a__search", "seeded-independent");
+        oauth.Registered = "registered-alpha";
+        oauth.Refresh = _ => Task.FromResult(Refreshed());
+        clock.Advance(31);
+        await Bearer(b, reference, "a__search", NextBearer);
+        prompt = true;
+        var step = (await Call(a, reference, name: "a__search"))["result"];
+        Assert.NotNull(step?["requestState"]);
+        prompt = false;
+        var stale = await page.Context.NewPageAsync();
+        await OpenReview(stale);
+        await ChooseConnectionAction(stale, "choose:mynewone");
+        await stale.Locator("button[value=keep]").WaitForAsync();
+        await Begin();
+        await ChooseConnectionAction(page, "choose:default");
+        await Screen(page, "41-switch", "Switch from mynewone");
+        Assert.Contains("oauth:cli", await page.InnerTextAsync("main"));
+        Assert.Contains("entra:", await page.InnerTextAsync("main"));
+        await ChooseConnectionAction(page, "switch-approve");
+        await Screen(page, "42-switched", "Switched from mynewone");
+        await ChooseConnectionAction(page, "keep");
+        await Finish();
+        Assert.Empty((await WireBackend.SendAsync(b, direct))["result"]!["tools"]!.AsArray());
+        await Bearer(a, reference, "a__search", "seeded-original");
+        await Bearer(west, original, "a__search", "seeded-original");
+        await Bearer(b, reference, "b__read", "seeded-unrelated");
+        await Begin();
+        await ChooseConnectionAction(page, "choose:mynewone");
+        await ChooseConnectionAction(page, "switch-approve");
+        await ChooseConnectionAction(page, "keep");
+        await Finish();
+        var count = target.Calls.Count();
+        Assert.NotNull((await Call(a, reference, step, 2, name: "a__search"))["error"]);
+        Assert.Equal(count, target.Calls.Count());
+        await Bearer(a, reference, "a__search", NextBearer);
+        await ChooseConnectionAction(stale, "keep");
+        Assert.Contains("Start again", await stale.InnerTextAsync("main"));
+        Assert.Equal(3, oauth.Exchanges);
+        var store = right.Services.GetRequiredService<IGrantStore>();
+        var catalog = await store.ChoicesAsync("cloudflare-mcp", "alpha", SearchCaller(), ":workspace", Ct);
+        Assert.Equal("mynewone", catalog.Current.Name);
+        Assert.Equal(1, catalog.Used);
+
+        var fallback = await browser.NewPageAsync(new() { IgnoreHTTPSErrors = true, JavaScriptEnabled = false });
+        await fallback.RouteAsync("**/art/**", route => route.AbortAsync());
+        await OpenReview(fallback);
+        await ChooseConnectionAction(fallback, "choose:mynewone");
+        await ChooseConnectionAction(fallback, "keep");
+        Assert.Contains("Kept access", await fallback.InnerTextAsync("main"));
+    }
+
+    [Fact]
+    public async Task ChoicePublicationRetiresOnlyUnreachableGrantsAndNeverRestoresAuthority()
+    {
+        SharedGraph();
+        const string portal = "cloudflare-mcp";
+        const string original = """
+            [{"backend":"alpha","choice":{"id":"primary","allNames":true,"allowCreate":true}}]
+            """;
+        void Policy(string mappings) => graph.Edit("portals/" + portal, p => p["backends"] = JsonNode.Parse(mappings));
+        Policy(original);
+        graph.Edit("backends/alpha", b => b["maxUserConnections"] = 2);
+        var user = SearchCaller();
+        Task<ConnectionChoices> Current(IGrantStore store) => store.ChoicesAsync(portal, "alpha", user, ":primary", Ct);
+        await using (var app = await StartAsync(graph, provider))
+        {
+            var store = app.Services.GetRequiredService<IGrantStore>();
+            var current = (await Current(store)).Current;
+            await Replace(store.Open(portal, "alpha", user, "mine", current with { Creating = true }));
+            await Replace(store.Open("west", "alpha", user));
+            var selected = (await Current(store)).Current;
+            var live = store.Open(portal, "alpha", user, "mine", selected);
+            var view = (await live.InspectAsync(Ct))!;
+            var expected = selected with
+            {
+                Creating = true,
+                Version = view.Grant!.Version,
+                Impact = view.Portals.Single()
+            };
+            Assert.NotNull(await store.Open(portal, "alpha", user, "next", expected).BeginAsync("b", "v", Ct));
+            Assert.Equal(2, (await Current(store)).Used);
+            await database.BackupAsync(db.Database, Ct);
+        }
+
+        graph.Edit("backends/alpha", b => b["maxUserConnections"] = 1);
+        Assert.Equal(1L, (await PublishAsync(graph))["obsoleteLogins"]);
+        await using (var app = await StartAsync(graph, provider))
+        {
+            var store = app.Services.GetRequiredService<IGrantStore>();
+            var catalog = await Current(store);
+            Assert.Equal(1, catalog.Used);
+            Assert.True((await store.Open(portal, "alpha", user, "mine", catalog.Current).ReadAsync(Ct))!.Approved);
+            Assert.Null(await store.Open(portal, "alpha", user, "another", catalog.Current with { Creating = true })
+                .BeginAsync("b", "v", Ct));
+        }
+        graph.Edit("portals/west", p => p["backends"]!.AsArray().Add(JsonNode.Parse("""
+            {"backend":"alpha","prefix":"alternate","choice":{"id":"other","allNames":true}}
+            """)));
+        Policy("""[{"backend":"alpha","choice":{"id":"primary","names":["default"]}}]""");
+        var graphAfter = graph.Load();
+        Task<(string Receipt, Dictionary<string, long> Counts)> Maintain(string? receipt = null) =>
+            Program.MaintainDatabaseAsync(graphAfter, graph.Secrets, graphAfter.Fingerprint, receipt, Ct);
+        var preview = await Maintain();
+        Assert.Equal(1L, preview.Counts["removedPermissions"]);
+        Assert.Equal(1L, preview.Counts["removedSelections"]);
+        Assert.Equal(0L, preview.Counts["retiredGrants"]);
+        await using (var tx = await db.BeginTransactionAsync(Ct))
+        {
+            await Sql("SELECT 1 FROM backend_auth.named_grants FOR UPDATE");
+            await Assert.ThrowsAsync<Npgsql.PostgresException>(() => Maintain(preview.Receipt));
+            await tx.RollbackAsync(Ct);
+        }
+        Assert.Equal(true, await Sql("SELECT pending IS NOT NULL FROM backend_auth.deployment"));
+        Assert.Equal(preview.Counts, (await Maintain(preview.Receipt)).Counts);
+        Policy(original);
+        await PublishAsync(graph);
+        await using (var app = await StartAsync(graph, provider))
+        {
+            var store = app.Services.GetRequiredService<IGrantStore>();
+            var catalog = await Current(store);
+            Assert.Null(catalog.Current.Name);
+            Assert.Contains("mine", catalog.Available);
+            Assert.False((await store.Open(portal, "alpha", user, "mine", catalog.Current).InspectAsync(Ct))!.Grant!.Approved);
+            Assert.True((await store.Open("west", "alpha", user).ReadAsync(Ct))!.Approved);
+        }
+        Policy("[]");
+        graph.Edit("portals/west", p => p["backends"] = new JsonArray("alpha"));
+        Assert.Equal(1L, (await PublishAsync(graph))["retiredGrants"]);
+        Policy(original);
+        await using (var app = await StartAsync(graph, provider))
+            Assert.Equal(["default"], (await Current(app.Services.GetRequiredService<IGrantStore>())).Available);
+
+        var restored = await database.RestoreAsync(db.Database, Ct);
+        await using var isolated = new Npgsql.NpgsqlConnection(restored);
+        await isolated.OpenAsync(Ct);
+        var script = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "invalidate-restored-state.sql"));
+        await using var purge = new Npgsql.NpgsqlCommand(script, isolated);
+        Assert.Equal(true, await purge.ExecuteScalarAsync(Ct));
+        File.WriteAllText(Path.Combine(graph.Secrets, "oauth_database"), restored);
+        await PublishAsync(graph);
+        await using var reopened = await StartAsync(graph, provider);
+        var reset = await Current(reopened.Services.GetRequiredService<IGrantStore>());
+        Assert.Null(reset.Current.Name);
+        Assert.Empty(reset.Available);
+        Assert.Equal(0, reset.Used);
+    }
+}

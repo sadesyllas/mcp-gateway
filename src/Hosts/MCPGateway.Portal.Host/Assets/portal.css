@@ -231,3 +231,6 @@ label:has(input:checked) { border-color: var(--accent); background: var(--tint) 
 }
 @keyframes scope { 35% { background-color: var(--tint); box-shadow: 0 0 0 4px var(--tint) } }
 @keyframes underline { 50% { text-underline-offset: .32em } }
+
+.new-name { display: grid; gap: .4rem; margin-bottom: .75rem; cursor: text }
+.new-name input { width: 100%; min-width: 0; height: 46px; font: inherit; padding: .5rem; border: 1px solid #748599; border-radius: .4rem }

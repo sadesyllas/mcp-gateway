@@ -76,6 +76,71 @@ public sealed partial class GrantTests
     }
 
     [Fact]
+    public async Task ChoiceMappingsCannotBothClaimTheSameSavedAccount()
+    {
+        await ChoiceGraph(1);
+        var left = Replica();
+        var right = Replica();
+        var origin = (await left.ChoicesAsync("west", "alpha", user, ":primary", Ct)).Current;
+        var saved = left.Open("west", "alpha", user, "one", origin with { Creating = true });
+        Assert.True(await (await Pending(saved)).CommitAsync(Tokens(), ["read"], "one", Ct));
+        var generation = (await saved.InspectAsync(Ct))!.Grant!.Generation;
+        var a = (await left.ChoicesAsync("east", "alpha", user, ":primary", Ct)).Current;
+        var b = (await right.ChoicesAsync("east", "alpha", user, ":secondary", Ct)).Current;
+        var winners = await Task.WhenAll(
+            left.Open("east", "alpha", user, "one", a).ApproveAsync(generation, Ct),
+            right.Open("east", "alpha", user, "one", b).ApproveAsync(generation, Ct));
+        Assert.Single(winners, result => result);
+        foreach (var mapping in new[] { a.Mapping, b.Mapping })
+        {
+            var choices = await left.ChoicesAsync("east", "alpha", user, mapping, Ct);
+            Assert.Equal(1, choices.Used);
+            Assert.Equal(winners[mapping == a.Mapping ? 0 : 1], choices.Current.Name == "one");
+        }
+    }
+
+    [Theory]
+    [InlineData("logout")]
+    [InlineData("withdraw")]
+    [InlineData("replace")]
+    [InlineData("disconnect")]
+    public async Task ChoiceSwitchDuringProviderWorkCannotUndoLaterDecisions(string intervening)
+    {
+        await ChoiceGraph(2);
+        var left = Replica();
+        var right = Replica();
+        Task<ConnectionChoices> Current() => right.ChoicesAsync("east", "alpha", user, ":primary", Ct);
+        var initial = (await Current()).Current;
+        var first = left.Open("east", "alpha", user, "one", initial with { Creating = true });
+        Assert.True(await (await Pending(first)).CommitAsync(Tokens(), ["read"], "one", Ct));
+        var selected = (await Current()).Current;
+        var prior = right.Open("east", "alpha", user, "one", selected);
+        var observed = (await prior.InspectAsync(Ct))!;
+        var original = observed.Grant!;
+        var next = left.Open("east", "alpha", user, "two", selected with
+        {
+            Creating = true,
+            Version = original.Version,
+            Impact = observed.Portals.Single(p => p.Authority == "east.example.org")
+        });
+        var inFlight = await Pending(next);
+        Assert.Equal(2, (await Current()).Used);
+        Assert.True(intervening switch
+        {
+            "logout" => await prior.CancelLoginsAsync(Ct),
+            "withdraw" => await prior.WithdrawAsync(original.Generation, Ct),
+            "replace" => await (await Pending(prior)).CommitAsync(Tokens(), ["read"], "replacement", Ct),
+            "disconnect" => await prior.RemoveAsync(original.Generation, Ct),
+            _ => throw new InvalidOperationException()
+        });
+        Assert.False(await inFlight.CommitAsync(Tokens(), ["read"], "two", Ct));
+        var remaining = await Current();
+        Assert.Equal(intervening == "disconnect" ? 0 : 1, remaining.Used);
+        Assert.Equal(intervening == "disconnect" ? null : "one", remaining.Current.Name);
+        Assert.DoesNotContain("two", remaining.Available);
+    }
+
+    [Fact]
     public async Task ChoiceSwitchRechecksImpactFencesApprovalsAndPreservesReachableNames()
     {
         await ChoiceGraph(2);

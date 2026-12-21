@@ -44,6 +44,15 @@ Removing portal access affects all clients on this portal. Disconnecting
 deletes the named connection for you everywhere. Signing out of a portal
 session leaves backend connections in place.
 
+On **Choose a connection**, check the mapping, prefix and tool list.
+**Selected** tells you which name the portal remembers across your clients.
+Review an eligible saved account or, if available, enter a new name and
+choose **Review new connection**. Keep passwords and tokens out of names.
+Confirm the client and account before signing in. Check the clients losing
+access on **Switch from**. Only this mapping changes. Your other portals keep
+their selections and approvals. A saved but unselected account can still use
+a slot. Check **Connections** before disconnecting it.
+
 ## Connection glossary
 
 A **connection** saves provider access under a name. An **approval** lets
@@ -60,10 +69,12 @@ session leaves saved connections and approvals in place.
 | Remove portal access | All clients on this portal lose approval and pending sign-ins for this connection. The saved connection and other portals’ access remain. |
 | Disconnect everywhere | Delete this named connection locally for every portal and client. Check the separate provider revocation result. |
 | Allow and replace | After successful provider sign-in, replace the connection everywhere. Only this client on this portal has approval for the new connection. |
+| Allow this client and sign in | Sign in separately for the new name. Success saves the selection for this mapping and approves the requesting client. |
+| Switch and allow | Change this mapping to the reviewed account and retire its previous approvals and pending sign-ins. Other clients need fresh approval. |
 
 ## Screen inventory
 
-The 35 numbered examples show variations of five designs. Each user
+The 47 numbered examples and four additional views show variations of five designs. Each user
 sees only the steps and outcomes that apply to their visit. External
 provider prompts and the client's return page belong to those applications.
 
@@ -77,6 +88,9 @@ provider prompts and the client's return page belong to those applications.
 | Action result on the connections dashboard | Submit removal or disconnect to `/connections/backend`. Review the confirmation and the refreshed cards. Provider revocation is unavailable on 10 and 26 and accepted on 32. Portal removal keeps the connection on 28. | 10, 26, 28, 32 |
 | Action result | A completed removal outlives the authorized dashboard visit (10b). Cancel login at `/connections/backend` (12) or sign out at `/connections` (13). These results stand alone. | 10b, 12, 13 |
 | Recovery | Restart after a stale form or failed return. The portal can link to Connections. The dedicated callback origin instructs the user to restart in the client. | 18, 22 |
+| Authorization wizard | Choose a saved account or review a new name. Compare provider success, denial, direct approval at capacity, switch confirmation and the separate choice for the second backend. | 36, 38–46 |
+| Recovery | Restart after an unavailable or reserved name. | 37 |
+| Authorization summary | Finish a direct review with one approved and one skipped connection. | 47 |
 
 The dashboard confirmation stays below the page title and above the
 sessions and application choices. Read the named status and the clients
@@ -188,6 +202,15 @@ separate simulated events for client and provider activity.
 - Complete direct review, then choose **Manage connections**. Confirm that
   the consumed selection is absent. List tools again in the application
   and choose **reopen Connections** to see a new request.
+- On 36, review `default` for reuse on 43. Try creating `default` instead
+  and check 37. Restart, enter `mynewone` and confirm independent sign-in
+  on 38. Compare the decision for `beta` after success on 39 and denial
+  on 44. Denial releases the slot.
+- On 40, review `mynewone` at the limit. Approve this direct application
+  on 45, skip `beta` on 46 and check the summary on 47.
+- On 41, check both clients before switching to `default`. On 42,
+  keep access to `beta`. The other portal retains its original approval
+  for `default` and the direct application needs its own fresh approval.
 
 Inspect 22 for the static callback
 exception. Use the actual controls with test accounts or a sandboxed

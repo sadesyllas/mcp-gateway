@@ -16,12 +16,12 @@ using static MCPGateway.OAuth.InteractionStore;
 
 namespace MCPGateway.OAuth;
 
-internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth provider, IGrantStore grants,
+internal sealed partial class BackendWizard(InteractionStore interactions, BackendOAuth provider, IGrantStore grants,
     IDataProtectionProvider protection, TimeProvider time, OAuthStore database, ProviderHandoff handoff, ConnectionsPage connections)
 {
     internal sealed record Selection(string Backend, string Connection, string Binding, Guid? Generation, Guid? Approval,
         IReadOnlyList<ConnectionStatus.Access> Displayed, Guid? Version, BackendOAuth.Provider? Provider = null,
-        string? Summary = null, DateTimeOffset? Completed = null)
+        string? Summary = null, DateTimeOffset? Completed = null, ConnectionChoices.Preference? Preference = null, bool Picking = false, DateTimeOffset? Switched = null)
     {
         internal bool Approved => Approval.HasValue;
     }
@@ -41,9 +41,12 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
     {
         if (pending.Selection is not { Displayed: not null } selection || selection.Generation.HasValue != selection.Version.HasValue)
             return null;
-        var backend = pending.Management ? Steps(portal).SingleOrDefault(b => b.Id == selection.Backend && b.Connection == selection.Connection)
+        var mapping = selection.Preference?.Mapping ?? selection.Connection;
+        var backend = pending.Management ? Steps(portal).SingleOrDefault(b => b.Id == selection.Backend && b.Connection == mapping)
             : Steps(portal).ElementAtOrDefault(pending.Step);
-        return backend?.Id == selection.Backend && backend.Connection == selection.Connection && selection.Binding == Binding(backend) ? backend : null;
+        if (backend?.Id != selection.Backend || backend.Connection != mapping || selection.Binding != Binding(backend))
+            return null;
+        return backend with { Connection = selection.Connection };
     }
 
     private static string Binding(BackendDefinition backend) =>
@@ -114,7 +117,8 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
         var limit = new[] { pending.Deadline, browser.ExpiresAt, client.ExpiresAt }.Min();
         var store = database.Database.CurrentTransaction is { } tx
             ? GrantStorage.Enlist(grants, tx.GetDbTransaction(), Confirmation(pending)) : grants;
-        return store.Open(portal.Id, backend.Id, client with { ExpiresAt = limit }, backend.Connection);
+        return store.Open(portal.Id, backend.Id, client with { ExpiresAt = limit }, backend.Connection,
+            backend.Choice == null ? null : pending.Selection?.Preference ?? new(backend.Choice.Key, null, null));
     }
 
     internal async Task<bool> LogoutAsync(HttpContext http, PortalDefinition portal, Pending pending)
@@ -140,14 +144,24 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
             <p class="sharing">Named connections are shared across portals. Each client needs approval per portal.
             Different names can use the same provider account. Available tools depend on that account.</p>
             """);
+        var shown = new HashSet<(string, string)>();
         foreach (var backend in Steps(portal))
-            body.Append(await ControlsAsync(http, portal, backend, pending, forms));
+        {
+            if (backend.Choice == null)
+                body.Append(await ControlsAsync(http, portal, backend, pending, forms));
+            else
+                body.Append(await ManageChoicesAsync(http, portal, backend, pending, forms, shown));
+        }
         return body.ToString();
     }
 
     private async Task<string> ControlsAsync(HttpContext http, PortalDefinition portal, BackendDefinition backend, Pending pending,
-        List<Form>? forms = null)
+        List<Form>? forms = null, ConnectionChoices.Preference? preference = null)
     {
+        if (backend.Choice != null && preference == null)
+            return await PickerAsync(http, portal, backend, pending);
+        if (preference != null)
+            pending = pending with { Selection = new(backend.Id, backend.Connection, Binding(backend), null, null, [], null, Preference: preference) };
         var grant = Open(portal, backend, pending) ?? throw new InvalidDataException();
         ConnectionStatus status;
         try
@@ -161,12 +175,14 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
             throw;
         }
         var current = status.Grant;
+        if (!pending.Management && preference != null && (current == null) != preference.Creating)
+            return "<section><h2>Connection changed</h2>Restart login to review the latest choices.</section>";
         var (details, choices) = ConnectionView.Card(portal, backend, status, time.GetUtcNow(), pending);
         if (pending.Management && !ConnectionView.CanManage(status))
             return details + choices + "</section>";
         var csrf = await interactions.IssueFormAsync(http, portal, "backend", pending with
         {
-            Selection = new(backend.Id, backend.Connection, Binding(backend), current?.Generation, current?.Approval, status.Portals, current?.Version)
+            Selection = new(backend.Id, backend.Connection, Binding(backend), current?.Generation, current?.Approval, status.Portals, current?.Version, Preference: preference)
         }, forms);
         return $"""
             {details}
@@ -216,12 +232,27 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
     private async Task ChooseAsync(HttpContext http, PortalDefinition portal, IFormCollection form)
     {
         var ct = http.RequestAborted;
-        if (form.Count != 2 || await interactions.TakeFormAsync(http, portal, "backend", form)
+        if (form.Count is not (2 or 3) || await interactions.TakeFormAsync(http, portal, "backend", form)
             is not { Selection: { } selection } pending || Selected(portal, pending) is not { } backend ||
             !Matches(http, portal, pending.Caller!) || Open(portal, backend, pending) is not { } displayed)
             return;
         ClearForm(http, "backend", form);
         var action = form["action"].ToString();
+        if (form.Count == 3 && (!selection.Picking || !form.ContainsKey("name")))
+            return;
+        if (selection.Picking && action != "cancel")
+        {
+            await PickAsync(http, portal, backend, pending, form, action);
+            return;
+        }
+        if (selection.Preference is { } choice && choice.Name != backend.Connection && !pending.Management)
+        {
+            var confirm = choice.Creating ? "connect" : "approve";
+            if (action == "switch-" + confirm && choice.Name != null)
+                action = confirm;
+            else if (action != "cancel" && (choice.Name != null || action != confirm))
+                return;
+        }
         if (pending.Management && action is not ("disconnect" or "remove-portal"))
             return;
         if (action == "cancel")
@@ -275,6 +306,14 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
                     if (selection.Generation is not { } generation || !await grant.ApproveAsync(generation, ct))
                         return;
                     summary = "Existing connection approved.";
+                    if (selection.Preference is { } old && old.Name != selection.Connection)
+                    {
+                        if (!await interactions.CurrentAsync(portal, pending, ct))
+                            return;
+                        var stamp = await interactions.SwitchAsync(portal, pending, ct);
+                        pending = pending with { Selection = selection with { Switched = stamp } };
+                        summary = ChoiceResult(old);
+                    }
                     break;
                 case "withdraw" when selection.Approved:
                     if (!await grant.WithdrawAsync(selection.Generation!.Value, ct))
@@ -468,6 +507,11 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
                 var fence = await interactions.CancelAsync(portal, pending.Caller!, selection, ct, Removal.Global);
                 selection = selection with { Completed = fence };
                 summary = "Connected.";
+                if (selection.Preference is { } previous && previous.Name != selection.Connection)
+                {
+                    selection = selection with { Switched = await interactions.SwitchAsync(portal, pending, ct) };
+                    summary = ChoiceResult(previous);
+                }
             }
             // The receipt insert can also wait. Publish it with the replacement
             // and cutoff only if every deadline still holds after that insert.
@@ -521,7 +565,10 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
     private async Task AdvanceAsync(HttpContext http, PortalDefinition portal, Pending pending, string result,
         int status = 200, bool approved = false)
     {
-        var name = $"{pending.Selection!.Backend}/{pending.Selection.Connection}";
+        var selection = pending.Selection!;
+        var name = selection.Picking && selection.Preference?.Name == null
+            ? $"{selection.Backend} · mapping {selection.Preference!.Mapping[1..]}"
+            : $"{selection.Backend}/{selection.Connection}";
         var summary = $"{pending.Summary}\n{name} — {result}".Trim();
         var next = pending with { Step = pending.Step + 1, Selection = null, Summary = summary };
         // Keep the text receipt for older replicas. Never infer approvals

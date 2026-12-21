@@ -507,3 +507,36 @@ client. Verify permissions, finish and list tools again. An explicit tool
 allowlist or prior discovery within the call lets the portal provide this
 guidance without confirming hidden tools. Other unknown or denied names
 receive a generic protocol error.
+
+## Choose a named connection
+
+For a [selectable mapping](configuration.md#selectable-connections),
+start authorization from your client. For a direct application, list
+tools, open Connections and confirm the application first.
+
+1. Check the portal, application, mapping and prefix. **Review** opens
+   the consent step for a saved name. **Selected** shows the current
+   choice across clients on this mapping. Other clients still need their
+   own approval. With no existing approval you can **Skip** this mapping.
+2. If offered, type a new name such as `mynewone` and choose **Review new
+   connection**. Use a short label, never a secret. The portal checks
+   eligibility and capacity. If another tab takes the name or the last
+   slot first, start a new review. Unselected connections still take
+   slots. Check **Your connections** before disconnecting an unused one.
+3. Check the account, destination, scopes and tools. **Allow this client**
+   grants access to the saved connection. **Allow this client and sign in**
+   opens independent provider login. Choose a different account there if
+   needed. A new name does not force the provider to change accounts.
+4. **Switch and allow** affects only this mapping. Review the clients that
+   lose approval and pending sign-ins that stop. On success the previous
+   connection stays saved and other clients must approve the new choice.
+   Other mappings, portals and provider accounts stay intact. **Cancel**
+   or a declined sign-in leaves previous access unchanged.
+5. Finish reviewing the remaining mappings. List tools again. An expired
+   or disconnected choice gives no access and never falls back to default.
+
+To replace a saved account on every portal, review its selected name and
+open **Manage connection**. Global replacement and **Disconnect everywhere**
+affect every approval on that named connection. A mapping switch never
+replaces that account. The [storage guide](grant-storage.md#upgrade-for-user-managed-connections)
+explains expiry, policy changes and recovery.

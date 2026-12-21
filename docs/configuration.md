@@ -163,7 +163,8 @@ on that portal to contribute any tools.
 | Field | Rule |
 | --- | --- |
 | `backend` | Required exact ID from `backends/`. The definition owns destination, trust, credentials and limits. |
-| `connection` | Interactive OAuth only. Exact case-sensitive ID, 1–64 ASCII letters, digits, hyphens or underscores, starting with a letter or digit. Omission and string shorthand select `default`. |
+| `connection` | Fixed interactive OAuth mapping. Exact case-sensitive ID, 1–64 ASCII letters, digits, hyphens or underscores, starting with a letter or digit. String shorthand and mappings without either `connection` or `choice` use `default`. |
+| `choice` | [User-managed connection](#selectable-connections) on an interactive OAuth mapping. Mutually exclusive with `connection`. |
 | `prefix` | Optional public code for this portal. Use 1–64 ASCII letters, digits, hyphens or underscores, starting with a letter or digit. No `__` or trailing underscore. Default codes must be unique across definitions. Effective prefixes must be unique within the portal, ignoring case. |
 | `allow` | Optional additional list of exact, case-sensitive original names. A tool must pass both allowlists, even when the backend allows all. Omit for no additional restriction. An empty list permits nothing. |
 | `deny` | Optional additional list of original names to exclude. A deny on either side wins. An empty list leaves all backend exclusions in place. |

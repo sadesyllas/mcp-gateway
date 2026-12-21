@@ -113,6 +113,16 @@ ConfigMap, Vault references, restricted Deployment and separate TLS Routes.
 Read the [offline upgrade and rotation procedure](docs/deployment.md#change-a-deployment)
 before switching writers or credentials.
 
+## Choose a saved account
+
+Administrators can [enable named choices](docs/configuration.md#selectable-connections)
+on individual OAuth mappings after the [storage upgrade](docs/grant-storage.md#upgrade-for-user-managed-connections).
+Fixed mappings keep their current behavior. During [client authorization](docs/interactive.md#choose-a-named-connection),
+review a saved account or, when allowed, enter a new name and sign in
+independently. A switch changes one mapping for your clients on this portal.
+Check the listed clients before confirming. Other portals keep their access.
+Each client needs separate approval. You can skip an unapproved mapping.
+
 ## Choose the tools for each portal
 
 In a portal file, use an ordered list of trusted backend IDs and optional

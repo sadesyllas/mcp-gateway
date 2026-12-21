@@ -33,7 +33,7 @@ internal static class ConnectionView
         return current.AccessExpiresAt <= now ? "Access token expired. Refreshes on next use." : "Connected.";
     }
 
-    private static string ToolAccess(BackendDefinition backend)
+    internal static string ToolAccess(BackendDefinition backend)
     {
         var names = string.Join(", ", backend.PolicyNames().Select(name => $"<code>{Encode(name)}</code>"));
         if (backend.Options.AllowAll)
@@ -225,6 +225,30 @@ internal static class ConnectionView
         var approve = current == null ? $"""<button name="action" value="connect"{description}>Allow and connect</button>""" :
             current.Approved ? """<button name="action" value="keep">Keep access</button>""" :
             """<button name="action" value="approve">Allow this client to use the existing connection</button>""";
+        if (pending.Selection?.Preference is { } choice && choice.Name != backend.Connection)
+        {
+            var switching = choice.Name != null;
+            var clients = choice.Impact?.Approvals.Keys.Order(StringComparer.Ordinal).Select(Encode) ?? [];
+            var affected = string.Join(", ", clients);
+            var pendingClients = string.Join(", ", (choice.Pending ?? []).Select(Encode));
+            var change = switching ? "Switch from " + Encode(choice.Name!) : "Select this connection";
+            var effectText = switching
+                ? $"Clients losing approval here · {(affected.Length == 0 ? "None" : affected)}. The previous connection stays saved."
+                : "This mapping remembers the connection for your other clients too.";
+            var provider = choice.Creating ? "Open provider sign-in to choose an account independently." : "Use the saved account shown above.";
+            var prefix = switching ? "switch-" : "";
+            var action = choice.Creating ? "connect" : "approve";
+            return $"""
+                <div class="decision">
+                <h3 class="flow"><bdi>{Client(pending)}</bdi>{Arrow}<bdi>{Key(backend)}</bdi></h3>
+                <h3>{change}</h3>
+                <p>{effectText} Only this client gets approval. Other portals keep their access.</p>
+                {(pendingClients.Length == 0 ? "" : $"<p>Pending sign-ins cancelled on this mapping · {pendingClients}</p>")}
+                <p>{provider} Nothing changes if you cancel or sign-in fails.</p>
+                <div class="actions"><button name="action" value="{prefix}{action}">{(switching ? "Switch and allow" : "Allow this client")}{(choice.Creating ? " and sign in" : "")}</button></div>
+                </div>
+                """;
+        }
         var skip = current?.Approved == true ? "" : """<button name="action" value="skip">Skip</button>""";
         var effect = current == null ? "Allow and connect opens provider sign-in. Choose the account you want to use." :
             current.Approved ? "Already approved. Choose Keep access to let this client continue using the permitted tools." :
@@ -281,7 +305,7 @@ internal static class ConnectionView
                 <button name="action" value="withdraw" aria-describedby="revoke-effect">Revoke access</button>
                 </div>
                 """;
-        if (CanManage(status))
+        if (CanManage(status) && (pending.Selection?.Preference is not { } choice || choice.Name == backend.Connection))
         {
             var replace = current == null ? "" : $"""
                 <div class="effect">
