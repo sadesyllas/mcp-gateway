@@ -123,8 +123,10 @@ and test profiles never enter system trust or a real client profile.
 Allow space for the SDK image and caches. The script removes its temporary
 container and downloaded archives on exit.
 
-See the [supervised results](#live-tenant-checks-on-2026-12-20) for personal
-OAuth through the current shared return.
+The [2026-12-21 Python trial](cloudflare.md#supervised-verification-on-2026-12-21)
+verified personal OAuth, the filtered list and one read-only call through
+the current shared returns on `auth.mcpgateway.test`. The [earlier CLI
+checks](#live-tenant-checks-on-2026-12-20) used the previous local addresses.
 The [optional Atlassian trial](atlassian.md) remains unverified separately.
 
 ## Controlled browser coverage
@@ -160,8 +162,12 @@ with different prefixes.
 
 ## Live tenant checks on 2026-12-20
 
-The user signed into Entra through the shared return on a disposable Colima
-deployment. The [independent client](cloudflare.md#supervised-verification-on-2026-12-20)
+All results in this section used the former portal and callback origins.
+Only the [2026-12-21 Python trial](cloudflare.md#supervised-verification-on-2026-12-21)
+has verified the new origins. Neither CLI was rerun on them.
+
+The user signed into Entra through the former shared return on a disposable
+Colima deployment. The [independent client](cloudflare.md#supervised-verification-on-2026-12-20)
 established the personal Cloudflare connection. Both Linux arm64 CLIs used
 their public pre-registrations, S256 and separate disposable profiles on
 an internal Docker network. A loopback launcher handed each CLI its own
