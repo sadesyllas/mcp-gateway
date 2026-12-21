@@ -83,17 +83,24 @@ def controlled_profiles():
 
 
 def check_profile_roots():
-    if os.path.lexists(LOCAL) and os.path.lexists(PRIOR_LOCAL):
-        raise SystemExit("Both controlled profiles exist. Resolve the conflict before continuing.")
-    if any(path.is_symlink() or overlaps(path, ROOT) for path in (LOCAL, PRIOR_LOCAL)):
-        raise SystemExit("Local files must be outside the checkout.")
+    # Private paths may select a single installation without a HOME override.
+    # In that case HOME is only a placeholder for defaults that are not in use.
+    sources = (DEPLOYMENT, CONFIG, SECRETS, TLS)
+    selected = {root for root in (CURRENT, PREVIOUS) if any(overlaps(root, path) for path in sources)}
+    if len(selected) > 1:
+        raise SystemExit("Do not mix directories from both installations.")
+    if not AMBIGUOUS:
+        selected.add(HOME)
+    for root in selected:
+        folders = (root / PORTAL, root / PRIOR_PORTAL)
+        if all(os.path.lexists(path) for path in folders):
+            raise SystemExit("Both controlled profiles exist. Resolve the conflict before continuing.")
+        if any(path.is_symlink() or overlaps(path, ROOT) for path in folders):
+            raise SystemExit("Local files must be outside the checkout.")
     for home in {HOME, CURRENT, PREVIOUS}:
         if any(overlaps(home / name, path) for name in (PORTAL, PRIOR_PORTAL)
                for path in (DEPLOYMENT, CONFIG, SECRETS)):
             raise SystemExit("Controlled and private profiles must be separate.")
-    sources = (DEPLOYMENT, CONFIG, SECRETS, TLS)
-    if all(any(overlaps(root, path) for path in sources) for root in (CURRENT, PREVIOUS)):
-        raise SystemExit("Do not mix directories from both installations.")
 
 
 def check_paths():

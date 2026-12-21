@@ -272,6 +272,41 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(snapshot(credentials), original)
         self.assertFalse(project.exists())
 
+    def test_controlled_folder_conflicts_follow_the_selected_private_paths(self):
+        self.cli("migrate")
+        self.cli("prepare")
+        current = self.old.parent
+        previous = current.with_name(".mcpkoskino")
+        (current / "cloudflare-mcp").mkdir()
+        certificate(current / "cloudflare-mcp", "portal")
+        shutil.copytree(current, previous)
+        called = self.docker_probe()
+        for selected, other in ((current, previous), (previous, current)):
+            for prefix in ("MCPGATEWAY_", "MCPKOSKINO_"):
+                for explicit in (False, True):
+                    env = self.env.copy()
+                    env[prefix + "LOCAL_DIR"] = str(selected / "environments/local")
+                    env[prefix + "TLS_DIR"] = str(selected / "cloudflare-mcp")
+                    if explicit:
+                        env[prefix + "HOME_DIR"] = str(selected)
+                    for conflict in (selected, other):
+                        folder = conflict / "atlassian-mcp"
+                        folder.mkdir()
+                        before = snapshot(current), snapshot(previous)
+                        for args in (["validate"], ["drain", "--deployment"]):
+                            with self.subTest(root=selected.name, prefix=prefix, explicit=explicit,
+                                              conflict=conflict.name, args=args):
+                                called.unlink(missing_ok=True)
+                                result = subprocess.run([SCRIPT, *args], env=env, capture_output=True)
+                                if conflict == selected:
+                                    self.assertIn(b"Both controlled profiles", result.stderr)
+                                    self.assertFalse(called.exists())
+                                else:
+                                    self.assertEqual(0, result.returncode, result.stderr)
+                                    self.assertTrue(called.exists())
+                                self.assertEqual(before, (snapshot(current), snapshot(previous)))
+                        folder.rmdir()
+
     def test_explicit_private_paths_check_the_selected_controlled_project(self):
         self.cli("migrate")
         self.cli("prepare")

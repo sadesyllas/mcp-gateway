@@ -62,8 +62,10 @@ selects the installation. Otherwise a sole `~/.mcpkoskino` is reused for
 both private and controlled profiles. Fresh installs use `~/.mcpgateway`.
 If both roots exist, choose one explicitly before making changes.
 For an independent private deployment you can instead supply both
-`MCPGATEWAY_LOCAL_DIR` and `MCPGATEWAY_TLS_DIR`. Keep sources from different
-installations separate.
+`MCPGATEWAY_LOCAL_DIR` and `MCPGATEWAY_TLS_DIR`. The launcher checks the
+installation selected by the effective private paths for conflicting
+controlled folders. A conflict confined to the other default root does
+not block that selection. Never mix sources from both installations.
 
 The launcher accepts the previous `MCPKOSKINO_` prefix for the
 [host paths](local-https.md#host-path-overrides). Each directory setting
