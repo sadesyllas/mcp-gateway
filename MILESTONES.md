@@ -4,8 +4,8 @@
 
 ## Current work
 
-- **Milestone:** M15 — Animated portal screens with custom Rive artwork (paused before starting).
-- **Next action:** Wait for the user to resume `spec-iterate` before assigning M15 to `spec-exec`.
+- **Milestone:** M15 — Animated portal screens with custom Rive artwork.
+- **Next action:** `spec-exec` to map the portal screens and verify the Rive export and distribution path.
 - **Blocker:** None.
 - **Verification:** The [ad hoc shared return telemetry fix](docs/telemetry.md#interpret-the-signals) at `40ad992` passed independent review and 11/11 focused Linux Release tests. Both redirects reported `Callback Success`. Only terminal returns emitted a backend-tagged `Link`.
 
@@ -40,7 +40,7 @@
 | M13 | Docker and OpenShift delivery | ✅ | ✅ | ✅ |
 | M14 | Client and operator acceptance | ✅ | ✅ | ✅ |
 | M15 | Animated portal screens with custom Rive artwork | ⬜ | ⬜ | ⬜ |
-| M16 | Illustrated README and operator runbook | ⬜ | ⬜ | ⬜ |
+| M16 | Illustrated README, operator runbook and source documentation | ⬜ | ⬜ | ⬜ |
 
 - **Done** means the implementer has implemented the acceptance criteria.
 - **Tested** means the implementer has passed the required verification.
@@ -385,18 +385,20 @@ Document the sole exception in the README and affected guides. Caller expiry dur
 - With controlled providers, inspect sanitized desktop and mobile captures of every state. Check theme, hierarchy, contrast, keyboard order, visible focus, accessible names and status text, long identities, zoom, wrapping and touch targets. Exercise reduced motion, disabled JavaScript, failed asset requests and runtime initialization failure. Confirm decisions remain visible and usable without motion.
 - Repeat direct and interactive browser journeys across replicas, including zero and multiple backends, keep, approve, skip, withdraw, remove portal access, replace across portals, shared callback failure, cancellation, expiry, disconnect and logout. Verify issued codes, effective access, relisting and isolation. Retest hostile display values, CSRF, replay, origin, cookie, caching and referrer protections.
 
-## M16 — Illustrated README and operator runbook
+## M16 — Illustrated README, operator runbook and source documentation
 
-**Scope.** After M15, deliver the [root README and RUNBOOK](SPEC.md#readme-and-operator-runbook), rendered infographics and maintainable sources. Reconcile linked client, deployment and operational guidance with the final product.
+**Scope.** After M15, deliver the [root README and RUNBOOK](SPEC.md#readme-and-operator-runbook), rendered infographics and maintainable sources. Reconcile linked client, deployment and operational guidance with the final product. Complete [source documentation](SPEC.md#source-documentation) across MCPGateway’s production code using `code-quality` and existing project conventions.
 
 **Acceptance criteria.**
 
 - The README gives a working quick start, explains the finished browser journey and links to setup, compatibility evidence and limitations. Accessible infographics render in the repository with legible labels, directional arrows, trust boundaries and text equivalents. Readers can trace direct and interactive identities, shared return routing, named connections, scoped consent and removal, credentials, tool discovery, dispatch and continuations, session and grant storage, expiry, refresh, revocation and telemetry boundaries.
 - `RUNBOOK.md` takes an operator through Docker Compose, private local HTTPS and OpenShift with Vault, ExternalSecret and mounted files. Include prerequisites, the local auth host and production callback configuration, issuer-specific exceptions, named mappings, registration changes, onboarding, offline reconnect migration, probes, functional checks, rollout, rollback, rotation, monitoring, troubleshooting, retention, cleanup preview, portal and backend removal, offline detach, safe restore and teardown. Identify expected outcomes and actions for common failures.
 - Cover every supported setting and override, including CLI, environment, Compose, scripts, telemetry, deployment paths and all JSON fields. State consumers, types, defaults, required conditions, units, limits, precedence, inheritance, restart behavior and handling of secrets. Provide usable sanitized examples and distinguish live prerequisites from controlled checks.
+- Public API documentation tells callers what inputs are valid, what results or failures to expect and which side effects and constraints matter. Comments beside non-obvious decisions explain the invariants they protect, including callback ownership, rejection of stale refresh results after disconnect and the distinction between protocol continuations and transport retries. Documentation changes preserve runtime behavior.
 
 **Required tests.**
 
 - Compare the reference with the final schemas, loader, host, scripts, image, Compose files and OpenShift manifests. Verify the runbook leads readers through [M11a](#m11a--json-schemas-and-configuration-examples) editor setup and example graph validation with `--validate`. Exercise defaults, inheritance, explicit overrides and precedence, including independent config and secret directories. Verify invalid settings fail as described.
 - Follow the documented clean Docker and local HTTPS procedures in isolation with synthetic credentials. Verify both local HTTPS names, readiness, discovery, authorization, cross-portal approval and removal, a permitted call, teardown and troubleshooting. Render and validate OpenShift resources and trace the Vault-to-file mappings against the tested mounts. Repeat the cleanup preview and offline detach with disposable records. Check recovery and rollout steps against M13 evidence. Report live checks separately.
 - Render the README and runbook, regenerate the diagrams from source and compare them with the committed visuals and actual request and storage flows. Check readability, text equivalents, links, anchors, commands and asset paths. Scan examples, graphics, source files and captured output for secrets and private data.
+- Inspect the host, each library, browser code and operator scripts for missing or stale contracts and explanations. Compare public API documentation with implementations and call sites. Trace callback binding, competing refresh and disconnect, and continuation and failure handling against the relevant tests. Check the source diff for unintended behavior changes.
