@@ -8,17 +8,19 @@ namespace MCPGateway.OAuth;
 // Neither the browser nor the feedback controls supply a backend or a client.
 internal static class ConnectionView
 {
-    internal static string Heading(BackendDefinition backend)
+    private static string Title(BackendDefinition backend)
     {
         var name = backend.Id == "cloudflare" ? "Cloudflare" : Encode(backend.Id);
-        return $"""
-            <section class="connection">
-            <h2>{name} · {Encode(backend.Connection)}</h2>
-            <div class="identity"><code>{Key(backend)}</code>
-            <span>Connection <code>{Encode(backend.Connection)}</code></span>
-            <span>Tool prefix <code>{Encode(backend.Code)}__</code></span></div>
-            """;
+        return $"<h2>{name} · {Encode(backend.Connection)}</h2>";
     }
+
+    internal static string Heading(BackendDefinition backend) => $"""
+        <section class="connection">
+        {Title(backend)}
+        <div class="identity"><code>{Key(backend)}</code>
+        <span>Connection <code>{Encode(backend.Connection)}</code></span>
+        <span>Tool prefix <code>{Encode(backend.Code)}__</code></span></div>
+        """;
 
     private static string Key(BackendDefinition backend) => $"{Encode(backend.Id)}/{Encode(backend.Connection)}";
 
@@ -39,27 +41,49 @@ internal static class ConnectionView
         return names.Length == 0 ? "No tools" : "Only " + names;
     }
 
-    internal static string Details(BackendDefinition backend, ConnectionStatus status, DateTimeOffset now)
+    internal static string Details(BackendDefinition backend, ConnectionStatus status, DateTimeOffset now, bool management)
     {
         var auth = (BackendAuthentication.OAuth)backend.Auth;
         var current = status.Grant;
         var account = current?.Account == null ? "Unknown. The provider hasn’t reported an account." : Encode(current.Account);
+        var identity = current == null ? "" : $"<div><dt>Provider account</dt><dd><bdi>{account}</bdi></dd></div>";
         var granted = current == null ? "" : $"""
-            <div><dt>Provider account</dt><dd><bdi>{account}</bdi></dd></div>
             <div><dt>Granted scopes</dt><dd><code>{Encode(string.Join(' ', current.Scopes))}</code></dd></div>
             <div><dt>Connected since</dt><dd>{current.AuthorizedAt:u}</dd></div>
             """;
-        var pending = status.LoginPending ? "<p class=notice>A connection attempt is pending.</p>" : "";
-        return $"""
-            {Heading(backend)}
-            <p class="badge {(current == null || current.RefreshPending ? "inactive" : "available")}">{Describe(status, now)}</p>
-            {pending}
-            <dl>
-            <div><dt>Tools</dt><dd>{ToolAccess(backend)}. Availability also depends on the provider account.</dd></div>
+        var provider = $"""
             <div><dt>Destination</dt><dd><bdi>{Encode(backend.Endpoint.AbsoluteUri)}</bdi></dd></div>
             <div><dt>Sign-in issuer</dt><dd><bdi>{Encode(auth.Issuer.OriginalString)}</bdi></dd></div>
             <div><dt>Requested scopes</dt><dd><code>{Encode(string.Join(' ', auth.Scopes))}</code></dd></div>
-            {granted}
+            """;
+        var badge = $"""<p class="badge {(current == null || current.RefreshPending ? "inactive" : "available")}">{Describe(status, now)}</p>""";
+        var pending = status.LoginPending ? "<p class=notice>A connection attempt is pending.</p>" : "";
+        // Keep the account, policy and affected clients visible even when the
+        // technical fields are collapsed. Consent always shows every field.
+        if (management)
+            return $"""
+                <section class="connection">
+                <div class="snapshot">
+                <div>
+                <div class="title">{Title(backend)}{badge}</div>
+                <div class="identity"><code>{Key(backend)}</code><span>Tool prefix <code>{Encode(backend.Code)}__</code></span></div>
+                {pending}
+                <dl><div><dt>Tools</dt><dd>{ToolAccess(backend)}</dd></div>{identity}</dl>
+                <details>
+                <summary>Destination and scopes</summary>
+                <dl>{provider}{granted}</dl>
+                </details>
+                </div>
+                {(current != null || status.LoginPending ? Impact(status) : "")}
+                </div>
+                """;
+        return $"""
+            {Heading(backend)}
+            {badge}
+            {pending}
+            <dl>
+            <div><dt>Tools</dt><dd>{ToolAccess(backend)}. Availability also depends on the provider account.</dd></div>
+            {provider}{identity}{granted}
             </dl>
             <p>This connection is shared by name across portals. Each client needs approval on each portal.
             Different names can use the same provider account.</p>
@@ -165,7 +189,8 @@ internal static class ConnectionView
         if (current != null || status.LoginPending)
         {
             var local = status.Portals.SingleOrDefault(p => p.Authority == portal.Origin.Authority);
-            choices += Impact(status);
+            if (!pending.Management)
+                choices += Impact(status);
             if (!pending.Management && current != null)
                 choices += $"""
                     <div class="effect">

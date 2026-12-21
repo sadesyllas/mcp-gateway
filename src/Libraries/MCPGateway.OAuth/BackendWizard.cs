@@ -116,7 +116,11 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
     // Management visits can inspect or remove a shared grant, never authorize a client.
     internal async Task<string> ManagementAsync(HttpContext http, PortalDefinition portal, Pending pending)
     {
-        var body = new System.Text.StringBuilder("<h2 class=division>Backend connections</h2>");
+        var body = new System.Text.StringBuilder("""
+            <h2 class=division>Backend connections</h2>
+            <p class="sharing">Named connections are shared across portals. Each client needs approval per portal.
+            Different names can use the same provider account. Available tools depend on that account.</p>
+            """);
         foreach (var backend in Steps(portal))
             body.Append(await ControlsAsync(http, portal, backend, pending));
         return body.ToString();
@@ -137,7 +141,7 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
             throw;
         }
         var current = status.Grant;
-        var details = ConnectionView.Details(backend, status, time.GetUtcNow());
+        var details = ConnectionView.Details(backend, status, time.GetUtcNow(), pending.Management);
         var choices = ConnectionView.Actions(portal, backend, pending, status);
         if (choices.Length == 0)
             return details + "</section>";

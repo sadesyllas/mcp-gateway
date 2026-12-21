@@ -78,22 +78,27 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
         {
             Session = sessions[entry.Subject],
             Started = sessions[entry.Subject].StartedAt?.UtcDateTime ?? entry.CreationDate,
-            State = entry.Type == OpenIddictConstants.TokenTypeIdentifiers.AccessToken ? "active" : "awaiting redemption"
+            SignedIn = entry.Type == OpenIddictConstants.TokenTypeIdentifiers.AccessToken
         }).OrderByDescending(item => item.Started).ThenBy(item => item.Session.Subject, StringComparer.Ordinal);
         foreach (var group in active.GroupBy(item => item.Session.ClientId))
         {
             var position = 0;
+            var client = Encode(group.Key);
             foreach (var item in group)
             {
                 var csrf = await interactions.IssueFormAsync(http, portal, "connections", pending with { Session = item.Session.Subject });
                 var label = ++position == 1 ? "newest" : $"session {position}";
+                var state = item.SignedIn
+                    ? $"""<strong><bdi>{client}</bdi></strong> <span class="badge">active</span>"""
+                    : $"""<span class="badge waiting">Waiting for <bdi>{client}</bdi> to finish signing in</span>""";
+                var action = item.SignedIn ? "Sign out" : "Cancel sign-in";
                 body.Append($"""
                     <form method="post" action="/connections">
                     <input type="hidden" name="csrf" value="{csrf}">
                     <div class="session">
-                    <div><strong><bdi>{Encode(group.Key)}</bdi></strong> <span class="badge">{item.State}</span>
+                    <div>{state}
                     <p>{label} · {item.Started:u}</p></div>
-                    <button name="logout" value="yes" aria-label="Sign out {Encode(group.Key)} — {label}, {item.Started:u}, {item.State}">Sign out</button>
+                    <button name="logout" value="yes" aria-label="{action} {client} — {label}, {item.Started:u}" aria-describedby="session-effect">{action}</button>
                     </div>
                     </form>
                     """);
@@ -114,10 +119,10 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
         if (sessions.Length == 0)
             body.Append("<p>No active or pending sessions in this browser.</p>");
         else
-            body.Append("""
-                <p>Signing out ends just that session and cancels your pending requests on this portal.
-                Other sessions and backend connections stay in place.</p>
-                """).Append(sessions);
+            body.Append(sessions).Append("""
+                <p id="session-effect">This ends the selected session and cancels all your pending requests on this portal.
+                Other sessions and backend connections stay.</p>
+                """);
         body.Append("</section><section><h2>Direct applications</h2>");
         var clients = await requests.FindAsync(portal, user, http.RequestAborted);
         if (clients.Count > 0)
@@ -137,7 +142,7 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
             body.Append("</fieldset><button type=\"submit\">Confirm selection</button></form>");
         }
         else
-            body.Append("<p>No pending direct clients. List tools in your client and revisit this page.</p>");
+            body.Append("<p>No pending direct clients. List tools in your app, then refresh.</p>");
         body.Append("</section></div>");
         if (BackendWizard.Enabled(portal))
             body.Append(await http.RequestServices.GetRequiredService<BackendWizard>().ManagementAsync(http, portal, pending));

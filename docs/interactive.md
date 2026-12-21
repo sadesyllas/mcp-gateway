@@ -255,14 +255,18 @@ authorizations and **Direct applications** lists pending Entra requests.
 Use **Backend connections** to manage saved provider access. For example,
 **Cloudflare · work** identifies `cloudflare/work`. A separate
 `cloudflare/default` can have a different prefix and different approvals.
+Expand **Destination and scopes** on a connection to see its endpoint,
+issuer, requested scopes and, when connected, granted scopes and start time.
 An **Unknown** provider account means there is no reliable account label.
 Check at the provider before you replace a connection.
 
 On an interactive portal, open `/connections` in the same browser and sign
 in with Entra. Sessions for each client appear newest first with their UTC
-sign-in time. You can sign out an active session or cancel one awaiting
-code redemption. Expired and revoked entries disappear from the list.
-Each sign-out revokes the chosen session's authorization and tokens on
+sign-in time. “Waiting for cli to finish signing in” means that `cli`
+has yet to redeem its code. Choose **Cancel sign-in** to stop that login
+or **Sign out** to end an active session. Expired and revoked entries
+disappear from the list.
+Either action revokes the chosen session's authorization and tokens on
 the shared primary. It cancels pending connection requests for your identity
 on this portal, including other tabs and pending direct clients. Start those
 requests again if needed. Other issued sessions, direct Entra JWTs and valid

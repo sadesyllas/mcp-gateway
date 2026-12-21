@@ -26,7 +26,7 @@ public sealed partial class OAuthTests
             await page.SetViewportSizeAsync(width, 844);
             Assert.True(await page.EvaluateAsync<bool>("""
                 () => document.documentElement.scrollWidth <= innerWidth &&
-                [...document.querySelectorAll('button,label')].every(el =>
+                [...document.querySelectorAll('button,label,summary')].every(el =>
                     el.offsetHeight >= 44 && el.innerText.trim() && el.scrollWidth <= el.clientWidth + 1)
                 """), state + " at " + width);
             if (width != 320 && Environment.GetEnvironmentVariable("MCPGATEWAY_CAPTURES") is { } folder)
@@ -156,12 +156,28 @@ public sealed partial class OAuthTests
         await page.WaitForURLAsync(WebRedirect + "?*");
         var code = QueryHelpers.ParseQuery(new Uri(page.Url).Query)["code"].ToString();
         await page.GotoAsync(Origin + "connections");
-        await Screen(page, "04-awaiting", "awaiting redemption");
+        await Screen(page, "04-awaiting", "Waiting for cli to finish signing in");
+        var session = page.Locator(".session button");
+        Assert.Equal("Cancel sign-in", await session.InnerTextAsync());
+        Assert.Contains("all your pending requests on this portal", await page.InnerTextAsync("#session-effect"));
+        var details = page.Locator("details").First;
+        var disclosure = details.Locator("summary");
+        Assert.False(await details.Locator("dl").IsVisibleAsync());
+        await Feedback(disclosure, "boxShadow", () => disclosure.FocusAsync());
+        await page.Keyboard.PressAsync("Enter");
+        Assert.True(await details.Locator("dl").IsVisibleAsync());
+        var fields = await details.InnerTextAsync();
+        foreach (var field in new[] { "https://mcp.cloudflare.com/mcp", "Sign-in issuer", "Requested scopes", "Granted scopes", "Connected since" })
+            Assert.Contains(field, fields);
+        await page.Keyboard.PressAsync("Space");
+        Assert.False(await details.Locator("dl").IsVisibleAsync());
         var reference = await Redeem(b, code, Client, WebRedirect);
         var direct = provider.AccessToken!;
         Assert.Empty((await WireBackend.SendAsync(a, direct))["result"]!["tools"]!.AsArray());
         await page.GotoAsync(Origin + "connections");
         await Screen(page, "05-applications", "active");
+        Assert.Equal("Sign out", await session.InnerTextAsync());
+        Assert.DoesNotContain("Waiting for", await page.InnerTextAsync(".session"));
         Assert.Equal(2, await page.Locator("section.connection").CountAsync());
         foreach (var (name, prefix) in new[] { ("default", "cf"), ("work", "office") })
         {
@@ -432,12 +448,16 @@ public sealed partial class OAuthTests
         await using var endpoints = await BrowserEndpoints();
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await Browser(playwright, app, endpoints);
-        var page = await browser.NewPageAsync(new() { IgnoreHTTPSErrors = true });
+        var page = await browser.NewPageAsync(new() { IgnoreHTTPSErrors = true, JavaScriptEnabled = false, HasTouch = true });
         await page.GotoAsync(Origin + "connections");
         await Screen(page, "24-long", label);
         Assert.Equal(0, await page.Locator("img[src='/unexpected']").CountAsync());
         await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
         await Screen(page, "25-zoom", label);
+        await page.SetViewportSizeAsync(320, 844);
+        await page.Locator("summary").TapAsync();
+        Assert.True(await page.Locator("details dl").IsVisibleAsync());
+        Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
         await page.Locator("button[value=disconnect]").ClickAsync();
         await Screen(page, "26-revocation", "Provider revocation unavailable");
     }

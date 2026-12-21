@@ -32,7 +32,9 @@ after a conflict or expiry.
 The [portal screens](docs/portal.md) separate portal sessions
 from backend accounts. For example, `cloudflare/default` and
 `cloudflare/work` have independent approvals even at one destination.
-Check the account and prefix before acting. The pages work without
+Check the account and prefix before acting. On **Your connections**,
+open **Destination and scopes** for the provider details.
+The pages work without
 JavaScript. Focus the proposed access control to highlight the link
 between the client and connection. At final review, focus **Finish**
 to trace the request through the portal to the connections approved

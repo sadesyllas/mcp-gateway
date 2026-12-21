@@ -229,16 +229,20 @@ public sealed partial class OAuthTests
         await Both(token, HttpStatusCode.Unauthorized);
     }
 
-    [Fact]
-    public async Task LogoutBeforeRedemptionInvalidatesThePendingCode()
+    [Theory]
+    [InlineData(Client)]
+    [InlineData(Document)]
+    public async Task LogoutBeforeRedemptionInvalidatesThePendingCode(string client)
     {
-        using var pending = await Finish(await Wizard());
+        using var pending = await Finish(await Wizard(client));
         var code = QueryHelpers.ParseQuery(pending.Headers.Location!.Query)["code"].ToString();
         var page = await Connections(Cookies(pending));
-        Assert.Contains("awaiting redemption", page.Html);
+        Assert.Contains($"Waiting for <bdi>{client}</bdi> to finish signing in", page.Html);
+        Assert.Contains($"Cancel sign-in {client}", page.Html);
+        Assert.DoesNotContain("Sign out", page.Html);
         using var logout = await Send(first, "/connections", page.Cookie, new() { ["csrf"] = page.Csrf, ["logout"] = "yes" });
         Assert.Equal(HttpStatusCode.OK, logout.StatusCode);
-        using var denied = await Send(second, "/token", "", Redemption(code));
+        using var denied = await Send(second, "/token", "", Redemption(code, client));
         Assert.Equal(HttpStatusCode.BadRequest, denied.StatusCode);
     }
 

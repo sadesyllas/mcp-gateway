@@ -9,6 +9,16 @@ portal, `cloudflare/default` might provide `cf__search` while
 destination. Neither the name nor the prefix verifies which account you
 selected. If the label is **Unknown**, check the provider.
 
+“Waiting for cli to finish signing in” means the portal is waiting for
+the client to redeem its code. **Cancel sign-in** ends that request.
+An active session offers **Sign out**. Either action also cancels all
+your pending requests on that portal. Other sessions stay active.
+
+On the overview, **Destination and scopes** expands in place by tap,
+click, Enter or Space. It shows the endpoint, sign-in issuer, requested
+scopes and any granted scopes and connection time. Account, tools and
+affected clients remain visible. Consent shows those details up front.
+
 Read **Access across portals** before replacing or removing a connection.
 Client approvals are counted per portal. Pending sign-ins are listed
 separately. A client with an approval can also have a pending sign-in.

@@ -40,14 +40,18 @@ section {
     border-radius: 1rem;
     box-shadow: 0 5px 16px #13254d06;
 }
-.overview { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 1rem }
+.overview, .snapshot:has(.impact) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr)); gap: 1rem }
 .overview section { margin: 0; border-top: 4px solid #4076b3 }
 .overview section + section { border-color: #e3a34a }
 .overview h2 { font-size: 1.23rem; margin-bottom: .8rem }
-.session { border-top: 1px solid var(--rule); padding-top: 1rem; margin-top: 1rem }
+.overview section, .overview ~ .connection { padding-block: 1.15rem }
+.overview p { margin-block: .6rem 0 }
+.overview form + form { border-top: 1px solid var(--rule); padding-top: .75rem; margin-top: .75rem }
 .session p, small { color: var(--muted); font-size: .92rem }
 .session p { margin-top: .25rem }
-.division { margin: 2rem 0 .75rem }
+#session-effect, .sharing { color: var(--muted); font-size: .94rem }
+.division { margin: 1.6rem 0 .45rem }
+.sharing { margin: 0 }
 .connection { border-left: 4px solid var(--accent) }
 .connection:nth-of-type(even) { border-left-color: #7354a1 }
 .client { margin: 0 0 -.3rem; color: var(--muted) }
@@ -56,6 +60,7 @@ section {
 code { font: .95em/1.5 ui-monospace, monospace; color: #173c58; background: #eff4f7; border-radius: .32rem; padding: .12em .26em }
 .badge { display: inline-block; font-size: .9rem; font-weight: 620; background: #e6f4f3; color: #155950; padding: .25rem .6rem; border-radius: .6rem }
 .inactive { color: #48566c; background: #edf0f6 }
+.waiting { color: #784100; background: #fff1d7 }
 dl { margin: 0 0 1rem; border-block: 1px solid var(--rule); padding: .65rem 0 }
 dl div { display: grid; grid-template-columns: 10rem minmax(0,1fr); gap: .2rem; padding: .22rem 0 }
 dt { color: var(--muted) }
@@ -66,6 +71,21 @@ dd { margin: 0 }
 .impact li { padding: .75rem 0; border-top: 1px solid #d5dfe9 }
 .impact li strong { display: block; margin-bottom: .35rem }
 .impact li bdi { display: block }
+.snapshot:has(.impact) { gap: 1.3rem; align-items: start }
+.snapshot .title { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem .8rem }
+.snapshot .badge, .snapshot .impact { margin: 0 }
+.snapshot dl { border: 0; margin: .6rem 0 0; padding: 0 }
+.snapshot dl div { grid-template-columns: 8.6rem minmax(0,1fr) }
+.snapshot summary { color: #095da3; cursor: pointer; font-weight: 620; padding-block: .65rem; min-height: 46px }
+.snapshot summary:hover { text-decoration: underline }
+.snapshot .impact { padding: .9rem 1rem }
+.snapshot .impact p { margin: .4rem 0 }
+.snapshot .impact ul { margin-block: .4rem }
+.snapshot .impact li { padding: .4rem 0 0 }
+.snapshot .impact li strong { margin-bottom: .15rem }
+.snapshot:not(:last-child) { margin-bottom: .75rem }
+.overview ~ .connection .effect { padding-block: .85rem }
+.overview ~ .connection .effect:last-child { padding-bottom: 0 }
 .flow { display: flex; align-items: center; gap: .75rem; font-size: 1.06rem }
 .flow bdi { min-width: 0 }
 .flow svg { flex: none; color: var(--accent) }
@@ -115,7 +135,8 @@ fieldset { margin-bottom: 1rem }
 label { margin-top: .7rem; font-size: .95rem }
 input { accent-color: var(--accent); height: 20px; width: 20px; flex: none; margin: 0 }
 @media (max-width: 48rem) {
-    .overview, .effect { grid-template-columns: minmax(0,1fr) }
+    .effect { grid-template-columns: minmax(0,1fr) }
+    .snapshot:has(.impact) { gap: .55rem }
     .effect { gap: .85rem }
     .flow { flex-direction: column; align-items: start; gap: .25rem }
     .flow svg { transform: rotate(90deg); height: 2.8rem; width: 2.8rem }
@@ -131,7 +152,7 @@ input { accent-color: var(--accent); height: 20px; width: 20px; flex: none; marg
 }
 @media (max-width: 35rem) {
     header { gap: .5rem; padding-block: 1rem }
-    dl div { grid-template-columns: minmax(0,1fr); padding: .36rem 0 }
+    dl div, .snapshot dl div { grid-template-columns: minmax(0,1fr); padding: .36rem 0 }
     dt { font-size: .9rem }
     .heading { gap: .65rem; margin-top: 1.25rem }
     .heading svg { width: 1.5rem; height: 1.5rem; padding: .6rem }
@@ -152,7 +173,7 @@ label:has(input:checked) { border-color: var(--accent); background: var(--tint) 
 /* Navigation and submission never wait for these one-shot cues. A positive
    choice traces the proposed route. Skip and Cancel never light that link. */
 @media (prefers-reduced-motion: no-preference) {
-    :is(button, .button, label):is(:hover, :focus-visible, :active), label:focus-within, label:has(input:checked) {
+    :is(button, .button, label, summary):is(:hover, :focus-visible, :active), label:focus-within, label:has(input:checked) {
         animation: highlight .42s ease-out;
     }
     :is(button, .button, label):active { transform: scale(.98) }

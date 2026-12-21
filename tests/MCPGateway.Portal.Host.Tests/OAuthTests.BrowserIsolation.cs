@@ -187,7 +187,7 @@ public sealed partial class OAuthTests
         using var issued = await Finish(await Wizard());
         var code = QueryHelpers.ParseQuery(issued.Headers.Location!.Query)["code"].ToString();
         var page = await ManageAsync(first, second, Cookies(issued));
-        Assert.Contains("awaiting redemption", page.Html);
+        Assert.Contains("Cancel sign-in cli", page.Html);
         await using var barrier = await db.BeginTransactionAsync(Ct);
         await Sql("""SELECT 1 FROM "OpenIddictTokens" FOR UPDATE""");
         Task<HttpResponseMessage> Exchange() => Send(second, "/token", "", Redemption(code));
