@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15 — Animated portal controls and interaction feedback.
-- **Next action:** Discuss [10, 11, 18 and 30](docs/portal.md#screen-inventory) and the local interactive walkthrough with the user. Discussions of 01–09 are complete.
-- **Blocker:** Finish the remaining discussions, interactive walkthrough and checks before Tested or independent review.
-- **Verification:** Release build, formatting, package audits, 574 unfiltered tests, packaged HTTPS, 14 preview checks and 38 desktop and mobile walkthrough examples passed. Temporary databases and runner removed.
+- **Next action:** Reviewer to review M15 independently with `spec-review`.
+- **Blocker:** None.
+- **Verification:** At `93ffcf9`, Release build, formatting, package audits, 574 unfiltered tests, packaged HTTPS, 14 preview checks and 38 desktop and mobile examples passed. The user approved the [selected screens](docs/portal.md#screen-inventory) and interactive walkthrough.
 
 ## Tracking
 
@@ -39,7 +39,7 @@
 | M12 | Replica resilience and capacity | ✅ | ✅ | ✅ |
 | M13 | Docker and OpenShift delivery | ✅ | ✅ | ✅ |
 | M14 | Client and operator acceptance | ✅ | ✅ | ✅ |
-| M15 | Animated portal controls and interaction feedback | ✅ | ⬜ | ⬜ |
+| M15 | Animated portal controls and interaction feedback | ✅ | ✅ | ⬜ |
 | M15a | Cloudflare portal and MCPGateway local names | ⬜ | ⬜ | ⬜ |
 | M15b | User-managed named connections | ⬜ | ⬜ | ⬜ |
 | M15c | Direct application names, access review and safe redeployment | ⬜ | ⬜ | ⬜ |
