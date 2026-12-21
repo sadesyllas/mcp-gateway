@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15 — Animated portal controls and interaction feedback.
-- **Next action:** `spec-exec` to align the walkthrough with the verified screens (R72) and complete the M15 rerun.
+- **Next action:** `spec-exec` to complete the unfiltered M15 rerun and packaged HTTPS checks before independent re-review.
 - **Blocker:** Open M15 findings.
-- **Verification:** R68–R69 passed 31 targeted checks. R70–R71 passed 15 browser cases and the target-origin capture run, including 21b. User approved the selected screens and walkthrough. Full retest pending.
+- **Verification:** R68–R71 passed 31 impact and deadline cases and 15 browser cases. R72 passed local Chromium journeys at 1280 and 390 pixels across 35 screens and four variants after user walkthrough approval.
 
 ## Tracking
 
@@ -39,7 +39,7 @@
 | M12 | Replica resilience and capacity | ✅ | ✅ | ✅ |
 | M13 | Docker and OpenShift delivery | ✅ | ✅ | ✅ |
 | M14 | Client and operator acceptance | ✅ | ✅ | ✅ |
-| M15 | Animated portal controls and interaction feedback | ⬜ | ⬜ | ⬜ |
+| M15 | Animated portal controls and interaction feedback | ✅ | ⬜ | ⬜ |
 | M15a | Cloudflare portal and MCPGateway local names | ⬜ | ⬜ | ⬜ |
 | M15b | User-managed named connections | ⬜ | ⬜ | ⬜ |
 | M15c | Direct application names, access review and safe redeployment | ⬜ | ⬜ | ⬜ |

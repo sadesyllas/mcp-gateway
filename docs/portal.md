@@ -168,6 +168,22 @@ On 09 choose **Revoke access** and skip work. Check **Revoked access**
 for default and **Skipped** for work in the summary. On 11 **Kept access**
 applies only to default. On 30 **Manage connection** is already open for
 the capture. Check the other portal's pending sign-in before replacing.
+
+Repeat these transitions at both widths. In the walkthrough use the
+separate simulated events for client and provider activity.
+
+- From 01, skip twice and finish. Both cards should be disconnected
+  while the client waits to redeem its code.
+- On 21, disconnect the pending attempt. Check **No saved credential to
+  revoke**. Compare 21b with pending sign-ins on two portals. Skip keeps
+  both attempts. A successful first sign-in ends both.
+- From 30, replace, finish, redeem the code and select the new direct
+  request. Check `search/default`, the `find__` prefix, the search endpoint,
+  `issues.read` scope and the read and search tools throughout review.
+- Complete direct review, then choose **Manage connections**. Confirm that
+  the consumed selection is absent. List tools again in the application
+  and choose **reopen Connections** to see a new request.
+
 Inspect 22 for the static callback
 exception. Use the actual controls with test accounts or a sandboxed
 copy of the visible controls with identical CSS, no forms, hidden values
