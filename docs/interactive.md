@@ -329,7 +329,10 @@ portal, client ID, backend ID, tool prefix, permitted original names or
 exclusions, destination, issuer and scopes. All-tools access includes
 new valid tools unless excluded. The provider may expose fewer tools.
 A [mapping change](grant-storage.md#mapping-changes) can require you to
-approve an existing connection again. A client on another portal has its
+approve an existing connection again. On the [review screen](portal.md),
+focus or hover over the primary action to trace the proposed connection.
+The arrow indicates which client could use that backend. You still need
+to submit a decision. A client on another portal has its
 own approvals. A matching backend ID and exact name, including the implicit
 `default`, select one connection for this Entra user across portals. Different
 names allow different provider accounts. They cannot guarantee the accounts
