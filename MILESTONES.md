@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15 — Animated portal screens with custom Rive artwork.
-- **Next action:** `spec-exec` to map the portal screens and verify the Rive export and distribution path.
-- **Blocker:** None.
-- **Verification:** The [ad hoc shared return telemetry fix](docs/telemetry.md#interpret-the-signals) at `40ad992` passed independent review and 11/11 focused Linux Release tests. Both redirects reported `Callback Success`. Only terminal returns emitted a backend-tagged `Link`.
+- **Next action:** Implement the screens, source illustrations, runtime and independent checks under `spec-exec`.
+- **Blocker:** [B011](DECISIONS.md) blocks local .riv export and verification of shipped motion.
+- **Verification:** Rive CLI 1.12.0 local export requirements checked. Portal checks pending.
 
 ## Tracking
 
