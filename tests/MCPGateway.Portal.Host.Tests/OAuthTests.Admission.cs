@@ -15,7 +15,7 @@ public sealed partial class OAuthTests
         var gate = app.Services.GetRequiredService<Admission>();
         var definition = app.Services.GetRequiredService<PortalConfiguration>().Portals[Host];
         string[] decisions = [BackendForm, "/signin-backend/search", "/connections/complete/handle", BackendForm];
-        string[] management = ["/connections", "/signin-entra/atlassian-mcp", "/finish", "/entra/resume"];
+        string[] management = ["/connections", "/signin-entra/cloudflare-mcp", "/finish", "/entra/resume"];
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var held = new List<Task>();
 

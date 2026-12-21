@@ -13,8 +13,8 @@ import sys
 import tempfile
 from urllib.parse import urlencode, urlsplit
 
-PORTAL = "atlassian-mcp.mcpkoskino.test"
-CALLBACK = "auth.mcpkoskino.test"
+PORTAL = "cloudflare-mcp.mcpgateway.test"
+CALLBACK = "auth.mcpgateway.test"
 FILES = Path("/files")
 
 

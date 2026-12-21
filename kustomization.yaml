@@ -7,7 +7,7 @@ configMapGenerator:
   - name: mcpgateway-graph
     files:
       - deploy/graph/defaults.json
-      - deploy/graph/portals/atlassian-mcp.json
+      - deploy/graph/portals/cloudflare-mcp.json
       - config/examples/local/policies/local.json
       - config/examples/cloudflare/cloudflare.json
 generatorOptions:

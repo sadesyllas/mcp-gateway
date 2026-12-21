@@ -2,15 +2,15 @@
 
 Use the [Cloudflare API MCP server](https://developers.cloudflare.com/agents/model-context-protocol/cloudflare/servers-for-cloudflare/)
 and a personal account you can authorize. Keep the existing Entra proxy
-registration and the local portal name `atlassian-mcp`. The two accounts
+registration and use the local portal name `cloudflare-mcp`. The two accounts
 are independent. The [example](../config/examples/cloudflare/cloudflare.json)
 uses backend ID `cloudflare` and tool prefix `cf`.
 
 | Browser step | Exact return address |
 | --- | --- |
-| Entra sign-in to the portal | `https://auth.mcpkoskino.test/signin-entra` |
-| Cloudflare to the portal with advertised response `iss` | `https://auth.mcpkoskino.test/signin-backend` |
-| Cloudflare to the portal otherwise | `https://auth.mcpkoskino.test/signin-backend/87c63625eca58aae8dcdaed647b9f5f2dee9f27d0ae35f58901fa90953a85715` |
+| Entra sign-in to the portal | `https://auth.mcpgateway.test/signin-entra` |
+| Cloudflare to the portal with advertised response `iss` | `https://auth.mcpgateway.test/signin-backend` |
+| Cloudflare to the portal otherwise | `https://auth.mcpgateway.test/signin-backend/87c63625eca58aae8dcdaed647b9f5f2dee9f27d0ae35f58901fa90953a85715` |
 | Portal to the local client after **Finish** | `http://127.0.0.1:38081/return` |
 
 The portal checks the [resource metadata](https://mcp.cloudflare.com/.well-known/oauth-protected-resource/mcp)
@@ -29,18 +29,26 @@ exactly `whoami`, `search` and `docs`. It denies `execute` and all other names
 on both lists and calls. The profile explicitly sets `allowAll` to `false`
 even when the shared defaults allow all tools.
 
+Previous live results below used earlier addresses. Verify both new names,
+the proxy Web redirect, dynamic registration, browser returns and the
+permitted call separately. The client now targets
+`https://cloudflare-mcp.mcpgateway.test/mcp`.
+
 ## Run with a temporary local profile
 
 Prepare the [private local environment](local-https.md#save-credentials-and-run)
-and use a trusted certificate covering both names. If only the portal name
-works, follow [temporary two-name HTTPS](#temporary-two-name-https) below
-before creating the trial. Free ports 443, 18443 and 38081. Claude Code
+and use a trusted certificate covering both names. For independent staging
+before permanent migration, follow [temporary two-name HTTPS](#temporary-two-name-https)
+below before creating the trial. A retained private installation needs only
+its existing graph and valid credential files for this isolated trial.
+Leave the original project stopped. Free ports 443, 18443 and 38081. Claude Code
 also needs port 37841. Verify that the proxy app has the exact Web
 redirect shown above and that the private service files already exist.
 Use a fresh shell in the checkout, or continue in the same shell after
 the temporary TLS setup. The commands below assume the default private
 paths. Only configuration is copied. The deployment mounts the existing
-secrets read-only.
+secrets read-only. Choose the correct portal copy command before running
+the block. If the private profile uses the former addresses, see below.
 
 ```zsh
 umask 077
@@ -53,13 +61,23 @@ export MCPGATEWAY_SECRET_DIR="$source_profile/secrets"
 mkdir -p "$trial/config"/{backends,portals}
 cp "$source_profile/config/defaults.json" "$trial/config/"
 cp -R "$source_profile/config/policies" "$trial/config/"
-cp "$source_profile/config/portals/atlassian-mcp.json" "$trial/config/portals/"
+cp "$source_profile/config/portals/cloudflare-mcp.json" "$trial/config/portals/"
 cp config/examples/cloudflare/cloudflare.json "$trial/config/backends/"
 ```
 
-Edit only the copies in the trial. Set `"callbackOrigin": "https://auth.mcpkoskino.test"`
+If the private installation still uses the former addresses, **replace**
+the portal copy command with the following one. This is a new, isolated
+trial. Do not mount the retained database or edit the private graph.
+
+```zsh
+cp "$source_profile/config/portals/atlassian-mcp.json" "$trial/config/portals/cloudflare-mcp.json"
+```
+
+Edit only the copies in the trial. In the copied portal set `id` to
+`cloudflare-mcp`, `hosts` to `["cloudflare-mcp.mcpgateway.test"]` and
+`origin` to `https://cloudflare-mcp.mcpgateway.test`. Set `"callbackOrigin": "https://auth.mcpgateway.test"`
 in `$trial/config/defaults.json` and `"backends": ["cloudflare"]` in
-`$trial/config/portals/atlassian-mcp.json`. Keep the original policy and
+`$trial/config/portals/cloudflare-mcp.json`. Keep the original policy and
 client registrations. Check the [public loopback redirects](client-verification.md#prepare-a-live-run).
 Confirm that the effective session and storage caps are both 24 hours for
 the refresh check. Run each step after the previous succeeds.
@@ -140,7 +158,7 @@ five minutes. Start a fresh login for that client if necessary.
    the original portal credential. A portal 401 means the check is incomplete.
 5. Run `python3 tests/https/cloudflare.py --client-id python --check disconnect`.
    Reconnect and verify the list. Stay signed in, open
-   [Connections](https://atlassian-mcp.mcpkoskino.test/connections) in the same
+   [Connections](https://cloudflare-mcp.mcpgateway.test/connections) in the same
    browser and sign into Entra if prompted. Open **Disconnect** on
    `cloudflare/default` and review the affected portals and clients.
    Only the trial's `oauth:python` client should have access.
@@ -192,7 +210,7 @@ Only after success, the user can run these in the same shell.
 
 ```zsh
 MCPGATEWAY_HOME_DIR="$tls_trial" scripts/mac_client.py install
-export MCPGATEWAY_TLS_DIR="$tls_trial/atlassian-mcp"
+export MCPGATEWAY_TLS_DIR="$tls_trial/cloudflare-mcp"
 ```
 
 The installer reuses matching loopback entries, tags any missing ones
@@ -216,18 +234,24 @@ installation. Never print private configuration or certificate material.
 
 ### Resume a staged trial
 
+Use this only for projects **already migrated** to the new names and
+matching leaf. For an older isolated root such as `~/.mcpgateway-https`,
+leave it intact and use a fresh temporary installation above, or follow
+[the retained cutover](local-https.md#change-the-local-addresses)
+with that root selected. Never reuse old registrations as evidence.
+
 The two-name leaf lasts 30 days. Stopping the controlled project leaves
 its files available for reuse. If a separate installation and two private
 projects were already prepared, retain those directories and project IDs.
 For example, with installation `~/.mcpgateway-https` and projects
-`m14/default` and `m14/short` under it, use a fresh terminal in the checkout.
+`trials/default` and `trials/short` under it, use a fresh terminal in the checkout.
 Check the paths first. Do not repeat `new-project`.
 
 ```zsh
 tls_trial="$HOME/.mcpgateway-https"
 installation="$(scripts/local_https.py home)" || exit 1
-export MCPGATEWAY_TLS_DIR="$tls_trial/atlassian-mcp"
-export MCPGATEWAY_LOCAL_DIR="$tls_trial/m14/default"
+export MCPGATEWAY_TLS_DIR="$tls_trial/cloudflare-mcp"
+export MCPGATEWAY_LOCAL_DIR="$tls_trial/trials/default"
 export MCPGATEWAY_CONFIG_DIR="$MCPGATEWAY_LOCAL_DIR/config"
 export MCPGATEWAY_SECRET_DIR="$installation/environments/local/secrets"
 scripts/local_https.py validate
@@ -237,7 +261,7 @@ Install the certificate once with the scoped command above if needed.
 Verify both names and the intended project before `scripts/local_https.py up --deployment`.
 Start the relay and check readiness. Complete [supervised acceptance](#supervised-acceptance)
 for that project and stop the relay before teardown. For the second project
-repeat the setup with `m14/short` in place of `m14/default`. Keep the old
+repeat the setup with `trials/short` in place of `trials/default`. Keep the old
 installation separate. Use the same `tls_trial` override for removal before
 moving or renewing the staged certificate.
 

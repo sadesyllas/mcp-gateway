@@ -88,7 +88,7 @@ public sealed partial class OAuthTests
                 if (valid)
                 {
                     var next = callback.Headers.Location!.AbsoluteUri;
-                    Assert.Matches("^https://atlassian-mcp[.]mcpkoskino[.]test/backend/resume[?]handoff=[a-zA-Z0-9_-]{43}$", next);
+                    Assert.Matches("^https://cloudflare-mcp[.]mcpgateway[.]test/backend/resume[?]handoff=[a-zA-Z0-9_-]{43}$", next);
                     using var resume = await Hop(a, next, tab.Portal);
                     using var page = await Receipt(b, resume, tab.Portal);
                     var html = await page.Content.ReadAsStringAsync(Ct);
@@ -375,7 +375,7 @@ public sealed partial class OAuthTests
             b["id"] = "other";
             b["code"] = "other";
         });
-        graph.Edit("portals/atlassian-mcp", p => p["backends"]!.AsArray().Add("other"));
+        graph.Edit("portals/cloudflare-mcp", p => p["backends"]!.AsArray().Add("other"));
         await using var left = await StartAsync(graph, provider);
         await using var right = await StartAsync(graph, provider);
         using var oauth = new IndependentProvider();

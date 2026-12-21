@@ -36,7 +36,7 @@ public sealed partial class OAuthTests
                     b["settings"]!["maxSessionTime"] = "08:00:00";
             });
         }
-        graph.Edit("portals/atlassian-mcp", p =>
+        graph.Edit("portals/cloudflare-mcp", p =>
         {
             var clients = p["oauth"]!["clients"]!.AsArray();
             var another = clients[0]!.DeepClone();
@@ -106,7 +106,7 @@ public sealed partial class OAuthTests
     {
         SharedGraph();
         graph.Edit("backends/alpha", b => b["settings"]!["allow"] = new JsonArray("search", "read"));
-        graph.Edit("portals/atlassian-mcp", p => p["backends"]![0] = JsonNode.Parse("""{"backend":"alpha","deny":["read"]}"""));
+        graph.Edit("portals/cloudflare-mcp", p => p["backends"]![0] = JsonNode.Parse("""{"backend":"alpha","deny":["read"]}"""));
         graph.Edit("portals/west", p => p["backends"]![0] = JsonNode.Parse("""{"backend":"alpha","connection":"west","prefix":"west","allow":["read"]}"""));
         await using var target = new WireBackend { Tools = WireBackend.ToolData("search", "read") };
         await target.StartAsync();
@@ -134,7 +134,7 @@ public sealed partial class OAuthTests
         var otherUser = Guid.NewGuid().ToString();
         var grants = right.Services.GetRequiredService<IGrantStore>();
         IBackendGrant GrantFor(string backend, string client = Client) =>
-            grants.Open("atlassian-mcp", backend, SearchCaller(client));
+            grants.Open("cloudflare-mcp", backend, SearchCaller(client));
 
         async Task<string> Login(IPage tab, string client, string label, string[] actions, string origin = Origin)
         {

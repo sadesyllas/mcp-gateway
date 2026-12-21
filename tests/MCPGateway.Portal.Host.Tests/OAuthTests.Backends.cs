@@ -12,7 +12,7 @@ public sealed partial class OAuthTests
         var direct = provider.AccessToken!;
         var exchanges = provider.Exchanges;
         WireBackend.Relay(graph);
-        graph.Edit("portals/atlassian-mcp", p => p["backends"] = new JsonArray("search", "issues"));
+        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = new JsonArray("search", "issues"));
         graph.UseIssueHeaders();
         await using var target = new WireBackend();
         await using var other = new WireBackend();
@@ -68,7 +68,7 @@ public sealed partial class OAuthTests
     public async Task CatalogDegradationNoticeOnlyFollowsOperationalFailures()
     {
         var reference = await Redeem(first, await Code());
-        graph.Edit("portals/atlassian-mcp", p => p["backends"] = new JsonArray("search"));
+        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = new JsonArray("search"));
         await using var target = new WireBackend { FailOn = "tools/list", Status = 403 };
         await target.StartAsync();
         await using var portal = await StartAsync(graph, provider);
@@ -99,7 +99,7 @@ public sealed partial class OAuthTests
     {
         var reference = await Redeem(first, await Code());
         var direct = provider.AccessToken!;
-        graph.Edit("portals/atlassian-mcp", p => p["backends"] = new JsonArray("search"));
+        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = new JsonArray("search"));
         graph.Edit("backends/search", f => f["settings"]!["allowAll"] = true);
         await using var target = new WireBackend { Tools = WireBackend.ToolData(Enumerable.Range(0, 101).Select(i => $"item{i:D3}")) };
         await target.StartAsync();

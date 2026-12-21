@@ -146,7 +146,7 @@ def smoke(root):
     controlled = snapshot(fixture)
     graph, credentials = root / "inputs", root / "files"
     shutil.copytree(fixture / "config", graph)
-    portal = graph / "portals/atlassian-mcp.json"
+    portal = graph / "portals/cloudflare-mcp.json"
     portal.write_text(portal.read_text().replace("proxy_secret", PROXY))
     env = dict(os.environ, MCPGATEWAY_LOCAL_DIR=str(deployment), MCPGATEWAY_TLS_DIR=str(fixture),
                MCPGATEWAY_CONFIG_DIR=str(graph), MCPGATEWAY_SECRET_DIR=str(credentials))

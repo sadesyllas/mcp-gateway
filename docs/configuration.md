@@ -63,7 +63,7 @@ They require no live tenant, provider account or running database.
   certificates with private keys in `oauth_signing.pfx` and `oauth_encryption.pfx`.
 - To try one standalone backend, copy [cloudflare.json](../config/examples/cloudflare/cloudflare.json)
   or [atlassian.json](../config/examples/atlassian/atlassian.json) into the local
-  graph's `backends/`. In `portals/atlassian-mcp.json`, change `backends` to
+  graph's `backends/`. In `portals/cloudflare-mcp.json`, change `backends` to
   `["cloudflare"]` or `["atlassian"]` respectively. The tests validate each
   combination separately with the local synthetic secrets.
 
@@ -197,7 +197,7 @@ Follow [Microsoft's MCP API registration guidance](https://learn.microsoft.com/e
 Configure **v2 access tokens** on the API. List the API application GUID in
 `apiAudiences`. This GUID is the trusted JWT audience. The Application ID
 URI qualifies Entra scopes and can differ from the portal's MCP URL.
-For the [local example](../config/examples/local/portals/atlassian-mcp.json)
+For the [local example](../config/examples/local/portals/cloudflare-mcp.json)
 it is `api://<API-app-guid>`. An interactive portal must use the same
 identifier for [proxy sign-in](interactive.md#entra-setup). Use separate registrations when
 the same access token must never work on two portals.
@@ -407,7 +407,7 @@ named `portal-vault` authorized to read the portal's KV path.
    oc create configmap mcpgateway-graph-v1 \
      --from-file="$graph/defaults.json" \
      --from-file="$graph/policies/local.json" \
-     --from-file="$graph/portals/atlassian-mcp.json" \
+     --from-file="$graph/portals/cloudflare-mcp.json" \
      --from-literal=empty=
    ```
 

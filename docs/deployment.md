@@ -27,12 +27,12 @@ A single unprivileged portal starts first and migrates both stores. Validation
 prints two [Cloudflare returns](cloudflare.md), the graph fingerprint and
 `MCPGateway configuration valid`. The probe verifies both TLS names without
 installing host trust. It uses the canonical resource
-`https://atlassian-mcp.mcpkoskino.test/mcp`, supplies the numeric loopback
+`https://cloudflare-mcp.mcpgateway.test/mcp`, supplies the numeric loopback
 client redirect `http://127.0.0.1:38081/return` and follows the one-use return
 to portal confirmation. It stops before Entra. The two portal containers
 should both become healthy.
 
-The [portal file](../deploy/graph/portals/atlassian-mcp.json) maps the same
+The [portal file](../deploy/graph/portals/cloudflare-mcp.json) maps the same
 [Cloudflare definition](../config/examples/cloudflare/cloudflare.json) twice.
 The default connection exposes the permitted `cf` tools. The independent
 `work` connection exposes only `office__docs`. Edit the example in a working
@@ -130,10 +130,10 @@ matching public leaf, preserving the original HTTPS URLs, Host and SNI.
 
 ```sh
 lsof -nP -iTCP:18443 -sTCP:LISTEN
-host=atlassian-mcp.mcpkoskino.test
+host=cloudflare-mcp.mcpgateway.test
 curl -q --noproxy '*' --cacert "$MCPGATEWAY_TLS_DIR/portal.crt" \
   --connect-to "$host:443:127.0.0.1:18443" --max-time 10 -fsS "https://$host/health/ready"
-host=auth.mcpkoskino.test
+host=auth.mcpgateway.test
 curl -q --noproxy '*' --cacert "$MCPGATEWAY_TLS_DIR/portal.crt" \
   --connect-to "$host:443:127.0.0.1:18443" --max-time 10 -sS -o /dev/null -w '%{http_code}\n' "https://$host/signin-entra"
 ```
@@ -205,7 +205,7 @@ readiness. Do not relax permissions to repair a projection.
 Configure both DNS records to the designated router and ensure its default
 certificate covers **both** authorities. Replace both Route hosts and graph
 origins together for production. Register the exact proxy Web redirect
-`https://auth.mcpkoskino.test/signin-entra` for the local example. In the
+`https://auth.mcpgateway.test/signin-entra` for the local example. In the
 production registration use the configured callback host. The Cloudflare
 return on that same host is `/signin-backend` when response `iss` is
 advertised, otherwise use the exact issuer-specific suffix from

@@ -15,7 +15,7 @@ for its separate redirect requirements and verification history.
 2. Copy the [local graph](../config/examples/local) outside the checkout.
    Replace the synthetic IDs, API audience, proxy registration, secret
    reference and policy using [Entra setup](interactive.md#entra-setup).
-   Register exactly `https://auth.mcpkoskino.test/signin-entra` as a Web
+   Register exactly `https://auth.mcpgateway.test/signin-entra` as a Web
    redirect on the proxy. Register [client redirects](#prepare-a-live-run)
    separately on the portal. For a different deployment, choose a trusted
    [return origin](interactive.md#shared-entra-return) and configure its DNS,

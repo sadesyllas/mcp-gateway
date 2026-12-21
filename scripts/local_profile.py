@@ -35,13 +35,16 @@ if HOME is None:
     HOME = PREVIOUS if os.path.lexists(PREVIOUS) else CURRENT
 if not HOME.is_absolute() or ".." in HOME.parts or HOME.is_symlink():
     raise SystemExit("Use an absolute installation directory without symlinks.")
-LOCAL = HOME / "atlassian-mcp"
+PORTAL = "cloudflare-mcp"
+PRIOR_PORTAL = "atlassian-mcp"
+LOCAL = HOME / PORTAL
+PRIOR_LOCAL = HOME / PRIOR_PORTAL
 LEGACY = HOME / "atlassian-mcp-live"
 DEPLOYMENT = setting("LOCAL", HOME / "environments/local")
 CONFIG = setting("CONFIG", DEPLOYMENT / "config")
 SECRETS = setting("SECRET", DEPLOYMENT / "secrets")
 CLIENT = DEPLOYMENT / "client-secrets"
-TLS = setting("TLS", LOCAL)
+TLS = setting("TLS", PRIOR_LOCAL if os.path.lexists(PRIOR_LOCAL) else LOCAL)
 
 
 def require_home(private=False):
@@ -72,18 +75,21 @@ def overlaps(a, b):
 def controlled_profiles():
     # Explicit private paths can select the new installation even when the
     # fallback HOME points at the old one. Include both candidates in that case.
-    profiles = {LOCAL, TLS}
+    profiles = {LOCAL, PRIOR_LOCAL, TLS}
     for root in (CURRENT, PREVIOUS):
         if AMBIGUOUS or any(overlaps(root, path) for path in (DEPLOYMENT, CONFIG, SECRETS)):
-            profiles.add(root / "atlassian-mcp")
+            profiles.update((root / PORTAL, root / PRIOR_PORTAL))
     return profiles
 
 
 def check_profile_roots():
-    if LOCAL.is_symlink() or overlaps(LOCAL, ROOT):
+    if os.path.lexists(LOCAL) and os.path.lexists(PRIOR_LOCAL):
+        raise SystemExit("Both controlled profiles exist. Resolve the conflict before continuing.")
+    if any(path.is_symlink() or overlaps(path, ROOT) for path in (LOCAL, PRIOR_LOCAL)):
         raise SystemExit("Local files must be outside the checkout.")
     for home in {HOME, CURRENT, PREVIOUS}:
-        if any(overlaps(home / "atlassian-mcp", path) for path in (DEPLOYMENT, CONFIG, SECRETS)):
+        if any(overlaps(home / name, path) for name in (PORTAL, PRIOR_PORTAL)
+               for path in (DEPLOYMENT, CONFIG, SECRETS)):
             raise SystemExit("Controlled and private profiles must be separate.")
     sources = (DEPLOYMENT, CONFIG, SECRETS, TLS)
     if all(any(overlaps(root, path) for path in sources) for root in (CURRENT, PREVIOUS)):

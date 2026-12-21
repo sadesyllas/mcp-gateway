@@ -4,6 +4,7 @@
 import hashlib
 from pathlib import Path
 import ssl
+import shutil
 import socket
 import subprocess
 import sys
@@ -76,8 +77,7 @@ class MacClientTests(unittest.TestCase):
     def test_stale_or_unrelated_bundle_fails_before_launch_or_trust(self):
         self.simulate_keychain()
         graph = self.folder / "config"
-        graph.mkdir()
-        (graph / "defaults.json").write_text('{"version":1,"callbackOrigin":"https://' + CALLBACK + '"}')
+        shutil.copytree(local_https.ROOT / "config/examples/local", graph)
         bundle = self.folder / "portal.pfx"
         correct = bundle.read_bytes()
         for names in ((HOST,), (HOST, CALLBACK)):
@@ -96,6 +96,48 @@ class MacClientTests(unittest.TestCase):
                 self.assertEqual(before, {p: p.read_bytes() for p in self.folder.rglob("*") if p.is_file()})
         bundle.write_bytes(correct)
         local_https.check_return(graph, self.folder)
+
+    def test_mismatched_trust_marker_blocks_install_before_any_change(self):
+        self.simulate_keychain()
+        shutil.copytree(local_https.ROOT / "config/examples/local", self.folder / "config")
+        (self.folder / "trusted").write_text(self.other)
+        with patch.object(mac_client, "mapping") as mapping, patch.object(local_https, "compose") as compose:
+            with self.assertRaisesRegex(SystemExit, "Certificate changed"):
+                mac_client.configure(self.folder, True)
+            with self.assertRaisesRegex(SystemExit, "Certificate changed"):
+                local_https.up(self.folder)
+            mapping.assert_not_called()
+            compose.assert_not_called()
+        self.assertEqual(self.entries, {self.other})
+
+    def test_previous_removal_never_touches_current_or_unmarked_entries(self):
+        names = local_https.PREVIOUS_NAMES
+        with patch.object(local_https, "NAMES", names):
+            self.simulate_keychain()
+        marker = self.folder / "trusted"
+        marker.write_text("wrong")
+        self.entries.add(self.digest)
+        identity = (self.folder / "project").read_text()
+        retained = self.original + f"127.0.0.1 {HOST} # {identity}\n127.0.0.1 {names[0]} # other\n".encode()
+        before = retained + "".join(f"127.0.0.1 {name} # {identity}\n" for name in names).encode()
+        self.hosts.write_bytes(before)
+        security = mac_client.run
+
+        def simulated(*args, **kwargs):
+            if args[0] == "security":
+                return security(*args, **kwargs)
+            return subprocess.run(args[args.index("/usr/bin/sed"):], check=True, **kwargs)
+
+        with patch.object(mac_client, "HOSTS", self.hosts), patch.object(mac_client, "run", simulated):
+            for install in (True, False):
+                with self.assertRaises(SystemExit):
+                    mac_client.configure(self.folder, install, previous=True)
+                self.assertEqual(self.hosts.read_bytes(), before)
+            marker.write_text(self.digest)
+            for _ in range(2):
+                mac_client.configure(self.folder, False, previous=True)
+                self.assertEqual(self.entries, {self.other})
+                self.assertEqual(self.hosts.read_bytes(), retained)
 
     def test_failed_ssh_exit_never_unlinks_a_live_listener(self):
         path = self.folder / "tunnel.sock"

@@ -12,7 +12,7 @@ public sealed partial class OAuthTests
     public async Task NamedConnectionsShareCredentialsOnlyAfterConsentAndRotateOnceAcrossPortals()
     {
         SharedBackends();
-        graph.Edit("portals/atlassian-mcp", p => p["backends"] = JsonNode.Parse("""
+        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = JsonNode.Parse("""
             ["search", {"backend":"search","connection":"work","prefix":"team","allow":["search"]}]
             """));
         graph.Edit("portals/west", p => p["backends"] = JsonNode.Parse("""

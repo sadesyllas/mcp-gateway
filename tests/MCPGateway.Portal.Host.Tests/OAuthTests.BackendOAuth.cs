@@ -223,7 +223,7 @@ public sealed partial class OAuthTests
 
     private void BackendGraph()
     {
-        graph.Edit("portals/atlassian-mcp", p => p["backends"] = new JsonArray("search"));
+        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = new JsonArray("search"));
         graph.Edit("backends/search", b =>
         {
             b["endpoint"] = BackendResource;
@@ -238,7 +238,7 @@ public sealed partial class OAuthTests
     }
 
     private IBackendGrant SearchGrant(WebApplication app, string? client = Client) =>
-        app.Services.GetRequiredService<IGrantStore>().Open("atlassian-mcp", "search", SearchCaller(client));
+        app.Services.GetRequiredService<IGrantStore>().Open("cloudflare-mcp", "search", SearchCaller(client));
 
     private CallerContext SearchCaller(string? client = Client) => grantCaller with
     {
@@ -431,7 +431,7 @@ public sealed partial class OAuthTests
                         fault == "tenant" ? Guid.NewGuid() : Guid.Parse(Tenant),
                         fault == "user" ? Guid.NewGuid() : Guid.Parse(provider.UserId));
                     var switched = app.Services.GetRequiredService<IDataProtectionProvider>()
-                        .CreateProtector("portal-user-v1", "atlassian-mcp").Protect(JsonSerializer.Serialize(identity));
+                        .CreateProtector("portal-user-v1", "cloudflare-mcp").Protect(JsonSerializer.Serialize(identity));
                     cookies = Regex.Replace(cookies, "__Host-portal-user=[^;]+", "__Host-portal-user=" + switched);
                     break;
                 case "expired":
@@ -458,7 +458,7 @@ public sealed partial class OAuthTests
     {
         graph.Edit("defaults", d => d["settings"]!["allowAll"] = true);
         File.Copy(Path.Combine(graph.Root, "atlassian/atlassian.json"), Path.Combine(graph.Root, "backends/atlassian.json"));
-        graph.Edit("portals/atlassian-mcp", p => p["backends"] = new JsonArray("atlassian"));
+        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = new JsonArray("atlassian"));
         Assert.Equal(0, await Program.Main(["--validate", .. graph.Arguments]));
         var backend = Assert.Single(graph.Load().Portals[Host].Backends);
         Assert.Equal("https://mcp.atlassian.com/v2/mcp", backend.Endpoint.AbsoluteUri);

@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 sys.dont_write_bytecode = True
 from smoke import HOST, ORIGIN, encode
-from local_https import TLS
+from local_https import CONFIG, TLS, check_paths, check_profile_roots, check_return, require_home
 
 VERSION = "2026-07-28"
 RESOURCE = ORIGIN + "/mcp"
@@ -149,6 +149,11 @@ def run(verify, description, *, checks=None):
     if checks:
         parser.add_argument("--check", choices=checks, default="call")
     args = parser.parse_args()
+    # Fail before prompting for login if the selected trial is stale or ambiguous.
+    require_home(private=True)
+    check_profile_roots()
+    check_paths()
+    check_return(CONFIG, TLS)
     try:
         redemption = authorize(args.client_id, ready=lambda message: print(message, flush=True))
         verify(redemption, **({"mode": args.check} if checks else {}))

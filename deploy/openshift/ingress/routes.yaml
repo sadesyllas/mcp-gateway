@@ -12,7 +12,7 @@ kind: Route
 metadata:
   name: mcpgateway
 spec:
-  host: atlassian-mcp.mcpkoskino.test
+  host: cloudflare-mcp.mcpgateway.test
   to: {kind: Service, name: mcpgateway}
   port: {targetPort: http}
 ---
@@ -21,6 +21,6 @@ kind: Route
 metadata:
   name: mcpgateway-callback
 spec:
-  host: auth.mcpkoskino.test
+  host: auth.mcpgateway.test
   to: {kind: Service, name: mcpgateway}
   port: {targetPort: http}

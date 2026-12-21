@@ -337,7 +337,7 @@ public sealed partial class OAuthTests
         pair.StallUntil(release, invalid);
         var owner = Call(pair.A, pair.Reference);
         await pair.Entered.Task.WaitAsync(TimeSpan.FromSeconds(4), Ct);
-        var other = pair.Right.Services.GetRequiredService<IGrantStore>().Open("atlassian-mcp", "search", grantCaller);
+        var other = pair.Right.Services.GetRequiredService<IGrantStore>().Open("cloudflare-mcp", "search", grantCaller);
         await Replace(other).WaitAsync(TimeSpan.FromSeconds(2), Ct);
         var grant = pair.Grant;
         Assert.True((await grant.ReadAsync(Ct))!.RefreshPending);

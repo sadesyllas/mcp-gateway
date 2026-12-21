@@ -58,7 +58,7 @@ public sealed partial class OAuthTests
         var bearer = relay ? reference : provider.AccessToken!;
         if (relay)
             WireBackend.Relay(graph);
-        graph.Edit("portals/atlassian-mcp", p => p["backends"] = new JsonArray("search"));
+        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = new JsonArray("search"));
         await using var target = new WireBackend
         {
             Reply = (m, n) => m.Method != "tools/call" ? null : n switch
@@ -105,7 +105,7 @@ public sealed partial class OAuthTests
         Assert.Equal("seeded-next", (string?)args[3]["requestState"]);
     }
 
-    private void EnableForms() => graph.Edit("portals/atlassian-mcp", p => p["backends"] = new JsonArray("search"));
+    private void EnableForms() => graph.Edit("portals/cloudflare-mcp", p => p["backends"] = new JsonArray("search"));
 
     private static string? AskOnce(WireBackend.Message m, int _) =>
         m.Method == "tools/call" && m.Body["params"]!["inputResponses"] == null ? Prompt(1, "seeded-state") : null;
@@ -168,7 +168,7 @@ public sealed partial class OAuthTests
         var same = Path.Combine(graph.Root, "backends/same.json");
         File.Move(search, same);
         graph.Edit("backends/same", b => b["id"] = "same");
-        foreach (var portal in new[] { "atlassian-mcp", "east", "west" })
+        foreach (var portal in new[] { "cloudflare-mcp", "east", "west" })
             graph.Edit($"portals/{portal}", p => p["backends"] = new JsonArray("same"));
         await Changed("same");
         Assert.Equal(count, target.Messages.Count);

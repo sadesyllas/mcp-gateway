@@ -67,7 +67,7 @@ public sealed partial class OAuthTests
             await List(first, tokens[0], HttpStatusCode.OK);
             await List(first, reference, HttpStatusCode.OK);
 
-            var jwt = one.Services.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>().Get("DirectEntra:atlassian-mcp");
+            var jwt = one.Services.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>().Get("DirectEntra:cloudflare-mcp");
             jwt.ConfigurationManager = new WaitingConfiguration(provider.Configuration(), entra);
             direct = tokens.Select(token => List(first, token, HttpStatusCode.OK)).ToArray();
             await entra.FullAsync();
@@ -142,7 +142,7 @@ public sealed partial class OAuthTests
         Assert.Equal(1, oauth.Exchanges);
 
         await portal.StopAsync(Ct);
-        var context = Context("/signin-entra/atlassian-mcp");
+        var context = Context("/signin-entra/cloudflare-mcp");
         context.Request.QueryString = new("?code=seeded-code&state=seeded-state");
         await gate.AdmitAsync(context, _ => throw new InvalidOperationException());
         Assert.Equal(503, context.Response.StatusCode);

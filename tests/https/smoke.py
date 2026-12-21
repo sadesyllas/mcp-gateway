@@ -7,7 +7,9 @@ import http.client
 import json
 import os
 from pathlib import Path
+import re
 import secrets
+import shutil
 import socket
 import ssl
 import subprocess
@@ -18,7 +20,9 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from local_https import CALLBACK, HOST, LOCAL, OPENSSL, ROOT, compose, down, prepare, run, up
+from local_https import (CALLBACK, HOST, LOCAL, OPENSSL, PORTAL, PREVIOUS_NAMES, PRIOR_PORTAL, ROOT,
+                         check_mount, check_profile_roots, check_return, compose, down, prepare,
+                         require_home, run, up)
 
 ORIGIN = "https://" + HOST
 SHARED = "https://" + CALLBACK
@@ -72,6 +76,9 @@ def check(folder):
     forged = {"X-Forwarded-Host": HOST, "X-Forwarded-Proto": "https"}
     request(metadata, 404, {"Host": "invalid.example.org", **forged})
     request(metadata, 403, {"Origin": "https://invalid.example.org", **forged})
+    for previous in PREVIOUS_NAMES:
+        request(metadata, 404, {"Host": previous})
+        request(metadata, 403, {"Origin": "https://" + previous})
     for path in (metadata, metadata + "/mcp"):
         data = json.loads(request(path, headers={"X-Forwarded-Host": "invalid.example.org",
                                                  "X-Forwarded-Proto": "http"})[1])
@@ -140,16 +147,73 @@ def leave_stale_socket(folder):
         control.bind(str(folder / "tunnel.sock"))
 
 
+def retained(folder):
+    """Exercise a controlled cutover using the existing volume, project and keys."""
+    root = folder.parent
+    env = dict(os.environ, MCPGATEWAY_HOME_DIR=str(root))
+
+    def local(action, *args):
+        return run(ROOT / "scripts/local_https.py", action, "--controlled", *args,
+                   env=env, capture_output=True, text=True).stdout
+
+    def field(output, name):
+        return re.search(r"^" + name + " ([A-F0-9]{64})$", output, re.M)[1]
+
+    def database():
+        result = compose(folder, "exec", "-T", "postgres", "psql", "-XAt", "-U", "postgres",
+                         "-c", 'SELECT "Id" FROM "DataProtectionKeys" ORDER BY 1', capture_output=True)
+        assert result.stdout.strip()
+        return result.stdout
+
+    local("drain")
+    keys = database()
+    graph = folder / "config"
+    source = root / "intended"
+    shutil.copytree(graph, source)
+    current = graph / "portals" / (PORTAL + ".json")
+    old = current.with_name(PRIOR_PORTAL + ".json")
+    current.rename(old)
+    old.write_text(old.read_text().replace(HOST, PREVIOUS_NAMES[0]).replace(PORTAL, PRIOR_PORTAL))
+    defaults = graph / "defaults.json"
+    defaults.write_text(defaults.read_text().replace(CALLBACK, PREVIOUS_NAMES[1]))
+
+    # Simulate the prior graph on this primary with the standalone host.
+    def host(*args):
+        return compose(folder, "run", "--no-deps", "--rm", "-T", "portal", *args,
+                       capture_output=True, text=True).stdout
+
+    previous = field(host("--validate"), "Graph")
+    plan = host("--cleanup-preview", previous)
+    host("--cleanup-apply", previous, field(plan, "Receipt"))
+    expected = field(local("validate", "--source", source), "Graph")
+    assert previous != expected
+    try:
+        local("cleanup-preview", "--expected", expected)
+    except subprocess.CalledProcessError:
+        pass
+    else:
+        raise AssertionError("Previous deployment must fail local validation.")
+    graph.rename(root / "previous")
+    shutil.copytree(source, graph)
+    preview = local("cleanup-preview", "--expected", expected)
+    receipt = field(preview, "Receipt")
+    local("cleanup-apply", "--expected", expected, "--receipt", receipt)
+    after = local("cleanup-preview", "--expected", expected)
+    assert field(after, "Receipt") != receipt
+    assert keys == database()
+
+
 def smoke():
     hosts = Path("/etc/hosts").read_bytes()
     with tempfile.TemporaryDirectory(dir=Path.home()) as private:
-        folder = Path(private) / "fixture"
+        folder = Path(private) / PORTAL
         prepare(folder)
         # Exercise the stored ID format and marker retained on a renamed installation.
         project = folder / "project"
         project.write_text(project.read_text().replace("mcpgateway-", "mcpkoskino-"))
         original = project.read_bytes()
-        (folder / "trusted").write_text("synthetic-marker")
+        marker = hashlib.sha256(ssl.PEM_cert_to_DER_cert((folder / "portal.crt").read_text())).hexdigest().upper()
+        (folder / "trusted").write_text(marker)
         for cycle in range(2):
             if cycle:
                 leave_stale_socket(folder)
@@ -164,10 +228,11 @@ def smoke():
                                    '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}}{{end}}{{end}}',
                                    database, stdout=subprocess.PIPE).stdout.strip()
                     before = volume()
+                    retained(folder)
                     up(folder)
                     assert before and before == volume()
                     assert project.read_bytes() == original
-                    assert (folder / "trusted").read_text() == "synthetic-marker"
+                    assert (folder / "trusted").read_text() == marker
                     check(folder)
             finally:
                 down(folder)
@@ -184,6 +249,10 @@ if __name__ == "__main__":
         raise SystemExit("Assertions must be enabled.")
     os.umask(0o077)
     if sys.argv[1:] == ["--running"]:
+        require_home()
+        check_profile_roots()
+        check_mount(LOCAL / "config")
+        check_return(LOCAL / "config", LOCAL)
         check(LOCAL)
     elif not sys.argv[1:]:
         smoke()

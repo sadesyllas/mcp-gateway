@@ -33,8 +33,8 @@ public sealed class ControlledMetadata : IHostingStartup
 
         builder.ConfigureServices(services =>
         {
-            services.Configure<JwtBearerOptions>("DirectEntra:atlassian-mcp", options => options.ConfigurationManager = config);
-            services.Configure<OpenIdConnectOptions>("EntraSignIn:atlassian-mcp", options => options.ConfigurationManager = config);
+            services.Configure<JwtBearerOptions>("DirectEntra:cloudflare-mcp", options => options.ConfigurationManager = config);
+            services.Configure<OpenIdConnectOptions>("EntraSignIn:cloudflare-mcp", options => options.ConfigurationManager = config);
         });
     }
 }

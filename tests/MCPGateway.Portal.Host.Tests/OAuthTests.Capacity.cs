@@ -18,7 +18,7 @@ public sealed partial class OAuthTests
 
     private void AddFixedBackend()
     {
-        graph.Edit("portals/atlassian-mcp", p => p["backends"] = new JsonArray("issues", "search"));
+        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = new JsonArray("issues", "search"));
         graph.UseIssueHeaders();
         graph.Edit("backends/issues", f => f["settings"]!["allow"] = new JsonArray("search"));
     }

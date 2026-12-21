@@ -1,5 +1,9 @@
 # Upgrade to MCPGateway
 
+For **existing local HTTPS profiles** follow the [address cutover](local-https.md#change-the-local-addresses)
+before startup. The following product-only upgrade describes unchanged
+origins. It does not migrate DNS, registrations or trust.
+
 This rename applies to the version with shared Entra and backend returns
 (M11d). It changes the solution to `MCPGateway.slnx`, the application and
 assembly prefix to `MCPGateway` and the default Compose name to `mcp-gateway`.
@@ -18,8 +22,8 @@ Keep the checkout wherever it is. You can rename its top folder later.
    container breaks the association even if the data still exists.
 2. Keep the existing graph, secrets, TLS and trust markers, Entra tenant and
    application IDs, Application ID URIs, client registrations, resources,
-   hostnames and exact redirects. The two local `mcpkoskino.test` names
-   are registered addresses. Other deployments retain their own domains.
+   hostnames and exact redirects. For a change to the former
+   `mcpkoskino.test` addresses use the separate procedure above.
    Preserve existing OpenShift Secret, ConfigMap, Vault and mount references.
    The new names in the [example](openshift-mounts.yaml) are for fresh installs.
 3. Validate with the [local launcher](local-https.md#select-the-installation)
@@ -79,8 +83,8 @@ command. Never use it to recover a missing ID.
 
 Use `scripts/local_https.py validate` then `scripts/local_https.py up --deployment`
 for the private profile, or `scripts/local_https.py up` for the controlled one.
-Run one profile at a time on port 18443. There is no need to run `migrate`,
-reinstall trust, generate keys or save secrets again. The migration command
+Run one profile at a time on port 18443. On unchanged origins keep the existing
+trust, keys and credentials. The migration command
 is only for [older private profiles](local-https.md#move-an-older-profile).
 Only discard a disposable stack with the corresponding
 [scoped teardown](local-https.md#stop-undo-and-renew).
@@ -126,9 +130,29 @@ For disposal only, run `scripts/compose.py down --volumes --rmi local`
 with the same selection.
 
 The [dated client evidence](client-verification.md) reports names seen by
-earlier binaries. Other legacy spellings in active files are the registered
-local domains and the compatibility identifiers above, their tests and
-upgrade instructions.
+earlier binaries. Other legacy spellings in active files are the
+historical addresses, the optional Atlassian documentation URL, the
+compatibility identifiers above, their tests and upgrade instructions.
+A sole previous controlled folder remains the default private TLS
+source until the move. The private launcher still requires a valid new
+leaf and graph. The old controlled project itself supports drain and
+explicit integration removal only. Its presence prevents automatic
+creation of a parallel controlled project. Both folders together require
+manual resolution. Explicit TLS overrides must pass the same leaf checks.
+
+## Local address verification
+
+The controlled rehearsal started the M15 release at `93a95ff` with an
+isolated synthetic profile. After a Connections request initialized the key
+ring, the test drained the old project, staged a fresh leaf, moved the
+controlled directory, validated the intended source and published the
+renamed graph offline. The stored project ID, PostgreSQL volume, key IDs
+and a probe row survived restart. Both HTTPS names, discovery, the Entra
+challenge and a direct empty catalog passed. The two-replica solution
+tests cover old-session logout, obsolete handoffs, rollback, access on
+unchanged mappings and fresh approval. Mac trust and host-file operations
+were simulated. Neither those tests nor prior results establish
+[live verification on the new addresses](cloudflare.md#run-with-a-temporary-local-profile).
 
 ## Verification
 

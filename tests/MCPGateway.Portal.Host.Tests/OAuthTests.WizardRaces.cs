@@ -220,7 +220,7 @@ public sealed partial class OAuthTests
             target.Attach(right, id);
         }
         foreach (var id in new[] { "alpha", "middle", "beta" })
-            await Replace(left.Services.GetRequiredService<IGrantStore>().Open("atlassian-mcp", id, SearchCaller()));
+            await Replace(left.Services.GetRequiredService<IGrantStore>().Open("cloudflare-mcp", id, SearchCaller()));
         Assert.Equal(3, (await WireBackend.SendAsync(b, original))["result"]!["tools"]!.AsArray().Count);
         var manual = await ManageAsync(a, b);
         Assert.DoesNotContain("Allow this client", manual.Html);

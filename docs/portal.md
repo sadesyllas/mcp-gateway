@@ -144,7 +144,12 @@ dotnet test --solution MCPGateway.slnx -c Release --no-build
 printf '%s\n' "$MCPGATEWAY_CAPTURES"
 ```
 
-Inspect each 1280 and 390 pixel pair. The checks also exercise 320 pixels,
+Inspect each 1280 and 390 pixel pair. Expect `cloudflare-mcp.mcpgateway.test`
+in the portal header and the decision paths. On 21b and 30 also check
+`west.example.org` in the impact list. Screen 22 is the restricted
+`auth.mcpgateway.test` return and must omit the portal name. Compare the
+screens with the interactive examples, including 200% text on 25 and
+the links back to each variant. The checks also exercise 320 pixels,
 long and markup-like provider labels, 200% root text, visible focus,
 keyboard submission, accessible names, touch targets, wrapping, reduced
 motion, disabled scripts, blocked style and image requests, and finite feedback.

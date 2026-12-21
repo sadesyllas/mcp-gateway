@@ -48,7 +48,7 @@ def validate():
     assert graph["immutable"] and graph["metadata"]["name"].startswith("mcpgateway-graph-")
     defaults = json.loads(graph["data"]["defaults.json"])
     assert defaults["trustedProxies"] == ["192.0.2.10"]
-    portal = json.loads(graph["data"]["atlassian-mcp.json"])
+    portal = json.loads(graph["data"]["cloudflare-mcp.json"])
     routes = [item for item in resources if item["kind"] == "Route"]
     assert {"https://" + route["spec"]["host"] for route in routes} == {portal["origin"], defaults["callbackOrigin"]}
     for route in routes:
@@ -81,7 +81,7 @@ def validate():
     for name, kind, source, files in [
         ("graph", "configMap", graph["metadata"]["name"], {
             "defaults.json": "defaults.json", "local.json": "policies/local.json",
-            "atlassian-mcp.json": "portals/atlassian-mcp.json", "cloudflare.json": "backends/cloudflare.json"}),
+            "cloudflare-mcp.json": "portals/cloudflare-mcp.json", "cloudflare.json": "backends/cloudflare.json"}),
         ("credentials", "secret", secret["target"]["name"], {key: key for key in expected})
     ]:
         volume = volumes[name]

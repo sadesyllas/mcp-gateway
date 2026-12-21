@@ -14,8 +14,8 @@ from render import validate
 PROJECT = "mcpgateway-delivery-" + secrets.token_hex(8)
 COMPOSE = ["docker", "compose", "-p", PROJECT, "-f", "compose.yaml", "-f", "compose.disposable.yaml"]
 PSQL = ["exec", "-T", "postgres", "psql", "-XqAt", "-U", "postgres", "-d", "gateway", "-v", "ON_ERROR_STOP=1"]
-HOST = "atlassian-mcp.mcpkoskino.test"
-AUTH = "auth.mcpkoskino.test"
+HOST = "cloudflare-mcp.mcpgateway.test"
+AUTH = "auth.mcpgateway.test"
 
 
 def run(*args, data="", fail=False):
@@ -145,7 +145,7 @@ for root in (Path('/graph'), Path('/files')):
 
 def retire():
     # Add a second interactive portal, then remove it while the first stays assigned.
-    fixture("""p = Path('/graph/portals/atlassian-mcp.json')
+    fixture("""p = Path('/graph/portals/cloudflare-mcp.json')
 other = json.loads(p.read_text())
 other.update(id='west', hosts=['west.example.org'], origin='https://west.example.org')
 p.with_name('west.json').write_text(json.dumps(other))""")
@@ -164,7 +164,7 @@ p.with_name('west.json').write_text(json.dumps(other))""")
     portal("--cleanup-preview", changed, fail=True)
     assert publish(fingerprint())["retiredTokens"] == "1"
     assert sql("""SELECT count(*) FROM "OpenIddictTokens" WHERE "Id" LIKE 'client:%' AND "Status"='valid'""") == "1"
-    fixture("""p = Path('/graph/portals/atlassian-mcp.json')
+    fixture("""p = Path('/graph/portals/cloudflare-mcp.json')
 direct = json.loads(p.read_text())
 del direct['oauth']
 direct['backends'] = []

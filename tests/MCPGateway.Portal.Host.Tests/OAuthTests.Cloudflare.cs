@@ -10,7 +10,7 @@ public sealed partial class OAuthTests
     private void CloudflareGraph(bool offline)
     {
         File.Copy(Path.Combine(graph.Root, "cloudflare/cloudflare.json"), Path.Combine(graph.Root, "backends/cloudflare.json"));
-        graph.Edit("portals/atlassian-mcp", p => p["backends"] = new JsonArray("cloudflare"));
+        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = new JsonArray("cloudflare"));
         if (!offline)
             graph.Edit("backends/cloudflare", b => b["auth"]!["scopes"] = new JsonArray("user:read", "account:read"));
     }

@@ -2,28 +2,26 @@
 """Optional per-user trust and exact hosts entry for the Mac running Colima."""
 
 import argparse
-import hashlib
 import os
 from pathlib import Path
-import ssl
 import subprocess
 import sys
 
 sys.dont_write_bytecode = True
-from local_profile import check_profile_roots, require_home
-from local_https import NAMES, LOCAL, check_certificate, project_id, run
+from local_profile import PRIOR_LOCAL, check_mount, check_profile_roots, require_home
+from local_https import NAMES, PREVIOUS_NAMES, LOCAL, check_certificate, check_return, project_id, run, verified_fingerprint
 
 HOSTS = Path("/etc/hosts")
 KEYCHAIN = Path.home() / "Library/Keychains/login.keychain-db"
 
 
-def mapping(folder, install):
+def mapping(folder, install, names=NAMES):
     # Only an exact line with this private profile's random marker belongs to us.
     data = HOSTS.read_bytes()
     lines = data.decode().splitlines()
     sudo = ["sudo"] if sys.stdin.isatty() else ["sudo", "-n"]
     additions = []
-    for host in NAMES:
+    for host in names:
         entry = f"127.0.0.1 {host} # {project_id(folder)}"
         if install:
             addresses = set()
@@ -48,10 +46,8 @@ def trust(folder, install):
         check_certificate(folder)
     cert = folder / "portal.crt"
     marker = folder / "trusted"
-    digest = hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert.read_text())).hexdigest().upper()
+    digest = verified_fingerprint(folder)
     owned = marker.exists()
-    if owned and marker.read_text() != digest:
-        raise SystemExit("Certificate changed. Preserve the original fingerprint for cleanup.")
     if not owned and not install:
         return
 
@@ -85,18 +81,31 @@ def trust(folder, install):
         run("security", "verify-cert", "-q", "-L", "-p", "ssl", "-n", host, "-c", cert)
 
 
+def configure(folder, install, previous=False):
+    project_id(folder)
+    if install:
+        if previous:
+            raise SystemExit("Previous addresses are supported for removal only.")
+        check_mount(folder / "config")
+        check_return(folder / "config", folder)
+        mapping(folder, True)
+        trust(folder, True)
+    else:
+        # Validate ownership before touching even the exact tagged lines.
+        # A retry is safe if removal stopped after deleting the certificate.
+        trust(folder, False)
+        mapping(folder, False, PREVIOUS_NAMES if previous else NAMES)
+
+
 if __name__ == "__main__":
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["install", "remove"])
-    install = parser.parse_args().action == "install"
+    parser.add_argument("--previous", action="store_true", help="Remove only the previous profile's integration.")
+    args = parser.parse_args()
     require_home()
     check_profile_roots()
-    project_id(LOCAL)
     try:
-        if install:
-            check_certificate(LOCAL)
-        mapping(LOCAL, install)
-        trust(LOCAL, install)
+        configure(PRIOR_LOCAL if args.previous else LOCAL, args.action == "install", args.previous)
     except subprocess.CalledProcessError:
         raise SystemExit("Authorization or verification failed. Run in Terminal, or use remove to undo partial setup.")

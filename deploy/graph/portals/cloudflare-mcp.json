@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "id": "atlassian-mcp",
-  "hosts": ["atlassian-mcp.mcpkoskino.test"],
-  "origin": "https://atlassian-mcp.mcpkoskino.test",
+  "id": "cloudflare-mcp",
+  "hosts": ["cloudflare-mcp.mcpgateway.test"],
+  "origin": "https://cloudflare-mcp.mcpgateway.test",
   "apiAudiences": ["55555555-5555-4555-8555-555555555555"],
   "policy": "local",
   "backends": [

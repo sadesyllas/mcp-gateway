@@ -157,7 +157,7 @@ public sealed partial class OAuthTests
         var code = await Code();
         var retained = await Redeem(first, await Code(Document), Document);
         var generation = await Sql("SELECT generation FROM backend_auth.deployment");
-        graph.Edit("portals/atlassian-mcp", p => p["oauth"]!["clients"]!.AsArray().RemoveAt(0));
+        graph.Edit("portals/cloudflare-mcp", p => p["oauth"]!["clients"]!.AsArray().RemoveAt(0));
         var after = graph.Load();
         Task<(string Receipt, Dictionary<string, long> Counts)> Maintain(string? receipt = null) =>
             Program.MaintainDatabaseAsync(after, graph.Secrets, after.Fingerprint, receipt, Ct);
@@ -186,7 +186,7 @@ public sealed partial class OAuthTests
             await List(client, retained, HttpStatusCode.OK);
         }
 
-        graph.Edit("portals/atlassian-mcp", p => p["oauth"]!["clients"]!.AsArray().Insert(0, new JsonObject
+        graph.Edit("portals/cloudflare-mcp", p => p["oauth"]!["clients"]!.AsArray().Insert(0, new JsonObject
         {
             ["id"] = Client,
             ["registration"] = "preRegistered",
@@ -204,7 +204,7 @@ public sealed partial class OAuthTests
     public async Task CleanupPreservesDirectApprovalWhenSameTextOAuthIdIsRetired()
     {
         BackendGraph();
-        void Rename(string id) => graph.Edit("portals/atlassian-mcp", p => p["oauth"]!["clients"]![0]!["id"] = id);
+        void Rename(string id) => graph.Edit("portals/cloudflare-mcp", p => p["oauth"]!["clients"]![0]!["id"] = id);
         Rename(Proxy);
         await using (var app = await StartAsync(graph, provider))
         {
@@ -227,8 +227,10 @@ public sealed partial class OAuthTests
         Assert.False((await SearchGrant(reattached, Proxy).ReadAsync(Ct))!.Approved);
     }
 
-    [Fact]
-    public async Task CleanupScopePreservesSharedOwnersNamesAndClientsAcrossPortalCutovers()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CleanupScopePreservesSharedOwnersNamesAndClientsAcrossPortalCutovers(bool rename)
     {
         SharedBackends();
         graph.Edit("portals/west", p => p["backends"]!.AsArray().Add(JsonNode.Parse("""
@@ -258,15 +260,27 @@ public sealed partial class OAuthTests
             live = await ConnectGrant(Open(a, user));
             await ConnectGrant(Open(b, other));
             archive = await ConnectGrant(Open(b, user, name: "archive"));
-            var east = Open(a, user, "atlassian-mcp");
+            var east = Open(a, user, "cloudflare-mcp");
             Assert.True(await east.ApproveAsync(live.Generation, Ct));
             Assert.True(await Open(a, user with { OAuthClientId = Document }).ApproveAsync(live.Generation, Ct));
             Assert.NotNull(await east.BeginAsync("browser", "seeded-verifier", Ct));
             Assert.NotNull(await Open(b, other).BeginAsync("browser", "seeded-verifier", Ct));
             Assert.NotNull(await east.TryLeaseAsync(live.Version, TimeSpan.FromMinutes(1), Ct));
         }
-        var original = Path.Combine(graph.Root, "portals/atlassian-mcp.json");
+        var original = Path.Combine(graph.Root, "portals/cloudflare-mcp.json");
         File.Move(original, original + ".away");
+        const string previous = "atlassian-mcp";
+        var alternate = Path.Combine(graph.Root, "portals", previous + ".json");
+        if (rename)
+        {
+            File.Copy(original + ".away", alternate);
+            graph.Edit("portals/" + previous, p =>
+            {
+                p["id"] = previous;
+                p["hosts"] = new JsonArray("atlassian-mcp.mcpkoskino.test");
+                p["origin"] = "https://atlassian-mcp.mcpkoskino.test";
+            });
+        }
         await using (var stale = Program.CreateApplication(["--urls", "http://127.0.0.1:0", .. graph.Arguments]))
             await Assert.ThrowsAsync<InvalidOperationException>(() => stale.StartAsync(Ct));
         Assert.Equal(3L, await Sql("SELECT count(*) FROM backend_auth.named_grants"));
@@ -275,10 +289,21 @@ public sealed partial class OAuthTests
         Assert.Equal(1L, result["obsoleteLogins"]);
         Assert.Equal(0L, result["retiredGrants"]);
         Assert.Equal(1L, await Sql("SELECT count(*) FROM backend_auth.logins"));
+        if (rename)
+        {
+            await using var a = await StartAsync(graph, provider);
+            await using var b = await StartAsync(graph, provider);
+            var connection = Open(a, user, previous);
+            Assert.False((await connection.ReadAsync(Ct))!.Approved);
+            Assert.True((await Open(b, user).ReadAsync(Ct))!.Approved);
+            Assert.True(await connection.ApproveAsync(live.Generation, Ct));
+            Assert.True((await Open(b, user, previous).ReadAsync(Ct))!.Approved);
+            File.Delete(alternate);
+        }
         File.Move(original + ".away", original);
         await using (var restored = await StartAsync(graph, provider))
         {
-            Assert.False((await Open(restored, user, "atlassian-mcp").ReadAsync(Ct))!.Approved);
+            Assert.False((await Open(restored, user, "cloudflare-mcp").ReadAsync(Ct))!.Approved);
             Assert.True((await Open(restored, user).ReadAsync(Ct))!.Approved);
             Assert.False((await Open(restored, user).ReadAsync(Ct))!.RefreshPending);
             Assert.True((await Open(restored, user with { OAuthClientId = Document }).ReadAsync(Ct))!.Approved);
@@ -292,7 +317,7 @@ public sealed partial class OAuthTests
         MapSearch("""["search"]""");
         await using (var restored = await StartAsync(graph, provider))
         {
-            Assert.Null(await Open(restored, user, "atlassian-mcp").ReadAsync(Ct));
+            Assert.Null(await Open(restored, user, "cloudflare-mcp").ReadAsync(Ct));
             Assert.Equal(archive.Generation, (await Open(restored, user, name: "archive").ReadAsync(Ct))!.Generation);
         }
         graph.Edit("portals/west", p => p["backends"] = new JsonArray());
@@ -362,7 +387,7 @@ public sealed partial class OAuthTests
         {
             old = app.Services.GetRequiredService<IMappingRevisions>();
             var primary = SearchGrant(app);
-            var alternate = app.Services.GetRequiredService<IGrantStore>().Open("atlassian-mcp", "search", SearchCaller(), "archive");
+            var alternate = app.Services.GetRequiredService<IGrantStore>().Open("cloudflare-mcp", "search", SearchCaller(), "archive");
             await Replace(primary);
             await Replace(alternate);
             live = (await primary.ReadAsync(Ct))!;
@@ -381,7 +406,7 @@ public sealed partial class OAuthTests
         await RevertRetentionSchemaAsync();
         await using (var upgraded = await StartAsync(graph, provider))
         {
-            Assert.Equal(old.Portal("atlassian-mcp"), upgraded.Services.GetRequiredService<IMappingRevisions>().Portal("atlassian-mcp"));
+            Assert.Equal(old.Portal("cloudflare-mcp"), upgraded.Services.GetRequiredService<IMappingRevisions>().Portal("cloudflare-mcp"));
             Assert.Equal(2L, await Sql("""SELECT count(*) FROM backend_auth.named_grants WHERE "Revision" IS NULL"""));
         }
         EnableForms();
@@ -391,7 +416,7 @@ public sealed partial class OAuthTests
         MapSearch("""["search",{"backend":"search","connection":"archive","prefix":"archive"}]""");
         await using (var original = await StartAsync(graph, provider))
         {
-            var alternate = original.Services.GetRequiredService<IGrantStore>().Open("atlassian-mcp", "search", SearchCaller(), "archive");
+            var alternate = original.Services.GetRequiredService<IGrantStore>().Open("cloudflare-mcp", "search", SearchCaller(), "archive");
             Assert.False((await alternate.ReadAsync(Ct))!.Approved);
         }
         EnableForms();
@@ -486,7 +511,7 @@ public sealed partial class OAuthTests
         await using (var app = await StartAsync(graph, provider))
             await app.Services.GetRequiredService<IBackendRegistrationStore>().GetOrRegisterAsync(key, "binding", null,
                 _ => Task.FromResult("seeded-" + ++calls), Ct);
-        foreach (var id in new[] { "atlassian-mcp", "east", "west" })
+        foreach (var id in new[] { "cloudflare-mcp", "east", "west" })
             graph.Edit("portals/" + id, p => p["backends"] = new JsonArray());
         Assert.Equal(0L, (await PublishAsync(graph))["obsoleteRegistrations"]);
         File.Move(file, file + ".away");

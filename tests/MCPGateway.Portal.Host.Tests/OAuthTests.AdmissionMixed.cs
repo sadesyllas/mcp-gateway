@@ -18,7 +18,7 @@ public sealed partial class OAuthTests
             b["endpoint"] = "https://healthy.example.org/mcp";
             b["auth"]!["issuer"] = "https://healthy.example.org";
         });
-        graph.Edit("portals/atlassian-mcp", p => p["backends"]!.AsArray().Add("healthy"));
+        graph.Edit("portals/cloudflare-mcp", p => p["backends"]!.AsArray().Add("healthy"));
     }
 
     private static async Task AssertRefused(Task<HttpResponseMessage> request)
@@ -106,7 +106,7 @@ public sealed partial class OAuthTests
         await using var transaction = await db.BeginTransactionAsync(Ct);
         if (grantLock)
             await Sql("SELECT 1 FROM backend_auth.named_grants FOR UPDATE");
-        await Replace(app.Services.GetRequiredService<IGrantStore>().Open("atlassian-mcp", "healthy", SearchCaller()));
+        await Replace(app.Services.GetRequiredService<IGrantStore>().Open("cloudflare-mcp", "healthy", SearchCaller()));
         await Independent();
 
         var initial = browserFirst ? 4 : 16;

@@ -16,9 +16,9 @@ public sealed partial class OAuthTests
         ["Engineer"], [Guid.Parse("22222222-2222-4222-8222-222222222222")]);
 
     private IBackendGrant Grant(WebApplication portal) =>
-        portal.Services.GetRequiredService<IGrantStore>().Open("atlassian-mcp", "issues", grantCaller);
+        portal.Services.GetRequiredService<IGrantStore>().Open("cloudflare-mcp", "issues", grantCaller);
 
-    private void EnableGrants() => graph.Edit("portals/atlassian-mcp", p => p["backends"] = new JsonArray("issues"));
+    private void EnableGrants() => graph.Edit("portals/cloudflare-mcp", p => p["backends"] = new JsonArray("issues"));
 
     [Fact]
     public async Task BackendOAuthReplicasShareProtectedRegistrationAndFenceConsent()
@@ -114,7 +114,7 @@ public sealed partial class OAuthTests
         await using var a = await StartAsync(graph, provider, time: clock);
         var other = grantCaller with { Identity = grantCaller.Identity with { ObjectId = Guid.NewGuid() } };
         IBackendGrant Expiring(WebApplication replica) =>
-            replica.Services.GetRequiredService<IGrantStore>().Open("atlassian-mcp", "issues", other);
+            replica.Services.GetRequiredService<IGrantStore>().Open("cloudflare-mcp", "issues", other);
         var shortGrant = Expiring(a);
         var begin = await shortGrant.BeginAsync("browser", "seeded-verifier", Ct);
         var shortLogin = await shortGrant.TakeAsync("browser", begin!, Ct);

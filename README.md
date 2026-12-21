@@ -1,5 +1,10 @@
 # MCPGateway
 
+**Existing local HTTPS installation?** Follow the [local address cutover](docs/local-https.md#change-the-local-addresses)
+before starting either profile. Preserve the existing projects, volume,
+keys and credentials. Change the proxy Web redirect, both trusted names
+and client resource. Sign in again on changed bindings.
+
 Upgrading from MCPKoskino? Follow the [rename guide](docs/rename.md)
 before startup to preserve the existing profile, PostgreSQL volume and sessions.
 **Upgrading any interactive deployment from portal-bound grants requires an
@@ -88,10 +93,10 @@ The portal writes structured audit events and keeps framework request logging
 disabled. See [telemetry](docs/telemetry.md) to enable OTLP logs, traces and
 metrics and configure safe ingress logging.
 
-For an interactive empty catalog at `https://atlassian-mcp.mcpkoskino.test/mcp`,
+For an interactive empty catalog at `https://cloudflare-mcp.mcpgateway.test/mcp`,
 use the [local HTTPS setup on Colima](docs/local-https.md). Its proxy Web
-redirect is `https://auth.mcpkoskino.test/signin-entra`. Follow the
-[upgrade steps](docs/local-https.md#upgrade-a-single-name-installation)
+redirect is `https://auth.mcpgateway.test/signin-entra`. Follow the
+[upgrade steps](docs/local-https.md#change-the-local-addresses)
 before reusing a single-name certificate. For multiple interactive portals,
 configure a [shared Entra return](docs/interactive.md#shared-entra-return)
 in `defaults.json`. The same origin serves [backend OAuth returns](docs/interactive.md#shared-backend-return).

@@ -1,18 +1,18 @@
 # Run the local HTTPS portal on macOS
 
-The [synthetic example](../config/examples/local) serves one portal, `atlassian-mcp`,
+The [synthetic example](../config/examples/local) serves one portal, `cloudflare-mcp`,
 with no backends. Its canonical MCP resource is
-`https://atlassian-mcp.mcpkoskino.test/mcp`. The issuer is
-`https://atlassian-mcp.mcpkoskino.test/` and the Entra web callback is
-`https://auth.mcpkoskino.test/signin-entra`.
-The operator registered this Web redirect on the proxy app. The
+`https://cloudflare-mcp.mcpgateway.test/mcp`. The issuer is
+`https://cloudflare-mcp.mcpgateway.test/` and the Entra web callback is
+`https://auth.mcpgateway.test/signin-entra`.
+Register that exact Web redirect on the proxy app. The
 [supervised trial on 2026-12-20](cloudflare.md#supervised-verification-on-2026-12-20)
-verified live Entra sign-in through it, return to the initiating client
-and authenticated tool listing. The synthetic smoke check below stops
+used earlier addresses. The new origins require their own supervised
+verification. The synthetic smoke check below stops
 before live sign-in. The portal and callback host share a TLS listener
 and have separate browser cookies.
 Backend OAuth uses [separate paths](interactive.md#shared-backend-return)
-on `auth.mcpkoskino.test`. With backend assignments,
+on `auth.mcpgateway.test`. With backend assignments,
 `scripts/local_https.py validate` prints both candidate addresses per
 backend without registering a client or contacting the provider. Select
 the address matching the validated issuer metadata. Before upgrading
@@ -33,34 +33,223 @@ including the older `atlassian-mcp-live/` migration source. When both roots exis
 export `MCPGATEWAY_HOME_DIR` with the intended absolute path. Read the
 [rename guide](rename.md) before upgrading. Keep the same settings for teardown.
 
-## Upgrade a single-name installation
+## Change the local addresses
 
-The launcher requires the public leaf in Kestrel’s passwordless `portal.pfx`
-to match `portal.crt` and cover both names. Validation, startup and Mac
-trust installation reject a single-name leaf or mixed certificate pair.
-Keep the original pair and trust marker together for removal. If files were
-partially replaced, restore the original files from backup before cleanup.
-The launcher also refuses a graph missing the local shared return.
+Use this procedure for the former `atlassian-mcp.mcpkoskino.test` portal,
+`auth.mcpkoskino.test` callback or a single-name leaf. It is separate from
+the [application rename](rename.md). **Never use down, remove containers,
+renew volumes or run new-project on a retained project.** Do each step
+separately. Stop on failure or uncertainty. Keep production domains
+configured independently in the host, with their own routing and TLS.
 
-1. Stop the foreground relay and both projects. Preserve any needed local
-   database data before using `down`, which removes disposable volumes.
-   If Mac integration was installed, run `scripts/mac_client.py remove`
-   while the old fingerprint, certificate and project ID are still in place.
-2. Move the old **controlled** folder `~/.mcpgateway/atlassian-mcp` to an
-   unused private backup location. Leave the private deployment, OAuth
-   certificates and credential files in place. Run `scripts/local_https.py up`
-   to generate the two-name leaf and a fresh controlled project. Run
-   `tests/https/smoke.py --running` and then `scripts/local_https.py down`.
-3. Back up the private graph outside all mounts. Add
-   `"callbackOrigin": "https://auth.mcpkoskino.test"` at the top level
-   of its `defaults.json`. Retain the existing policies, portals, backend
-   assignments and secret references. Check the [Web redirects](interactive.md#shared-entra-return)
-   before starting. The local example uses a single delegated authority.
-   Custom TLS folders must contain the matching `portal.crt` and `portal.pfx`.
-4. Reinstall optional Mac integration only after verifying the fresh profile.
-   For rollback, stop the new projects, remove the new integration first,
-   set the new controlled folder aside and restore the old folder and graph
-   with the corresponding code and registered redirects.
+### Identify and drain
+
+Stop the foreground relay with Ctrl+C. Close ingress, stop automatic
+restarts and drain every writer. In the original shell restore the
+[installation selection](rename.md#https-profiles) and every path override.
+The following example assumes default paths after choosing the installation.
+Use the actual config, secret and TLS sources if overridden. Check the
+controlled root separately if you used a [temporary installation](cloudflare.md#temporary-two-name-https)
+such as `$HOME/.mcpgateway-https`.
+
+```zsh
+umask 077
+installation="$(scripts/local_https.py home)" || exit 1
+controlled="$installation"  # set to the independent HTTPS root if applicable
+private="$installation/environments/local"
+old="$controlled/atlassian-mcp"
+new="$controlled/cloudflare-mcp"
+docker --context colima compose ls -a
+```
+
+For each installed project set `profile` to `"$private"` or `"$old"`.
+Match its ID, containers, read-only mounts and database volume with the
+original inventory. Keep paths and IDs private. A missing project file,
+both controlled directories present, an unexpected primary, or an unknown
+volume requires investigation before proceeding. Never guess which to keep.
+
+```zsh
+project="$(cat "$profile/project")" || exit 1
+docker --context colima ps -a --filter "label=com.docker.compose.project=$project"
+docker --context colima inspect -f '{{range .Mounts}}{{println .Type .Name .Source .Destination}}{{end}}' "$project-postgres-1" "$project-portal-1"
+```
+
+Run the matching drain for each existing stack. Skip absent stacks.
+Keep PostgreSQL running. For a separate controlled root, use a clean shell
+without private directory overrides for the controlled commands.
+
+```zsh
+scripts/local_https.py drain --deployment
+MCPGATEWAY_HOME_DIR="$controlled" scripts/local_https.py drain --controlled
+```
+
+Confirm both tunnels and portal listeners have stopped. Take a consistent
+protected database backup with keys and a filesystem backup of all profiles,
+external mounts, project IDs, original leaf and trust marker **outside every
+mount**. Keep the original release and redirect settings for rollback.
+
+### Stage and check both names
+
+In a clean shell create a new, private staging area outside all mounts
+and the checkout. Preserve its path until verification and rollback are
+complete. In each shell use the same recorded `controlled`, `private`,
+`old`, `new` and `stage` paths. `stage` only prepares a fresh synthetic fixture and a new leaf.
+It refuses to overwrite a profile. Test this exact leaf without Mac trust.
+
+```zsh
+umask 077
+stage="$(mktemp -d "$HOME/mcpgateway-stage.XXXXXX")" || exit 1
+MCPGATEWAY_HOME_DIR="$stage" scripts/local_https.py stage
+MCPGATEWAY_HOME_DIR="$stage" scripts/local_https.py up
+MCPGATEWAY_HOME_DIR="$stage" tests/https/smoke.py --running
+# Only this isolated synthetic project is disposable.
+MCPGATEWAY_HOME_DIR="$stage" scripts/local_https.py down
+```
+
+Expect verified loopback HTTPS, both redirects through to the Entra
+challenge and an empty catalog. If the original installation has Mac
+integration, remove it **before moving anything**, with the original
+project, certificate and fingerprint in place. Check that only its
+tagged lines and its managed trust entry disappeared. Resolve a mismatched
+marker by restoring the matching files before retrying. Unmarked entries
+remain under their owner's control.
+
+```zsh
+MCPGATEWAY_HOME_DIR="$controlled" scripts/mac_client.py remove --previous
+```
+
+### Stage the complete graphs
+
+For each profile copy the **whole** original config directory, including
+empty subdirectories, to a different unused directory under `$stage`.
+For example, with `source` set to the actual config mount and `kind`
+set to `controlled` or `private`, run
+
+```zsh
+intended="$stage/$kind-intended"
+test ! -e "$intended" && cp -pR "$source" "$intended"
+cd "$intended/portals" || exit 1
+test ! -e cloudflare-mcp.json && mv atlassian-mcp.json cloudflare-mcp.json
+cd - || exit 1
+```
+
+If either destination existed, stop and inspect before continuing. In the
+**copy** set `id` to `cloudflare-mcp`, replace the former portal host in
+`hosts` with `cloudflare-mcp.mcpgateway.test`, set `origin` to
+`https://cloudflare-mcp.mcpgateway.test` and set `callbackOrigin` in
+`defaults.json` to `https://auth.mcpgateway.test`. Update matching references,
+including projected filenames, Routes and client endpoint settings. Keep
+unrelated portals and aliases, policies, backend IDs and assignments, Entra
+tenant and application IDs, API audience, Application ID URI and client
+returns intact. Compare privately with the backup. Do not copy fixture
+credentials, project IDs or example graphs over a retained installation.
+
+For the original controlled folder, verify that `$new` is absent, including
+symlinks. Move the entire folder on the same filesystem. Replace just the
+TLS pair after preserving the originals. A mismatched trust marker blocks
+startup and trust installation. Check each destination is free
+before each move. For a separate TLS override preserve its directory and
+replace just its pair in the same way. Keep matching override spellings
+in sync if their target moved.
+
+```zsh
+test ! -e "$new" && test ! -L "$new" && mv "$old" "$new"
+mv "$new/portal.crt" "$stage/original.crt"
+mv "$new/portal.pfx" "$stage/original.pfx"
+cp -p "$stage/cloudflare-mcp/portal.crt" "$stage/cloudflare-mcp/portal.pfx" "$new/"
+```
+
+If there was no controlled profile, keep the staged fixture under its
+separate installation root for TLS and use its explicit TLS path.
+Never substitute it for an existing project. Keep the workload secret
+outside service mounts. Preserve signing and encryption keys.
+
+### Publish each retained project
+
+Follow [offline publication](grant-storage.md#publish-a-change) separately
+on each original primary. For the private project first validate the
+independently reviewed source with the original secret and new TLS mounts.
+If using the legacy config override, temporarily supply the same value
+under both spellings. For controlled validation use its own root and
+`--source`. Record the corresponding `Graph` as `expected` for each one.
+
+```zsh
+MCPGATEWAY_CONFIG_DIR="$stage/private-intended" scripts/local_https.py validate
+MCPGATEWAY_HOME_DIR="$controlled" scripts/local_https.py validate --controlled --source "$stage/controlled-intended"
+```
+
+With writers still stopped, set `source` to the actual mount (now
+`$new/config` for controlled), and `kind` as above. Move the original
+outside mounts, then install a separate copy. Use the same filesystem
+and unused destinations. Do not merge directories. Verify the copy.
+
+```zsh
+mv "$source" "$stage/$kind-original"
+cp -pR "$stage/$kind-intended" "$source"
+diff -qr "$stage/$kind-intended" "$source"
+```
+
+For private publication run the [private commands](#change-an-existing-private-deployment)
+with the original path overrides and the independent fingerprint. For
+controlled publication use the following. Inspect the preview counts
+before assigning its `Receipt` to `receipt`. Check the expected retirements
+on the selected primary. Never reuse another project's receipt.
+
+```zsh
+MCPGATEWAY_HOME_DIR="$controlled" scripts/local_https.py cleanup-preview --controlled --expected "$expected"
+MCPGATEWAY_HOME_DIR="$controlled" scripts/local_https.py cleanup-apply --controlled --expected "$expected" --receipt "$receipt"
+MCPGATEWAY_HOME_DIR="$controlled" scripts/local_https.py cleanup-preview --controlled --expected "$expected"
+```
+
+For each existing project reset `project` from its current profile as
+above. Run this check after apply and recheck before reopening traffic.
+
+```zsh
+docker --context colima exec -i "$project-postgres-1" psql -XAt -U postgres -v ON_ERROR_STOP=1 \
+  -c 'SELECT NOT pg_is_in_recovery() AND pending IS NULL AND accepted IS NOT NULL FROM backend_auth.deployment'
+```
+
+Confirm a single `t` from the [published-primary query](grant-storage.md#publish-a-change)
+and no outstanding retirements before restarting each project. Verify the
+same volume ID and key ring. Run only one portal at a time. Start controlled
+with `MCPGATEWAY_HOME_DIR="$controlled" scripts/local_https.py up`, repeat
+the staged smoke check with that root and drain it again. Use
+`scripts/local_https.py up --deployment` with the original private overrides.
+
+### Enable clients and roll back safely
+
+Register `https://auth.mcpgateway.test/signin-entra` as a **Web** redirect
+on the proxy application before live sign-in. Check [multi-authority
+rules](interactive.md#shared-entra-return) if your graph differs. Check
+[Cloudflare registration](cloudflare.md) against the issuer metadata and
+the exact address from validation. Use `https://auth.mcpgateway.test/signin-backend`
+only with advertised response issuer support. Otherwise use the exact
+issuer-specific path. Verify the provider uses that return. The client's
+own callback, such as `http://127.0.0.1:38081/return`, stays separate.
+
+[Install and verify Mac integration](#enable-ordinary-mac-clients-on-port-443)
+using the selected controlled root. Update each MCP client URL and OAuth
+resource to `https://cloudflare-mcp.mcpgateway.test/mcp`. Rediscover issuer
+`https://cloudflare-mcp.mcpgateway.test/`. Restart sign-in and pending work,
+register again for changed returns, reconnect invalidated grants and approve
+each client explicitly. Check retained sessions, logout and tool access
+on unchanged bindings. Require a [supervised list and read-only call](cloudflare.md#run-with-a-temporary-local-profile)
+before claiming live verification. Retire obsolete redirects only after
+checking every dependent deployment and the rollback plan.
+
+On interruption, leave ingress closed. Restore missing files from the
+matching backup without overwriting conflicting files. Finish any pending
+publication for its exact target first. To revert, stop the relay and drain,
+remove **new** integration with `scripts/mac_client.py remove` on its root,
+reverse the directory move, restore the original graph and matched TLS
+pair, and use the prior release with its original overrides and registered
+addresses. Validate the original independent source again and **publish it
+as a new change**. For a prior launcher without controlled maintenance,
+use the [one-off Compose commands](grant-storage.md#publish-a-change)
+with the controlled files, original project and mounts. Check the volume,
+reinstall only original scoped trust and verify both services. Never
+restore stale data or trust markers to recover retired permissions. Require
+fresh authorization for changed bindings even after rollback.
 
 ## Test without changing Mac trust or DNS
 
@@ -88,12 +277,12 @@ For a reusable controlled portal, run
 scripts/local_https.py up
 tests/https/smoke.py --running
 installation="$(scripts/local_https.py home)" || exit 1
-host=atlassian-mcp.mcpkoskino.test
-curl -q --noproxy '*' --cacert "$installation/atlassian-mcp/portal.crt" \
+host=cloudflare-mcp.mcpgateway.test
+curl -q --noproxy '*' --cacert "$installation/cloudflare-mcp/portal.crt" \
   --connect-to "$host:443:127.0.0.1:18443" -fsS "https://$host/health/ready"
 ```
 
-Expect `MCPGateway ready`. The private folder `~/.mcpgateway/atlassian-mcp`
+Expect `MCPGateway ready`. The private folder `~/.mcpgateway/cloudflare-mcp`
 holds a copy of the synthetic configuration, separate 30-day TLS, signing,
 encryption and provider keys, disposable secrets and a random Compose project ID.
 Rerunning `up` reuses these files and reestablishes the tunnel. Keep the folder
@@ -130,16 +319,19 @@ portal. Do not leave a relay pointing at an unused local port.
 In a second terminal, check the exact name and actual bindings.
 
 ```sh
-dscacheutil -q host -a name atlassian-mcp.mcpkoskino.test
-dscacheutil -q host -a name auth.mcpkoskino.test
+dscacheutil -q host -a name cloudflare-mcp.mcpgateway.test
+dscacheutil -q host -a name auth.mcpgateway.test
 netstat -an -p tcp | grep -E '\.(443|18443) +.*LISTEN'
 CURL_SSL_BACKEND=SecureTransport /usr/bin/curl -q --noproxy '*' -fsS \
-  https://atlassian-mcp.mcpkoskino.test/health/ready
+  https://cloudflare-mcp.mcpgateway.test/health/ready
+CURL_SSL_BACKEND=SecureTransport /usr/bin/curl -q --noproxy '*' -sS -o /dev/null -w '%{http_code}\n' \
+  https://auth.mcpgateway.test/health/ready
 ```
 
 Expect `127.0.0.1` for both names, both listeners only on that address, and `MCPGateway ready`.
+Expect verified TLS and HTTP 404 on the callback host, which serves no probes.
 Clients with their own trust stores may need the public `portal.crt` explicitly.
-For LibreSSL curl, use `--cacert "$installation/atlassian-mcp/portal.crt"`.
+For LibreSSL curl, use `--cacert "$installation/cloudflare-mcp/portal.crt"`.
 Keep certificate checks enabled. Exclude both test names from any outbound proxy.
 
 ## Stop, undo and renew
@@ -156,7 +348,9 @@ hosts entries stay in place. The installer records the fingerprint before
 requesting trust. If setup is interrupted, run the same removal command.
 It checks whether that certificate reached the keychain before deleting it.
 Retry installation after cleanup. Keep the original certificate
-and marker until removal succeeds. To renew or discard the fixture, stop
+and marker until removal succeeds. For retained installations renew just
+the [staged TLS pair](#stage-and-check-both-names) after scoped removal.
+To renew or discard a disposable fixture, stop
 both profiles, remove Mac integration and move the private synthetic folder
 aside. The next `up` creates fresh files. Repeat installation for the new leaf.
 
@@ -165,32 +359,35 @@ aside. The next `up` creates fresh files. Repeat installation for the new leaf.
 The normal image uses one environment at `~/.mcpgateway/environments/local/`.
 Multiple portals can reference one policy and share backend definitions here.
 Keep the directory private and outside the checkout. The managed TLS leaf
-remains in `~/.mcpgateway/atlassian-mcp/` so existing Mac trust and cleanup
+remains in `~/.mcpgateway/cloudflare-mcp/` so existing Mac trust and cleanup
 continue to work. Only its `portal.pfx` is shared with the normal container.
 
 ### Move an older profile
 
-Stop the relay and both projects before moving files. On an older checkout,
-use that version's `scripts/local_https.py down --deployment` first. The local
-PostgreSQL volume is disposable. With no per-directory overrides, run
+Stop the relay, drain writers with the original project and back up the
+installation as [above](#identify-and-drain). Leave the database container
+and volume intact. With no per-directory overrides, run
 
 ```zsh
 scripts/local_https.py migrate
 ```
 
-This moves `~/.mcpgateway/atlassian-mcp-live/` on the same filesystem,
+This moves `atlassian-mcp-live/` under the selected installation (including
+`~/.mcpkoskino/`) on the same filesystem,
 keeps the original graph in the private sibling `local.config-before-migration/`,
 renames `secrets/proxy_secret` to `secrets/entra_proxy_secret` if present
 and updates the corresponding secret references. It verifies the graph and
 file inventory without displaying values. A completed move can be rerun.
 The script refuses conflicting destinations, backups, links or proxy files.
+It preserves the old addresses. Continue with the [local address cutover](#change-the-local-addresses)
+before using that profile.
 
 For a new installation, create the private graph directly under `config/`.
 Use the [graph layout](configuration.md#file-layout), including
 `defaults.json`, `policies/`, `portals/` and `backends/`. An empty
 `backends/` directory and `"backends": []` are valid. Set
-`"callbackOrigin": "https://auth.mcpkoskino.test"` at the top level of
-`defaults.json`. In the portal file, configure the original portal origin,
+`"callbackOrigin": "https://auth.mcpgateway.test"` at the top level of
+`defaults.json`. In the portal file, configure the new local portal origin,
 the API GUID, delegated `mcp.access`, the Entra proxy registration with `"clientSecret": "entra_proxy_secret"`, authorized
 callers and [client registrations](client-verification.md#prepare-a-live-run).
 The controlled example retains its own `proxy_secret` name.
@@ -240,7 +437,7 @@ separate Compose project and checks readiness and validation before
 opening the SSH tunnel. Use the same curl check and optional relay above.
 A healthy local portal does not establish live client compatibility.
 
-Stop the relay first, then run
+For a **disposable** database only, stop the relay first, then run
 
 ```zsh
 scripts/local_https.py down --deployment
@@ -289,7 +486,7 @@ Use the launcher for these checks before Compose creates any mounts.
 | `MCPGATEWAY_LOCAL_DIR` | `$HOME/.mcpgateway/environments/local` | Project ID, SSH tunnel, `client-secrets/` and defaults below |
 | `MCPGATEWAY_CONFIG_DIR` | `$MCPGATEWAY_LOCAL_DIR/config` | Entire graph, read-only at `/app/config` |
 | `MCPGATEWAY_SECRET_DIR` | `$MCPGATEWAY_LOCAL_DIR/secrets` | Selected files only at `/run/secrets` in each service |
-| `MCPGATEWAY_TLS_DIR` | `$HOME/.mcpgateway/atlassian-mcp` | Two-name leaf and matching bundle. Only the bundle is mounted. |
+| `MCPGATEWAY_TLS_DIR` | `$HOME/.mcpgateway/cloudflare-mcp` | Two-name leaf and matching bundle. Only the bundle is mounted. |
 
 If a database connection or password already exists in the selected or default
 secret directory, the launcher expects the original `project` file. Restore a

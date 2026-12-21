@@ -11,7 +11,7 @@ namespace MCPGateway.Portal.Host.Tests;
 
 public sealed partial class OAuthTests
 {
-    private const string SharedHost = "auth.mcpkoskino.test";
+    private const string SharedHost = "auth.mcpgateway.test";
     private const string SharedOrigin = "https://" + SharedHost;
     private const string SharedReturn = SharedOrigin + "/signin-entra";
     private const string WestApi = "66666666-6666-4666-8666-666666666666";
@@ -20,7 +20,7 @@ public sealed partial class OAuthTests
     private void SharedLogin()
     {
         graph.Edit("defaults", f => f["callbackOrigin"] = SharedOrigin);
-        graph.Edit("portals/atlassian-mcp", p => graph.Edit("portals/west", west =>
+        graph.Edit("portals/cloudflare-mcp", p => graph.Edit("portals/west", west =>
         {
             west["backends"] = new JsonArray();
             var oauth = p["oauth"]!.DeepClone();
@@ -154,11 +154,13 @@ public sealed partial class OAuthTests
         return response;
     }
 
-    private async Task<(string Callback, string Auth, string Portal)> SharedStart(HttpClient a, HttpClient b, string entryPath = "connections", string origin = Origin)
+    private async Task<(string Callback, string Auth, string Portal)> SharedStart(HttpClient a, HttpClient b, string entryPath = "connections", string origin = Origin,
+        string callbackOrigin = SharedOrigin)
     {
+        var callback = callbackOrigin + "/signin-entra";
         using var entry = await Hop(a, origin + entryPath, "");
         var setup = entry.Headers.Location!.AbsoluteUri;
-        Assert.StartsWith(SharedOrigin + "/entra/setup?handoff=", setup);
+        Assert.StartsWith(callbackOrigin + "/entra/setup?handoff=", setup);
         using var start = await Hop(b, setup, "");
         var confirm = start.Headers.Location!.AbsoluteUri;
         Assert.StartsWith(origin + "entra/confirm?handoff=", confirm);
@@ -169,12 +171,83 @@ public sealed partial class OAuthTests
         using var missing = await Hop(b, challenge, "", 400);
         using var redirect = await Hop(b, challenge, Cookies(start));
         var query = QueryHelpers.ParseQuery(redirect.Headers.Location!.Query);
-        Assert.Equal(SharedReturn, query["redirect_uri"].ToString());
+        Assert.Equal(callback, query["redirect_uri"].ToString());
         Assert.Matches("^[a-zA-Z0-9_-]{43}$", query["state"].ToString());
         provider.Challenge = query["code_challenge"].ToString();
         provider.Nonce = query["nonce"].ToString();
-        provider.BrowserCallback = SharedReturn;
-        return (SharedReturn + "?code=seeded-entra-code&state=" + query["state"], Cookies(redirect), Cookies(entry));
+        provider.BrowserCallback = callback;
+        return (callback + "?code=seeded-entra-code&state=" + query["state"], Cookies(redirect), Cookies(entry));
+    }
+
+    [Fact]
+    public async Task LocalNameCutoverAndRollbackRetireOldSessionsAndHandoffsAcrossReplicas()
+    {
+        const string previous = "https://atlassian-mcp.mcpkoskino.test/";
+        const string oldCallback = "https://auth.mcpkoskino.test";
+        SharedLogin();
+        void Switch(bool legacy)
+        {
+            var id = legacy ? "atlassian-mcp" : "cloudflare-mcp";
+            var origin = new Uri(legacy ? previous : Origin);
+            var source = Path.Combine(graph.Root, "portals", legacy ? "cloudflare-mcp.json" : "atlassian-mcp.json");
+            File.Move(source, Path.Combine(graph.Root, "portals", id + ".json"));
+            graph.Edit("portals/" + id, p =>
+            {
+                p["id"] = id;
+                p["hosts"] = new JsonArray(origin.Host);
+                p["origin"] = origin.GetLeftPart(UriPartial.Authority);
+            });
+            graph.Edit("defaults", f => f["callbackOrigin"] = legacy ? oldCallback : SharedOrigin);
+        }
+
+        async Task<string> SignIn(HttpClient a, HttpClient b, string origin, string callback)
+        {
+            var request = Request();
+            request["resource"] = origin + "mcp";
+            var step = await SharedStart(a, b, QueryHelpers.AddQueryString("authorize", request), origin, callback);
+            using var result = await Hop(b, step.Callback, step.Auth);
+            using var page = await Hop(a, result.Headers.Location!.AbsoluteUri, step.Portal, 200);
+            using var finish = await Send(b, "/finish", Cookies(page),
+                new() { ["action"] = "finish", ["csrf"] = Field(await page.Content.ReadAsStringAsync(Ct)) }, origin.TrimEnd('/'));
+            Assert.Equal(HttpStatusCode.Redirect, finish.StatusCode);
+            var query = QueryHelpers.ParseQuery(finish.Headers.Location!.Query);
+            Assert.Equal(origin, query["iss"].ToString());
+            return await Redeem(a, query["code"].ToString(), resource: origin + "mcp");
+        }
+
+        Switch(true);
+        await using var oldLeft = await StartAsync(graph, provider);
+        await using var oldRight = await StartAsync(graph, provider);
+        using var a = Http(oldLeft);
+        using var b = Http(oldRight);
+        a.DefaultRequestHeaders.Host = b.DefaultRequestHeaders.Host = new Uri(previous).Host;
+        var token = await SignIn(a, b, previous, oldCallback);
+        await List(b, token, HttpStatusCode.OK);
+        var pending = await SharedStart(a, b, origin: previous, callbackOrigin: oldCallback);
+        var keys = await Sql("""SELECT array_agg("Id" ORDER BY "Id") FROM "DataProtectionKeys" """);
+
+        Switch(false);
+        await using var left = await StartAsync(graph, provider);
+        await using var right = await StartAsync(graph, provider);
+        using var fresh = Http(left);
+        using var peer = Http(right);
+        await List(fresh, token, HttpStatusCode.Unauthorized);
+        using var wrong = await Hop(peer, pending.Callback, pending.Auth, 404);
+        using var moved = await Hop(fresh, pending.Callback.Replace(oldCallback, SharedOrigin), pending.Auth, 400);
+        Assert.Equal(1, provider.Exchanges);
+        var current = await SignIn(fresh, peer, Origin, SharedOrigin);
+        await List(peer, current, HttpStatusCode.OK);
+
+        Switch(true);
+        await using var rollback = await StartAsync(graph, provider);
+        using var restored = Http(rollback);
+        restored.DefaultRequestHeaders.Host = new Uri(previous).Host;
+        await List(restored, token, HttpStatusCode.Unauthorized);
+        await List(restored, current, HttpStatusCode.Unauthorized);
+        using var late = await Hop(restored, pending.Callback, pending.Auth, 400);
+        Assert.Equal(2, provider.Exchanges);
+        Assert.Equal(keys, await Sql("""SELECT array_agg("Id" ORDER BY "Id") FROM "DataProtectionKeys" """));
+        await List(restored, await SignIn(restored, restored, previous, oldCallback), HttpStatusCode.OK);
     }
 
     [Fact]
@@ -236,7 +309,7 @@ public sealed partial class OAuthTests
         var persisted = (string)(await Sql("""SELECT string_agg(row_to_json(i)::text, '') FROM "Interactions" i"""))!;
         foreach (var marker in new[] { provider.UserId, provider.AccessToken!, provider.Nonce!, receipt.Split('=')[1] })
             Assert.DoesNotContain(marker, persisted);
-        Assert.Matches("^https://atlassian-mcp[.]mcpkoskino[.]test/entra/resume[?]handoff=[a-zA-Z0-9_-]{43}$", receipt);
+        Assert.Matches("^https://cloudflare-mcp[.]mcpgateway[.]test/entra/resume[?]handoff=[a-zA-Z0-9_-]{43}$", receipt);
         using var replay = await Hop(b, path, valid.Auth, 400);
         Assert.Equal(1, provider.Exchanges);
         using var otherPortal = await Hop(b, receipt.Replace(Origin, West), valid.Portal, 400);
@@ -274,7 +347,7 @@ public sealed partial class OAuthTests
             Assert.Equal("MCPGateway ready", await client.GetStringAsync("/health/ready", Ct));
         }
         var registrations = new Dictionary<string, JsonNode>();
-        foreach (var id in new[] { "atlassian-mcp", "west" })
+        foreach (var id in new[] { "cloudflare-mcp", "west" })
             graph.Edit("portals/" + id, portal =>
             {
                 registrations[id] = portal["oauth"]!.DeepClone();
@@ -333,7 +406,7 @@ public sealed partial class OAuthTests
         using var success = await Hop(a, expired.Callback, expired.Auth);
         await Sql("""UPDATE "Interactions" SET "ExpiresAt" = now() WHERE "ExpiresAt" < now() + interval '61 seconds' """);
         using var tooLate = await Hop(a, success.Headers.Location!.AbsoluteUri, expired.Portal, 400);
-        graph.Edit("portals/atlassian-mcp", p => p["oauth"]!["scopes"] = new JsonArray("mcp.access", "extra"));
+        graph.Edit("portals/cloudflare-mcp", p => p["oauth"]!["scopes"] = new JsonArray("mcp.access", "extra"));
         await using var changed = await StartAsync(graph, provider);
         using var b = Http(changed);
         var count = provider.Exchanges;

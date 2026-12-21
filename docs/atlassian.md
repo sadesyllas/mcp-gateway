@@ -3,16 +3,16 @@
 This supervised check uses a real provider. Start with a permitted test site,
 a different Atlassian account from the Entra user and approval to register a
 public backend client. Confirm that the organization permits the exact HTTPS
-origin `https://auth.mcpkoskino.test` and the applicable callback below under
+origin `https://auth.mcpgateway.test` and the applicable callback below under
 [Atlassian's domain rules](https://support.atlassian.com/security-and-access-policies/docs/available-atlassian-mcp-server-domains/).
 A local hostname is not automatically approved. Stop if registration or
 redirect policy refuses this address.
 
 | Purpose | Exact callback |
 | --- | --- |
-| Entra proxy web sign-in | `https://auth.mcpkoskino.test/signin-entra` |
-| Atlassian dynamic client with advertised response `iss` | `https://auth.mcpkoskino.test/signin-backend` |
-| Atlassian dynamic client otherwise | `https://auth.mcpkoskino.test/signin-backend/0cd98a7b927ac1d455c46a8be02ae09a4eaf2af3c76ea44abefef9b406fe2143` |
+| Entra proxy web sign-in | `https://auth.mcpgateway.test/signin-entra` |
+| Atlassian dynamic client with advertised response `iss` | `https://auth.mcpgateway.test/signin-backend` |
+| Atlassian dynamic client otherwise | `https://auth.mcpgateway.test/signin-backend/0cd98a7b927ac1d455c46a8be02ae09a4eaf2af3c76ea44abefef9b406fe2143` |
 | Existing public portal client | `http://127.0.0.1:38081/return` |
 
 The HTTPS backend callback returns the user from Atlassian to MCPGateway.
@@ -53,11 +53,11 @@ export MCPGATEWAY_SECRET_DIR="$source_profile/secrets"
 mkdir -p "$trial/config"/{backends,portals}
 cp "$source_profile/config/defaults.json" "$trial/config/"
 cp -R "$source_profile/config/policies" "$trial/config/"
-cp "$source_profile/config/portals/atlassian-mcp.json" "$trial/config/portals/"
+cp "$source_profile/config/portals/cloudflare-mcp.json" "$trial/config/portals/"
 cp config/examples/atlassian/atlassian.json "$trial/config/backends/"
 ```
 
-In the **temporary** `$trial/config/portals/atlassian-mcp.json` set
+In the **temporary** `$trial/config/portals/cloudflare-mcp.json` set
 `"backends": ["atlassian"]`. Retain the current policy and registrations.
 Check which existing public registration permits the numeric loopback
 callback above. Use `--client-id python` below for the [Python registration](client-verification.md#prepare-a-live-run)

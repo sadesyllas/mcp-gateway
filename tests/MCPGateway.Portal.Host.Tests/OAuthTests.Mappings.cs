@@ -7,7 +7,7 @@ namespace MCPGateway.Portal.Host.Tests;
 public sealed partial class OAuthTests
 {
     private void MapSearch(string assignments) =>
-        graph.Edit("portals/atlassian-mcp", p => p["backends"] = JsonNode.Parse(assignments));
+        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = JsonNode.Parse(assignments));
 
     [Theory]
     [InlineData(true)]

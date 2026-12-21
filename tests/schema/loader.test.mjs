@@ -50,16 +50,16 @@ test('validate both graphs, each standalone backend and guide fragments in conte
     validate('default', true);
     const local = join(graph, 'local');
     validate('local', true, local);
-    const portal = join(local, 'portals/atlassian-mcp.json');
+    const portal = join(local, 'portals/cloudflare-mcp.json');
     for (const id of ['cloudflare', 'atlassian']) {
         const backend = join(local, 'backends', id + '.json');
         cpSync(join(graph, id, id + '.json'), backend);
         const value = { ...json(portal), backends: [id] };
-        checkSchema('portals/atlassian-mcp.json', value);
+        checkSchema('portals/cloudflare-mcp.json', value);
         writeFileSync(portal, JSON.stringify(value));
         const hash = id === 'cloudflare' ? '87c63625eca58aae8dcdaed647b9f5f2dee9f27d0ae35f58901fa90953a85715'
             : '0cd98a7b927ac1d455c46a8be02ae09a4eaf2af3c76ea44abefef9b406fe2143';
-        const common = 'https://auth.mcpkoskino.test/signin-backend';
+        const common = 'https://auth.mcpgateway.test/signin-backend';
         const output = validate(id, true, local);
         assert(output.includes(id + ' with advertised response iss: ' + common + '\n'));
         assert(output.includes(id + ' otherwise: ' + common + '/' + hash + '\n'));
@@ -76,7 +76,7 @@ test('validate both graphs, each standalone backend and guide fragments in conte
 test('the shared Compose and OpenShift graph loads with named mappings', t => {
     const { graph, validate } = fixture(t);
     const delivery = join(graph, 'local');
-    for (const file of ['defaults.json', 'portals/atlassian-mcp.json']) {
+    for (const file of ['defaults.json', 'portals/cloudflare-mcp.json']) {
         const source = join(root, 'deploy/graph', file);
         checkSchema(file, json(source));
         cpSync(source, join(delivery, file));

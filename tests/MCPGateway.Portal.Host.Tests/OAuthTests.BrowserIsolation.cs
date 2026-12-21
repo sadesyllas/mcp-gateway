@@ -21,7 +21,7 @@ public sealed partial class OAuthTests
     private void IsolationGraph()
     {
         SharedBackends();
-        graph.Edit("portals/atlassian-mcp", p => p["backends"] = JsonNode.Parse("""
+        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = JsonNode.Parse("""
             ["search", {"backend":"search","connection":"work","prefix":"team"}]
             """));
         graph.Edit("portals/west", p => p["backends"] = JsonNode.Parse("""[{"backend":"search","connection":"work"}]"""));
@@ -67,7 +67,7 @@ public sealed partial class OAuthTests
         foreach (var identity in new[] { owner, Guid.NewGuid().ToString() })
         {
             provider.UserId = identity;
-            var work = left.Services.GetRequiredService<IGrantStore>().Open("atlassian-mcp", "search", SearchCaller(), "work");
+            var work = left.Services.GetRequiredService<IGrantStore>().Open("cloudflare-mcp", "search", SearchCaller(), "work");
             await Replace(work);
             Assert.True(await ImpactWest(right, connection: "work").ApproveAsync((await work.ReadAsync(Ct))!.Generation, Ct));
             var east = await Tab(Origin);
@@ -143,7 +143,7 @@ public sealed partial class OAuthTests
         foreach (var identity in new[] { owner, Guid.NewGuid().ToString() })
         {
             provider.UserId = identity;
-            var work = left.Services.GetRequiredService<IGrantStore>().Open("atlassian-mcp", "search", SearchCaller(), "work");
+            var work = left.Services.GetRequiredService<IGrantStore>().Open("cloudflare-mcp", "search", SearchCaller(), "work");
             await Replace(work);
             Assert.True(await ImpactWest(right, connection: "work").ApproveAsync((await work.ReadAsync(Ct))!.Generation, Ct));
             var east = await Tab(Origin);

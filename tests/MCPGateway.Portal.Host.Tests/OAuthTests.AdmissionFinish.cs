@@ -73,7 +73,7 @@ public sealed partial class OAuthTests
         provider.UserId = independent;
         await using var hold = blockIssuance ? await BlockTokenInsert() : await db.BeginTransactionAsync(Ct);
         await Sql("SELECT 1 FROM backend_auth.named_grants FOR UPDATE");
-        await Replace(right.Services.GetRequiredService<IGrantStore>().Open("atlassian-mcp", "healthy", SearchCaller()));
+        await Replace(right.Services.GetRequiredService<IGrantStore>().Open("cloudflare-mcp", "healthy", SearchCaller()));
         var waiting = keeps.Select(tab => Choose(a, tab, "keep")).ToArray();
         await WaitForGrantLocksAsync(4);
         var calls = Enumerable.Range(0, 16).Select(i => WireBackend.SendAsync(a, tokens[i % 4], Managed)).ToArray();

@@ -43,7 +43,7 @@ public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthData
         db = new GrantDatabase(options);
         await db.Database.MigrateAsync(Ct);
         File.WriteAllText(Path.Combine(graph.Secrets, "proxy_secret"), "seeded-proxy");
-        var local = JsonNode.Parse(File.ReadAllText(Path.Combine(graph.Root, "local/portals/atlassian-mcp.json")))!;
+        var local = JsonNode.Parse(File.ReadAllText(Path.Combine(graph.Root, "local/portals/cloudflare-mcp.json")))!;
         graph.Edit("defaults", f => f["callbackOrigin"] = "https://auth.example.org");
         foreach (var portal in new[] { "east", "west" })
             graph.Edit("portals/" + portal, p =>

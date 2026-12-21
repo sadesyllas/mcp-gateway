@@ -42,7 +42,7 @@ spec:
                   items:
                     - {key: defaults.json, path: defaults.json}
                     - {key: local.json, path: policies/local.json}
-                    - {key: atlassian-mcp.json, path: portals/atlassian-mcp.json}
+                    - {key: cloudflare-mcp.json, path: portals/cloudflare-mcp.json}
                     - {key: empty, path: backends/.keep}
         - name: credentials
           projected:

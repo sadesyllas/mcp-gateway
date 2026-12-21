@@ -70,11 +70,11 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
-    private const string Host = "atlassian-mcp.mcpkoskino.test";
+    private const string Host = "cloudflare-mcp.mcpgateway.test";
     private const string Origin = "https://" + Host + "/";
     private const string ApplicationIdUri = "api://" + Api;
     private const string Resource = Origin + "mcp";
-    private const string Callback = Origin + "signin-entra/atlassian-mcp";
+    private const string Callback = Origin + "signin-entra/cloudflare-mcp";
     private const string Tenant = "11111111-1111-4111-8111-111111111111";
     private const string Proxy = "44444444-4444-4444-8444-444444444444";
     private const string Api = "55555555-5555-4555-8555-555555555555";
@@ -224,9 +224,9 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
     private static void Configure(ExampleGraph graph, string database)
     {
         graph.Edit("defaults", f => f["trustedProxies"] = new JsonArray("127.0.0.1"));
-        const string file = "portals/atlassian-mcp.json";
+        const string file = "portals/cloudflare-mcp.json";
         File.Copy(Path.Combine(graph.Root, "local", file), Path.Combine(graph.Root, file));
-        graph.Edit("portals/atlassian-mcp", portal =>
+        graph.Edit("portals/cloudflare-mcp", portal =>
         {
             // Exercise the local registration with the existing role, group and workload fixtures.
             portal["policy"] = "engineering";
@@ -523,7 +523,7 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
         foreach (var host in new[] { a, b })
         {
             var options = host.Services.GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>();
-            Assert.Equal("seeded-successor-secret", options.Get("EntraSignIn:atlassian-mcp").ClientSecret);
+            Assert.Equal("seeded-successor-secret", options.Get("EntraSignIn:cloudflare-mcp").ClientSecret);
         }
         using var left = Http(a);
         using var right = Http(b);
@@ -615,7 +615,7 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
     [InlineData("https://api-v2.example.org/portal/v2")]
     public async Task EntraScopePrefixDefaultsToResourceAndAppliesToBothBrowserFlows(string? prefix)
     {
-        graph.Edit("portals/atlassian-mcp", portal =>
+        graph.Edit("portals/cloudflare-mcp", portal =>
         {
             var oauth = portal["oauth"]!.AsObject();
             if (prefix is null)
@@ -633,7 +633,7 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
     [Fact]
     public async Task MalformedApplicationIdUriFailsValidationAndReadiness()
     {
-        graph.Edit("portals/atlassian-mcp", portal => portal["oauth"]!["applicationIdUri"] = "api://seeded-malformed");
+        graph.Edit("portals/cloudflare-mcp", portal => portal["oauth"]!["applicationIdUri"] = "api://seeded-malformed");
         Assert.Equal(1, await Program.Main(["--validate", .. graph.Arguments]));
         await using var app = Program.CreateApplication(["--urls", "http://127.0.0.1:0", .. graph.Arguments]);
         await app.StartAsync(Ct);
@@ -912,7 +912,7 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
     public async Task CredentialsAreNotInterchangeable()
     {
         var code = await Code();
-        var direct = one.Services.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>().Get("DirectEntra:atlassian-mcp");
+        var direct = one.Services.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>().Get("DirectEntra:cloudflare-mcp");
         var calls = 0;
         var receive = direct.Events.OnMessageReceived;
         direct.Events.OnMessageReceived = context =>

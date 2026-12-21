@@ -2,6 +2,7 @@
 """Manage MCPGateway's local Colima portal. See docs/local-https.md."""
 
 import argparse
+import hashlib
 import ipaddress
 import json
 import os
@@ -17,12 +18,14 @@ import sys
 import tempfile
 
 sys.dont_write_bytecode = True
-from local_profile import (CLIENT, CONFIG, DEPLOYMENT, HOME, LEGACY, LOCAL, PROXY, ROOT, SECRETS,
-                           TLS, WORKLOAD, check_file, check_mount, check_paths, check_profile_roots,
-                           controlled_profiles, install, migrate, private_directory, require_home, save)
+from local_profile import (CLIENT, CONFIG, DEPLOYMENT, HOME, LEGACY, LOCAL, PORTAL, PRIOR_LOCAL,
+                           PRIOR_PORTAL, PROXY, ROOT, SECRETS, TLS, WORKLOAD, check_file, check_mount,
+                           check_paths, check_profile_roots, controlled_profiles, install, migrate,
+                           overlaps, private_directory, require_home, save, unique_object)
 
-HOST = "atlassian-mcp.mcpkoskino.test"
-CALLBACK = "auth.mcpkoskino.test"
+HOST = PORTAL + ".mcpgateway.test"
+PREVIOUS_NAMES = (PRIOR_PORTAL + ".mcpkoskino.test", "auth.mcpkoskino.test")
+CALLBACK = "auth.mcpgateway.test"
 NAMES = (HOST, CALLBACK)
 OPENSSL = os.environ.get("OPENSSL", "openssl")
 
@@ -47,21 +50,39 @@ def certificate(folder, name):
         key.unlink()
 
 
+def fingerprint(pem):
+    return hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest().upper()
+
+
+def verified_fingerprint(folder):
+    """Match the original trust marker even when removing an expired or previous leaf."""
+    cert, marker = folder / "portal.crt", folder / "trusted"
+    for path in (cert, marker, folder / "trusted.pending"):
+        check_file(path)
+    try:
+        digest = fingerprint(cert.read_text())
+        if marker.exists() and marker.read_text() != digest:
+            raise SystemExit("Certificate changed. Preserve the original fingerprint for cleanup.")
+        return digest
+    except (OSError, ValueError):
+        raise SystemExit("Cannot verify the original leaf and trust marker.") from None
+
+
 def check_certificate(folder):
     # Never rotate the leaf while a trust marker or an old project can refer to it.
     cert = folder / "portal.crt"
     bundle = folder / "portal.pfx"
-    check_file(cert)
     check_file(bundle)
+    digest = verified_fingerprint(folder)
     try:
         # Inspect only the public leaf from the passwordless Kestrel bundle.
         # Reject ambiguous bundles instead of guessing which leaf is served.
         public = run(OPENSSL, "pkcs12", "-in", bundle, "-passin", "pass:", "-clcerts", "-nokeys",
                      capture_output=True, text=True).stdout
         leaves = re.findall(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", public, re.DOTALL)
-        if len(leaves) != 1 or ssl.PEM_cert_to_DER_cert(leaves[0]) != ssl.PEM_cert_to_DER_cert(cert.read_text()):
+        if len(leaves) != 1 or fingerprint(leaves[0]) != digest:
             raise ValueError()
-        result = run(OPENSSL, "x509", "-in", cert, "-noout", "-text", capture_output=True, text=True)
+        result = run(OPENSSL, "x509", "-in", cert, "-noout", "-text", "-checkend", "0", capture_output=True, text=True)
     except (OSError, ValueError, subprocess.CalledProcessError):
         raise SystemExit("Expected portal.pfx and portal.crt with the same TLS leaf. See docs/local-https.md.") from None
     names = {name.strip() for line in result.stdout.splitlines() if "DNS:" in line for name in line.split(",")}
@@ -71,12 +92,30 @@ def check_certificate(folder):
 
 def check_return(config, tls):
     try:
-        defaults = json.loads((config / "defaults.json").read_text())
+        defaults = json.loads((config / "defaults.json").read_text(), object_pairs_hook=unique_object)
     except (OSError, ValueError):
         raise SystemExit("Cannot read local defaults.json.") from None
     if not isinstance(defaults, dict) or defaults.get("callbackOrigin") != "https://" + CALLBACK:
         raise SystemExit("Set the shared callbackOrigin before startup. See docs/local-https.md.")
     check_certificate(tls)
+    # Pin only the local launcher. Independent deployments use the host's
+    # configurable origins. Don't accept an old portal beside the new one.
+    portals = config / "portals"
+    try:
+        local = json.loads((portals / (PORTAL + ".json")).read_text(), object_pairs_hook=unique_object)
+    except (OSError, ValueError):
+        raise SystemExit("Expected the local portal definition. See docs/local-https.md.") from None
+    if (not isinstance(local, dict) or local.get("id") != PORTAL or local.get("origin") != "https://" + HOST or
+            not isinstance(local.get("hosts"), list) or HOST not in local["hosts"] or
+            (portals / (PRIOR_PORTAL + ".json")).exists()):
+        raise SystemExit("Check the local portal filename, ID and origins. See docs/local-https.md.")
+    for path in portals.glob("*.json"):
+        try:
+            document = json.loads(path.read_text(), object_pairs_hook=unique_object)
+            if any(host.lower().rstrip(".") in PREVIOUS_NAMES for host in document["hosts"]):
+                raise SystemExit("Remove obsolete local hosts before startup.")
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            raise SystemExit("Cannot read local portal definitions.") from None
 
 
 def create_project(folder):
@@ -151,7 +190,7 @@ def project_id(folder):
         raise SystemExit("Unrecognized local project.")
     if folder in (DEPLOYMENT, LEGACY):
         peers = controlled_profiles()
-    elif folder == LOCAL:
+    elif folder in (LOCAL, PRIOR_LOCAL):
         peers = {DEPLOYMENT}
     else:
         peers = set()
@@ -163,12 +202,12 @@ def project_id(folder):
     return project
 
 
-def compose(folder, *args, **kwargs):
+def compose(folder, *args, graph=None, **kwargs):
     project = project_id(folder)
     normal = folder == DEPLOYMENT
     override = "compose.deployment.yaml" if normal else "tests/https/controlled.yaml"
     env = dict(os.environ, LOCAL_UID=str(os.getuid()), MCPGATEWAY_LOCAL_DIR=str(folder),
-               MCPGATEWAY_CONFIG_DIR=str(CONFIG if normal else folder / "config"),
+               MCPGATEWAY_CONFIG_DIR=str(graph or (CONFIG if normal else folder / "config")),
                MCPGATEWAY_SECRET_DIR=str(SECRETS if normal else folder),
                MCPGATEWAY_TLS_DIR=str(TLS if normal else folder))
     return run("docker", "--context", "colima", "compose", "-p", project, "-f", "compose.yaml",
@@ -239,15 +278,23 @@ def down(folder):
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["home", "migrate", "new-project", "prepare", "save-proxy", "save-workload",
+    parser.add_argument("action", choices=["stage", "home", "migrate", "new-project", "prepare", "save-proxy", "save-workload",
                                            "validate", "up", "down", "drain", "cleanup-preview", "cleanup-apply"])
+    parser.add_argument("--controlled", action="store_true", help="Maintain the existing synthetic project.")
+    parser.add_argument("--source", type=Path, help="Independent graph for controlled validation.")
     parser.add_argument("--expected", help="Graph fingerprint from independent validation.")
     parser.add_argument("--receipt", help="Receipt for the drained database and intended graph.")
     parser.add_argument("--deployment", action="store_true", help="Use the normal image and separately prepared private mounts.")
     args = parser.parse_args()
     maintenance = args.action in ("drain", "cleanup-preview", "cleanup-apply")
-    if maintenance and not args.deployment:
-        parser.error("Maintenance requires --deployment and the existing project.")
+    if args.action == "stage" and args.deployment:
+        parser.error("Stage creates only an isolated controlled fixture.")
+    if args.controlled and (args.deployment or not (maintenance or args.action == "validate")):
+        parser.error("Use --controlled only for controlled validation and maintenance.")
+    if args.source and not (args.action == "validate" and args.controlled):
+        parser.error("Use --source with validate --controlled.")
+    if maintenance and not (args.deployment or args.controlled):
+        parser.error("Maintenance requires --deployment or --controlled and the existing project.")
     for value, required, name in ((args.expected, args.action.startswith("cleanup-"), "--expected"),
                                   (args.receipt, args.action == "cleanup-apply", "--receipt")):
         if required != (value is not None) or value is not None and not re.fullmatch("[0-9A-F]{64}", value):
@@ -256,21 +303,46 @@ def main():
         require_home()
         print(HOME)
         return
-    controlled = args.action in ("up", "down") and not args.deployment
+    if args.action == "stage":
+        require_home()
+        check_profile_roots()
+        if os.path.lexists(PRIOR_LOCAL) or os.path.lexists(LOCAL):
+            raise SystemExit("Use a fresh MCPGATEWAY_HOME_DIR to stage the controlled profile.")
+        prepare(LOCAL)
+        check_return(LOCAL / "config", LOCAL)
+        return
+    controlled = args.controlled or (args.action in ("up", "down") and not args.deployment)
     require_home(private=not controlled and args.action != "migrate")
     check_profile_roots()
     if controlled:
-        return (up if args.action == "up" else down)(LOCAL)
-    check_paths()
-    if maintenance:
-        project_id(DEPLOYMENT)
+        folder = PRIOR_LOCAL if PRIOR_LOCAL.exists() else LOCAL
+        if folder == PRIOR_LOCAL and args.action != "drain":
+            raise SystemExit("Migrate the previous controlled profile first. See docs/local-https.md.")
+        if not args.controlled:
+            return (up if args.action == "up" else down)(folder)
+        config, tls = args.source or folder / "config", folder
+        if args.source:
+            if (not config.is_absolute() or ".." in config.parts or
+                    any(overlaps(config, path) for path in (ROOT, folder, DEPLOYMENT, SECRETS, TLS))):
+                raise SystemExit("Select a separate absolute graph directory outside the checkout.")
+        check_mount(config)
+    else:
+        check_paths()
+        folder, config, tls = DEPLOYMENT, CONFIG, TLS
+    if maintenance or args.action == "validate":
+        if maintenance or controlled:
+            project_id(folder)
         if args.action == "drain":
-            stop_forward(DEPLOYMENT)
-            compose(DEPLOYMENT, "stop", "-t", "75", "portal")
-        else:
-            check_return(CONFIG, TLS)
-            compose(DEPLOYMENT, "run", "--build", "--no-deps", "--rm", "-T", "portal",
-                    "--" + args.action, args.expected, *([args.receipt] if args.receipt else []))
+            stop_forward(folder)
+            compose(folder, "stop", "-t", "75", "portal")
+            return
+        check_return(config, tls)
+        if args.action == "validate":
+            if not controlled:
+                deployment_project()
+            print("For each backend use only the return selected by its issuer metadata. See docs/interactive.md.", flush=True)
+        compose(folder, "run", "--build", "--no-deps", "--rm", "-T", "portal", "--" + args.action,
+                *[value for value in (args.expected, args.receipt) if value], graph=config)
     elif args.action == "migrate":
         if CONFIG != DEPLOYMENT / "config" or SECRETS != DEPLOYMENT / "secrets":
             raise SystemExit("Migrate the whole profile before overriding individual directories.")
@@ -282,9 +354,6 @@ def main():
     elif args.action == "up":
         up(DEPLOYMENT)
     else:
-        if args.action == "validate":
-            check_return(CONFIG, TLS)
-            print("For each backend use only the return selected by its issuer metadata. See docs/interactive.md.", flush=True)
         deployment_project(new=args.action == "new-project")
         if args.action == "prepare":
             private_directory(CLIENT)
@@ -293,8 +362,6 @@ def main():
             save(SECRETS / PROXY)
         elif args.action == "save-workload":
             save(CLIENT / WORKLOAD)
-        elif args.action == "validate":
-            compose(DEPLOYMENT, "run", "--build", "--no-deps", "--rm", "-T", "portal", "--validate")
 
 
 if __name__ == "__main__":

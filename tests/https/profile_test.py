@@ -77,7 +77,7 @@ class ProfileTests(unittest.TestCase):
         self.assertFalse((self.new / "project").exists())
         self.cli("migrate")
         self.cli("prepare")
-        tls = self.new.parent.parent / "atlassian-mcp"
+        tls = self.new.parent.parent / "cloudflare-mcp"
         tls.mkdir(exist_ok=True)
         certificate(tls, "portal")
         docker = self.new / "docker"
@@ -98,6 +98,62 @@ class ProfileTests(unittest.TestCase):
             self.assertTrue(result.stdout.decode().strip().endswith(expected))
             self.assertNotIn(b"--volumes", result.stdout)
         self.assertEqual(before, snapshot(self.new))
+
+    def test_controlled_cutover_preserves_projects_and_fails_closed_on_partial_moves(self):
+        self.cli("migrate")
+        self.cli("prepare")
+        private = snapshot(self.new)
+        home = self.old.parent
+        original = home / "atlassian-mcp"
+        target = home / "cloudflare-mcp"
+        invoked = self.docker_probe()
+        self.cli("stage")
+        staged = snapshot(target)
+        self.cli("stage", False)
+        target.rename(original)
+        self.cli("up", False)
+        self.cli("stage", False)
+        self.assertFalse(target.exists())
+        self.assertFalse(invoked.exists())
+        subprocess.run([SCRIPT, "drain", "--controlled"], env=self.env, check=True)
+        self.assertIn(staged[Path("project")], invoked.read_bytes())
+        invoked.unlink()
+        target.mkdir()
+        for action in ("stage", "up", "down", "validate"):
+            self.assertIn(b"Both controlled profiles", self.cli(action, False))
+        for script, args in (("smoke", ["--running"]), ("cloudflare", []), ("atlassian", [])):
+            result = subprocess.run([sys.executable, ROOT / "tests/https" / (script + ".py"), *args],
+                                    env=self.env, capture_output=True, timeout=5)
+            self.assertIn(b"Both controlled profiles", result.stderr)
+            self.assertNotIn(b"/start", result.stdout)
+        self.assertEqual(staged, snapshot(original))
+        self.assertEqual(private, snapshot(self.new))
+        self.assertFalse(invoked.exists())
+        target.rmdir()
+        original.rename(target)
+        portal = target / "config/portals/cloudflare-mcp.json"
+        current = json.loads(portal.read_text())
+        for field, value in (("id", "other"), ("origin", "https://other.example.org"),
+                             ("hosts", ["unrelated.test"]), ("hosts", current["hosts"] + ["auth.mcpkoskino.test"])):
+            portal.write_text(json.dumps({**current, field: value}))
+            self.cli("up", False)
+            self.assertFalse(invoked.exists())
+        portal.write_bytes(staged[portal.relative_to(target)])
+        duplicate = portal.with_name("atlassian-mcp.json")
+        shutil.copyfile(portal, duplicate)
+        self.cli("up", False)
+        duplicate.unlink()
+        self.assertFalse(invoked.exists())
+        self.assertEqual(staged, snapshot(target))
+        self.assertEqual(private, snapshot(self.new))
+        source = home / "isolated"
+        shutil.copytree(target / "config", source)
+        for args in (["validate", "--source", str(source)], ["cleanup-preview", "--expected", "A"*64]):
+            subprocess.run([SCRIPT, *args, "--controlled"], env=self.env, check=True)
+            self.assertIn(staged[Path("project")], invoked.read_bytes())
+            self.assertIn(b"controlled.yaml", invoked.read_bytes())
+        self.assertEqual(staged, snapshot(target))
+        self.assertEqual(private, snapshot(self.new))
 
     def test_existing_installation_preserves_both_projects_and_credentials(self):
         old_home = self.old.parent.with_name(".mcpkoskino")
@@ -148,7 +204,7 @@ class ProfileTests(unittest.TestCase):
         self.assertRegex((self.new / "project").read_text(), r"^mcpgateway-local-[0-9a-f]{16}$")
         self.assertFalse((previous / "environments/local/project").exists())
         del self.env["MCPGATEWAY_HOME_DIR"]
-        self.env.update(MCPGATEWAY_LOCAL_DIR=str(self.new), MCPGATEWAY_TLS_DIR=str(current / "atlassian-mcp"))
+        self.env.update(MCPGATEWAY_LOCAL_DIR=str(self.new), MCPGATEWAY_TLS_DIR=str(current / "cloudflare-mcp"))
         self.cli("prepare")
         before = snapshot(homes)
         self.cli("up", False)
@@ -222,7 +278,7 @@ class ProfileTests(unittest.TestCase):
         current = self.old.parent
         previous = current.with_name(".mcpkoskino")
         previous.mkdir()
-        fixture = current / "atlassian-mcp"
+        fixture = current / "cloudflare-mcp"
         fixture.mkdir()
         certificate(fixture, "portal")
         private = (self.new / "project").read_text()
@@ -301,8 +357,8 @@ class ProfileTests(unittest.TestCase):
         self.assertFalse((checkout / "not-created").exists())
         self.assertEqual(snapshot(self.new), original)
         del self.env["MCPGATEWAY_SECRET_DIR"]
-        controlled = self.old.with_name("atlassian-mcp")
-        for path in (controlled.with_name("ATLASSIAN-MCP") / "private", controlled):
+        controlled = self.old.with_name("cloudflare-mcp")
+        for path in (controlled.with_name("CLOUDFLARE-MCP") / "private", controlled):
             self.env["MCPGATEWAY_LOCAL_DIR"] = str(path)
             self.cli("down", False)
         controlled.mkdir()
@@ -346,7 +402,7 @@ class ProfileTests(unittest.TestCase):
 
     def test_mismatched_deployment_bundle_stops_before_creating_a_project(self):
         self.cli("migrate")
-        tls = self.new.parent.parent / "atlassian-mcp"
+        tls = self.new.parent.parent / "cloudflare-mcp"
         tls.mkdir()
         # Generate two unrelated dual-name leaves without using any private profile.
         certificate(tls, "portal")
@@ -363,7 +419,7 @@ class ProfileTests(unittest.TestCase):
 
     def test_move_restore_and_retry(self):
         config = self.old / "config"
-        portal = config / "portals/atlassian-mcp.json"
+        portal = config / "portals/cloudflare-mcp.json"
         second = json.loads(portal.read_text())
         second.update(id="other", hosts=["other.example.org"], origin="https://other.example.org",
                       backends=["issues"])
@@ -382,7 +438,7 @@ class ProfileTests(unittest.TestCase):
             self.assertFalse(self.old.exists())
             self.cli("migrate")
             actual = snapshot(self.new)
-            for name in ("other", "atlassian-mcp"):
+            for name in ("other", "cloudflare-mcp"):
                 path = Path("config/portals") / (name + ".json")
                 graph = json.loads(original[path])
                 graph["oauth"]["clientSecret"] = "entra_proxy_secret"
@@ -422,7 +478,7 @@ class ProfileTests(unittest.TestCase):
     def test_empty_backends_and_partial_setup(self):
         self.cli("migrate")
         self.assertTrue((self.new / "config/backends").is_dir())
-        self.assertEqual(json.loads((self.new / "config/portals/atlassian-mcp.json").read_text())["backends"], [])
+        self.assertEqual(json.loads((self.new / "config/portals/cloudflare-mcp.json").read_text())["backends"], [])
         self.cli("prepare")
         files = self.new / "secrets"
         self.assertEqual(set(snapshot(files)), set(map(Path, (

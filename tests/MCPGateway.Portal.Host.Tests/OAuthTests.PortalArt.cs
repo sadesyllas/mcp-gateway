@@ -124,7 +124,7 @@ public sealed partial class OAuthTests
     public async Task PortalArtSeparatesSessionsFromTwoConnectionsToTheSameBackend()
     {
         CloudflareGraph(true);
-        graph.Edit("portals/atlassian-mcp", p => p["backends"] = JsonNode.Parse("""
+        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = JsonNode.Parse("""
             ["cloudflare", {"backend":"cloudflare","connection":"work","prefix":"office","allow":["docs"]}]
             """));
         using var oauth = new IndependentProvider { Cloudflare = true, Offline = true };
