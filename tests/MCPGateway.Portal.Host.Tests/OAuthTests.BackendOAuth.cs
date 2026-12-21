@@ -26,6 +26,7 @@ public sealed partial class OAuthTests
     private sealed class IndependentProvider : HttpMessageHandler
     {
         internal const string CloudflareIssuer = "https://mcp.cloudflare.com";
+        internal bool Deny { get; set; }
         internal bool Cloudflare { get; init; }
         internal bool Offline { get; init; }
         internal string Access { get; set; } = "seeded-independent-access";
@@ -83,7 +84,7 @@ public sealed partial class OAuthTests
             Assert.Equal(8, query.Count);
             var state = query["state"].ToString();
             Assert.Equal(43, state.Length);
-            return CallbackUri + "?code=seeded-independent-code&state=" + state + "&iss=" + Uri.EscapeDataString(Authority);
+            return CallbackUri + (Deny ? "?error=denied" : "?code=seeded-independent-code") + "&state=" + state + "&iss=" + Uri.EscapeDataString(Authority);
         }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)

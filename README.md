@@ -29,6 +29,13 @@ during a database wait, the portal rolls back the change and withholds
 the redirect. Reopen Connections or restart authorization in the client
 after a conflict or expiry.
 
+The [illustrated browser screens](docs/portal.md) separate portal sessions
+from backend accounts. For example, `cloudflare/default` and
+`cloudflare/work` have independent approvals even at one destination.
+Check the account and prefix before acting. The pages work without
+JavaScript. This revision uses original static illustrations while the
+Rive project awaits an authorized local export.
+
 **HTTP 400 at `/entra/resume`** means you need to start a fresh sign-in.
 If your Entra access expires while the sign-in host saves the
 [shared Entra handoff](docs/interactive.md#expired-entra-handoff),

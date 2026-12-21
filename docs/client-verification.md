@@ -129,6 +129,11 @@ The [optional Atlassian trial](atlassian.md) remains unverified separately.
 
 ## Controlled browser coverage
 
+See [portal screen checks](portal.md#repeat-the-browser-checks) for the
+desktop and mobile capture procedure, failure modes and packaged image
+test. These checks use controlled accounts and make no claim about live
+provider compatibility.
+
 On 2026-12-20 all ten Playwright cases passed with Linux arm64 Chromium
 156.0.8078.159, real Kestrel and PostgreSQL, and controlled providers.
 Browser traffic used separate HTTPS origins. The multi-portal fixtures

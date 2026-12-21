@@ -1,0 +1,369 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Text.Json.Nodes;
+using MCPGateway.Configuration;
+using MCPGateway.Observability;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Playwright;
+using Xunit;
+
+namespace MCPGateway.Portal.Host.Tests;
+
+public sealed partial class OAuthTests
+{
+    // Capture only synthetic browser content. No browser chrome, network dump,
+    // serialized documents, cookies or form values are exported.
+    private static async Task Screen(IPage page, string state, string expected)
+    {
+        await page.WaitForLoadStateAsync();
+        var body = await page.InnerTextAsync("main");
+        Assert.Contains(expected, body);
+        Assert.DoesNotContain("seeded-", body);
+        Assert.Single(await page.GetByRole(AriaRole.Heading, new() { Level = 1 }).AllAsync());
+        foreach (var width in new[] { 1280, 390, 320 })
+        {
+            await page.SetViewportSizeAsync(width, 844);
+            Assert.True(await page.EvaluateAsync<bool>("""
+                () => document.documentElement.scrollWidth <= innerWidth &&
+                [...document.querySelectorAll('button,label')].every(el =>
+                    el.offsetHeight >= 44 && el.innerText.trim() && el.scrollWidth <= el.clientWidth + 1)
+                """), state + " at " + width);
+            if (width != 320 && Environment.GetEnvironmentVariable("MCPGATEWAY_CAPTURES") is { } folder)
+                await page.ScreenshotAsync(new() { FullPage = true, Path = Path.Combine(folder, $"{state}-{width}.png") });
+        }
+        await page.SetViewportSizeAsync(1280, 844);
+    }
+
+    private static async Task OpenReview(IPage page)
+    {
+        var parameters = Request();
+        parameters["redirect_uri"] = WebRedirect;
+        await page.GotoAsync(QueryHelpers.AddQueryString(Origin + "authorize", parameters));
+        await page.Locator("main").WaitForAsync();
+    }
+
+    [Fact]
+    public async Task PortalArtSeparatesSessionsFromTwoConnectionsToTheSameBackend()
+    {
+        CloudflareGraph(true);
+        graph.Edit("portals/atlassian-mcp", p => p["backends"] = JsonNode.Parse("""
+            ["cloudflare", {"backend":"cloudflare","connection":"work","prefix":"office","allow":["docs"]}]
+            """));
+        using var oauth = new IndependentProvider { Cloudflare = true, Offline = true };
+        await using var target = new WireBackend { Tools = WireBackend.ToolData("search", "docs") };
+        await target.StartAsync();
+        await using var left = await StartAsync(graph, provider);
+        await using var right = await StartAsync(graph, provider);
+        foreach (var app in new[] { left, right })
+        {
+            oauth.Attach(app);
+            target.Attach(app, "cloudflare");
+        }
+        using var a = Http(left);
+        using var b = Http(right);
+        await using var ingress = await AlternatingIngress(a, b);
+        await using var endpoints = await BrowserEndpoints(oauth);
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await Browser(playwright, ingress, endpoints);
+        var page = await browser.NewPageAsync(new() { IgnoreHTTPSErrors = true });
+        page.SetDefaultTimeout(10000);
+        var assets = new ConcurrentBag<IRequest>();
+        var diagnostics = new ConcurrentBag<string>();
+        page.Console += (_, message) => diagnostics.Add(message.Text);
+        page.PageError += (_, error) => diagnostics.Add(error);
+        page.Request += (_, request) => { if (!request.IsNavigationRequest) assets.Add(request); };
+        await page.RouteAsync(IndependentProvider.CloudflareIssuer + "/authorize?*", route =>
+        {
+            var url = oauth.Accept(new Uri(route.Request.Url));
+            return route.FulfillAsync(new() { Status = 302, Headers = new Dictionary<string, string> { ["Location"] = url } });
+        });
+        await OpenReview(page);
+        await Screen(page, "01-connect", "cloudflare/default");
+        await page.Keyboard.PressAsync("Tab");
+        Assert.True(await page.Locator("button[value=connect]").EvaluateAsync<bool>(
+            "el => el.matches(':focus-visible') && parseInt(getComputedStyle(el).outlineWidth) >= 3"));
+        await page.Keyboard.PressAsync("Enter");
+        await page.GetByText("Connection work").WaitForAsync();
+        await Screen(page, "02-work", "office__");
+        await page.Locator("button[value=connect]").ClickAsync();
+        await Screen(page, "03-summary", "cloudflare/work");
+        await page.Locator("button[value=finish]").ClickAsync();
+        await page.WaitForURLAsync(WebRedirect + "?*");
+        var code = QueryHelpers.ParseQuery(new Uri(page.Url).Query)["code"].ToString();
+        await page.GotoAsync(Origin + "connections");
+        await Screen(page, "04-awaiting", "awaiting redemption");
+        var reference = await Redeem(b, code, Client, WebRedirect);
+        var direct = provider.AccessToken!;
+        Assert.Empty((await WireBackend.SendAsync(a, direct))["result"]!["tools"]!.AsArray());
+        await page.GotoAsync(Origin + "connections");
+        await Screen(page, "05-applications", "active");
+        Assert.Equal(2, await page.Locator("section.connection").CountAsync());
+        foreach (var (name, prefix) in new[] { ("default", "cf"), ("work", "office") })
+        {
+            var card = page.Locator("section.connection").Filter(new() { HasText = "Cloudflare · " + name });
+            var text = await card.InnerTextAsync();
+            Assert.Contains($"Tool prefix {prefix}__", text);
+            Assert.Contains("Unknown", text);
+            Assert.Contains("Client approvals 1", text);
+            Assert.Contains("oauth:cli", text);
+            Assert.Contains("Remove portal access for cloudflare/" + name, text);
+            Assert.Contains($"Disconnect all clients from cloudflare/{name} globally", text);
+            Assert.DoesNotContain("Sign out", text);
+        }
+        async Task Select()
+        {
+            await page.GetByRole(AriaRole.Radio, new() { Name = Proxy }).CheckAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Confirm selection" }).ClickAsync();
+        }
+        await Select();
+        await Screen(page, "06-approve", "saved");
+        await page.Locator("button[value=approve]").ClickAsync();
+        await page.Locator("button[value=skip]").ClickAsync();
+        await Screen(page, "07-direct", "List tools again");
+        Assert.Equal(2, (await WireBackend.SendAsync(b, direct))["result"]!["tools"]!.AsArray().Count);
+        await page.GotoAsync(Origin + "connections");
+        await Screen(page, "08-distinct", "Client approvals 2");
+        await Select();
+        await Screen(page, "09-withdraw", "Already approved");
+        await page.Locator("button[value=withdraw]").ClickAsync();
+        await page.Locator("button[value=skip]").ClickAsync();
+        Assert.Empty((await WireBackend.SendAsync(a, direct))["result"]!["tools"]!.AsArray());
+        await page.GotoAsync(Origin + "connections");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Disconnect all clients from cloudflare/work globally" }).ClickAsync();
+        await Screen(page, "10-disconnect", "Provider revocation unavailable");
+        Assert.Equal(2, (await WireBackend.SendAsync(b, reference))["result"]!["tools"]!.AsArray().Count);
+        await OpenReview(page);
+        await page.Locator("button[value=keep]").ClickAsync();
+        oauth.Fault = "down";
+        await page.Locator("button[value=connect]").ClickAsync();
+        await Screen(page, "11-mixed", "Provider unavailable");
+        await OpenReview(page);
+        await page.Locator("button[value=cancel]").ClickAsync();
+        await Screen(page, "12-cancel", "Login cancelled");
+        await page.GotoAsync(Origin + "connections");
+        await page.Locator("button[name=logout]").ClickAsync();
+        await Screen(page, "13-signout", "Signed out");
+        await List(a, reference, HttpStatusCode.Unauthorized);
+        await page.GotoAsync(Origin + "connections");
+        await Screen(page, "27-retained", "No active or pending sessions");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Remove portal access for cloudflare/default" }).ClickAsync();
+        await Screen(page, "28-remove", "Access removed for all clients");
+        Assert.Contains(assets, asset => asset.Url == Origin + "art/portal.css");
+        foreach (var asset in assets)
+        {
+            Assert.Matches("^" + System.Text.RegularExpressions.Regex.Escape(Origin) + "art/[a-z]+[.](css|svg|js|wasm|riv)$", asset.Url);
+            Assert.True(await asset.HeaderValueAsync("referer") is null or "https://" + Host + "/");
+        }
+        Assert.DoesNotContain(diagnostics, text => text.Contains("seeded-") || text.Contains("handoff=") ||
+            text.Contains("state=") || text.Contains("Content Security Policy") || text.Contains(reference));
+    }
+
+    [Theory]
+    [InlineData("no-script")]
+    [InlineData("reduced")]
+    [InlineData("missing")]
+    [InlineData("initialization")]
+    public async Task PortalArtPreservesZeroBackendFlowWithoutAnimation(string mode)
+    {
+        await using var ingress = await AlternatingIngress(first, second);
+        await using var endpoints = await BrowserEndpoints();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await Browser(playwright, ingress, endpoints);
+        var page = await browser.NewPageAsync(new()
+        {
+            IgnoreHTTPSErrors = true,
+            JavaScriptEnabled = mode != "no-script",
+            ReducedMotion = mode == "reduced" ? ReducedMotion.Reduce : ReducedMotion.NoPreference
+        });
+        page.SetDefaultTimeout(10000);
+        if (mode == "missing")
+            await page.RouteAsync("**/art/*", route => route.AbortAsync());
+        if (mode == "initialization")
+        {
+            await page.RouteAsync("**/art/harbor.riv", route => route.FulfillAsync(new() { Body = "invalid" }));
+            await page.RouteAsync("**/art/rive.js", route => route.FulfillAsync(new()
+            {
+                ContentType = "text/javascript",
+                Body = "window.rive = {RuntimeLoader:{ setWasmUrl(){window.initializationFailed=true;throw Error()} }};"
+            }));
+        }
+        if (mode == "reduced")
+        {
+            await page.GotoAsync(Origin + "connections");
+            await Screen(page, "33-empty", "No pending direct clients");
+        }
+        await OpenReview(page);
+        if (mode == "initialization")
+        {
+            // Exercise the real enhancement even when the export is absent.
+            if (await page.Locator("script").CountAsync() == 0)
+                await page.AddScriptTagAsync(new() { Url = "/art/scene.js" });
+            await page.WaitForFunctionAsync("() => !!window.initializationFailed");
+        }
+        if (mode == "reduced")
+            await Screen(page, "14-zero", "No backends will be connected");
+        Assert.False(await page.Locator("canvas").IsVisibleAsync());
+        await page.GetByRole(AriaRole.Button, new() { Name = "Finish" }).ClickAsync();
+        await page.WaitForURLAsync(WebRedirect + "?*");
+        var code = QueryHelpers.ParseQuery(new Uri(page.Url).Query)["code"].ToString();
+        await Redeem(second, code, Client, WebRedirect);
+        if (mode == "reduced")
+            await List(first, provider.AccessToken!, HttpStatusCode.OK);
+        await page.GotoAsync(Origin + "connections");
+        if (mode == "reduced")
+            await Screen(page, "15-empty", "No backends are connected");
+        await page.Locator("button[name=logout]").ClickAsync();
+        Assert.Contains("Signed out", await page.InnerTextAsync("main"));
+        if (mode == "reduced")
+        {
+            await List(first, provider.AccessToken!, HttpStatusCode.OK);
+            await page.GotoAsync(Origin + "connections");
+            await page.GetByRole(AriaRole.Radio, new() { Name = Proxy }).CheckAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Confirm selection" }).ClickAsync();
+            await Screen(page, "29-direct-empty", "Selection confirmed");
+        }
+    }
+
+    [Fact]
+    public async Task PortalArtShowsGrantDeadlinesAndIncompleteRecovery()
+    {
+        await using var pair = new RefreshPair(this);
+        await pair.StartAsync();
+        await using var ingress = await AlternatingIngress(pair.A, pair.B);
+        await using var endpoints = await BrowserEndpoints(pair.Provider);
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await Browser(playwright, ingress, endpoints);
+        var page = await browser.NewPageAsync(new() { IgnoreHTTPSErrors = true });
+        page.SetDefaultTimeout(10000);
+        await OpenReview(page);
+        var tab = await browser.NewPageAsync(new() { IgnoreHTTPSErrors = true });
+        pair.Clock.Advance(61);
+        await tab.GotoAsync(Origin + "connections");
+        await Screen(tab, "16-refresh", "Refreshes on next use");
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        pair.StallUntil(release);
+        var call = Call(pair.B, pair.Reference);
+        await pair.Entered.Task.WaitAsync(TimeSpan.FromSeconds(4), Ct);
+        try
+        {
+            await tab.GotoAsync(Origin + "connections");
+            await Screen(tab, "17-refreshing", "Temporarily unverifiable");
+        }
+        finally
+        {
+            release.SetResult();
+            await call;
+        }
+        await page.Locator("button[value=keep]").ClickAsync();
+        await Sql("""UPDATE "Interactions" SET "ExpiresAt" = clock_timestamp() - interval '1 hour'""");
+        await page.Locator("button[value=finish]").ClickAsync();
+        await Screen(page, "18-stale", "Restart login");
+        pair.Clock.Advance(301);
+        await tab.GotoAsync(Origin + "connections");
+        await Screen(tab, "19-expired", "Expired. Needs sign-in.");
+        foreach (var app in new[] { pair.Left, pair.Right })
+            app.Services.GetRequiredService<CatalogHealth>().Failed(app.Services.GetRequiredService<PortalConfiguration>().Portals[Host]);
+        await tab.GotoAsync(Origin + "connections");
+        await Screen(tab, "20-degraded", "Some tools may be missing");
+        await Sql("ALTER TABLE backend_auth.named_grants RENAME TO inaccessible");
+        try
+        {
+            await tab.GotoAsync(Origin + "connections");
+            await Screen(tab, "34-unavailable", "Temporarily unverifiable. Try again later.");
+            Assert.Equal(0, await tab.Locator("section.connection button").CountAsync());
+        }
+        finally
+        {
+            await Sql("ALTER TABLE backend_auth.inaccessible RENAME TO named_grants");
+        }
+    }
+
+    [Fact]
+    public async Task PortalArtIsolatesSharedRecoveryAndDisplaysPendingAndDeclinedSignIns()
+    {
+        SharedBackends();
+        using var oauth = new IndependentProvider { ExpectedCallback = SharedBackend };
+        await using var left = await StartAsync(graph, provider);
+        await using var right = await StartAsync(graph, provider);
+        oauth.Attach(left);
+        oauth.Attach(right);
+        using var a = Http(left);
+        using var b = Http(right);
+        await using var ingress = await AlternatingIngress(a, b);
+        await using var endpoints = await BrowserEndpoints(oauth);
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await Browser(playwright, ingress, endpoints);
+        var page = await browser.NewPageAsync(new() { IgnoreHTTPSErrors = true });
+        page.SetDefaultTimeout(10000);
+        var pending = await BackendStart(a, b, oauth);
+        await page.GotoAsync(Origin + "connections");
+        await Screen(page, "21-pending", "Sign-in pending for oauth:cli");
+        using var failure = await Hop(b, pending.Callback.Split("&iss")[0], pending.Auth, 400);
+        var html = await failure.Content.ReadAsStringAsync(Ct);
+        Assert.Contains("Restart login", html);
+        Assert.DoesNotContain(Host, html);
+        Assert.DoesNotContain("seeded-", html);
+        Assert.DoesNotContain("/art/", html);
+        Assert.DoesNotContain("/connections", html);
+        Assert.DoesNotContain("<script", html);
+        var policy = Assert.Single(failure.Headers.GetValues("Content-Security-Policy"));
+        Assert.Contains("style-src 'nonce-", policy);
+        // Replay only the captured synthetic document and its policy for visual
+        // inspection. The real handle has already been consumed once above.
+        await page.RouteAsync(SharedBackend, route => route.FulfillAsync(new()
+        {
+            Body = html,
+            Status = 400,
+            ContentType = "text/html",
+            Headers = new Dictionary<string, string> { ["Content-Security-Policy"] = policy }
+        }));
+        await page.GotoAsync(SharedBackend);
+        await Screen(page, "22-shared", "Start again");
+        Assert.Equal("return", await page.EvaluateAsync<string>("getComputedStyle(document.querySelector('#boat')).animationName"));
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
+        Assert.Equal("none", await page.EvaluateAsync<string>("getComputedStyle(document.querySelector('#boat')).animationName"));
+        oauth.Deny = true;
+        await OpenReview(page);
+        await page.Locator("button[value=connect]").ClickAsync();
+        await Screen(page, "23-declined", "Connection declined");
+        Assert.Equal(0, oauth.Exchanges);
+        await Replace(SearchGrant(left));
+        var west = ImpactWest(right);
+        Assert.True(await west.ApproveAsync((await west.ReadAsync(Ct))!.Generation, Ct));
+        Assert.NotNull(await west.BeginAsync("west", "seeded-verifier", Ct));
+        await OpenReview(page);
+        await Screen(page, "30-shared", "west.example.org");
+        await page.Locator("button[value=connect]").ClickAsync();
+        await Screen(page, "31-refused", "Connection declined");
+        oauth.Deny = false;
+        await OpenReview(page);
+        await page.Locator("button[value=connect]").ClickAsync();
+        await Screen(page, "35-replaced", "search/default");
+        Assert.False((await west.ReadAsync(Ct))!.Approved);
+    }
+
+    [Fact]
+    public async Task PortalArtEncodesReportedProviderLabelsAndKeepsActionsVisible()
+    {
+        BackendGraph();
+        await using var app = await StartAsync(graph, provider, https: true);
+        var grant = SearchGrant(app);
+        var state = await grant.BeginAsync("browser", "seeded-verifier", Ct);
+        var login = await grant.TakeAsync("browser", state!, Ct);
+        var label = "<img src=/unexpected onerror=alert(1)>" + new string('W', 150);
+        Assert.True(await login!.CommitAsync(new Core.BackendTokens("seeded-same-token", DateTimeOffset.UtcNow.AddMinutes(10)),
+            ["issues.read"], label, Ct));
+        await using var endpoints = await BrowserEndpoints();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await Browser(playwright, app, endpoints);
+        var page = await browser.NewPageAsync(new() { IgnoreHTTPSErrors = true });
+        await page.GotoAsync(Origin + "connections");
+        await Screen(page, "24-long", label);
+        Assert.Equal(0, await page.Locator("img[src='/unexpected']").CountAsync());
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        await Screen(page, "25-zoom", label);
+        await page.Locator("button[value=disconnect]").ClickAsync();
+        await Screen(page, "26-revocation", "Provider revocation unavailable");
+    }
+}

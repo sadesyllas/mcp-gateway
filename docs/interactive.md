@@ -250,6 +250,14 @@ authorization database with new keys and require all clients to sign in again.
 
 ## Connections and sign-out
 
+On [Your connections](portal.md), **Portal sessions** lists browser
+authorizations and **Direct applications** lists pending Entra requests.
+Use **Backend connections** to manage saved provider access. For example,
+**Cloudflare · work** identifies `cloudflare/work`. A separate
+`cloudflare/default` can have a different prefix and different approvals.
+An **Unknown** provider account means there is no reliable account label.
+Check at the provider before you replace a connection.
+
 On an interactive portal, open `/connections` in the same browser and sign
 in with Entra. Sessions for each client appear newest first with their UTC
 sign-in time. You can sign out an active session or cancel one awaiting

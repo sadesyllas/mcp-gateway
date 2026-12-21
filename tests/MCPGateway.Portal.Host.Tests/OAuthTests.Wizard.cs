@@ -54,7 +54,7 @@ public sealed partial class OAuthTests
 
     // Chromium sees canonical HTTPS origins. Forward consecutive browser requests to
     // different replicas, retaining browser-managed cookies and CSRF headers.
-    private async Task<WebApplication> AlternatingIngress(HttpClient left, HttpClient right)
+    private async Task<WebApplication> AlternatingIngress(HttpClient left, HttpClient right, bool splitAtResume = false)
     {
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
@@ -65,7 +65,12 @@ public sealed partial class OAuthTests
         app.Run(async context =>
         {
             var incoming = context.Request;
-            var target = Interlocked.Increment(ref counter) % 2 == 0 ? left : right;
+            // Only the fixture replica substitutes the identity provider. A packaged
+            // peer can take over at the one-use handoff without any test hooks.
+            var target = splitAtResume
+                ? (incoming.Path.StartsWithSegments("/entra/resume") || incoming.Path.StartsWithSegments("/art") ||
+                    HttpMethods.IsPost(incoming.Method) ? right : left)
+                : (Interlocked.Increment(ref counter) % 2 == 0 ? left : right);
             using var request = new HttpRequestMessage(new HttpMethod(incoming.Method), incoming.Path + incoming.QueryString);
             request.Headers.Host = incoming.Host.Value;
             foreach (var key in new[] { "Cookie", "Origin", "Referer" })
