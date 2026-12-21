@@ -5,8 +5,8 @@
 ## Current work
 
 - **Milestone:** M15 — Animated portal controls and interaction feedback.
-- **Next action:** Continue the [screen walkthrough](docs/portal.md#screen-inventory) with the user from 05. The direct application changes are planned for M15c.
-- **Blocker:** Complete the user walkthrough and rerun checks before Tested or independent review.
+- **Next action:** Continue the [screen walkthrough](docs/portal.md#screen-inventory) with the user from 06. The direct application changes are planned for M15c.
+- **Blocker:** Finish the screen discussions, present the final interactive examples and rerun checks before Tested or independent review.
 - **Verification:** 26 focused checks, 9 preview checks and gallery validation passed. Unfiltered and packaged HTTPS reruns pending after feedback.
 
 ## Tracking
@@ -386,7 +386,8 @@ Document the sole exception in the README and affected guides. Caller expiry dur
 
 - Smoke-test the packaged Docker image over HTTPS through shared return, Finish, redemption and logout. Verify local CSS and SVG loading, CSP and the absence of the old runtime. Capture traffic and check for third-party requests, sensitive referrers or data in asset URLs and diagnostics. Verify restricted recovery makes no asset requests.
 - With controlled providers, inspect sanitized desktop and mobile captures of every state. Verify visible changes during actual keyboard, pointer and touch interactions and that motion ends. Check distinctive step themes, hierarchy, contrast, keyboard order, visible focus, accessible names and status text, long identities, zoom, wrapping and touch targets. Exercise reduced motion, disabled JavaScript and failed style and image requests. Confirm decisions remain visible and usable without motion.
-- Regenerate the gallery with `MCPGATEWAY_CAPTURES`. Check navigation, captions and interaction examples against the running UI. Walk through all [35 desktop and mobile screen pairs](docs/portal.md#screen-inventory) and any added states with the user. Demonstrate real interactions and give the user time to discuss the visuals. Complete this walkthrough and all required checks before marking M15 **Tested** or starting independent review.
+- Walk through all [35 desktop and mobile screen pairs](docs/portal.md#screen-inventory) and any added states with the user. Demonstrate real interactions and allow discussion of each screen. After visual edits, regenerate the gallery with `MCPGATEWAY_CAPTURES`. Check navigation and captions against the running UI.
+- At the end of M15, present local interactive examples with synthetic data so the user can try each journey end to end. Match the running UI’s controls, feedback, transitions and outcomes. Use separate scenario controls to reach informational screens without adding portal actions. Check every inventory entry and added state in the examples on desktop and mobile. Complete both walkthroughs and all required checks before marking M15 **Tested** or starting independent review.
 - Repeat direct and interactive browser journeys across replicas, including zero and multiple backends, keep, approve, skip, withdraw, remove portal access, replace across portals, shared callback failure, cancellation, expiry, disconnect and logout. Verify issued codes, effective access, relisting and isolation. Retest hostile display values, CSRF, replay, origin, cookie, caching and referrer protections.
 
 ## M15a — Cloudflare portal and MCPGateway local names
