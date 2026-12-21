@@ -16,13 +16,13 @@ namespace MCPGateway.Grants;
 internal sealed partial class PostgresGrant(DbContextOptions<GrantDatabase> options, TimeProvider time,
     BackendDefinition backend, string key, string binding, IDataProtector protector, IDataProtectionProvider protection, CallerContext caller,
     DbTransaction? transaction, string registrationKey, Guid deployment, Guid revision, string portalRevision,
-    Func<IEnumerable<PostgresGrant.Mapping>> mappings, GrantStorage.Confirmation? displayedAccess) : IBackendGrant
+    Func<IEnumerable<PostgresGrant.Mapping>> mappings, GrantStorage.Confirmation? displayedAccess, PostgresGrant.Context context) : IBackendGrant
 {
     internal sealed record Mapping(string Authority, string Wizard, Guid Revision);
     private sealed record Permission(Guid Revision, string Client, Guid Approval);
     private readonly string client = Digest(new { caller.ClientKey, revision });
     private Permission Consent() => new(revision, caller.ClientKey, Guid.NewGuid());
-    private sealed record Login(Guid? Expected, DateTimeOffset End, string? Verifier, Guid? Claim, Guid? Registration, string Client)
+    private sealed record Login(Guid? Expected, DateTimeOffset End, string? Verifier, Guid? Claim, Guid? Registration, string Client, string? Connection = null)
     {
         public override string ToString() => "[protected login]";
     }
@@ -62,6 +62,8 @@ internal sealed partial class PostgresGrant(DbContextOptions<GrantDatabase> opti
         if (registration != null && (registration != slot.Registration || displayed != slot.Current?.Generation ||
             !await ConfirmedAsync(slot, Scope.Global, ct)))
             return null;
+        if (!await SelectAsync(slot, true, ct))
+            return null;
         ArgumentException.ThrowIfNullOrWhiteSpace(browser);
         ArgumentException.ThrowIfNullOrWhiteSpace(verifier);
         var end = Truncate(Min(slot.Now.AddMinutes(10), slot.Until));
@@ -71,12 +73,16 @@ internal sealed partial class PostgresGrant(DbContextOptions<GrantDatabase> opti
         {
             Owner = key,
             Id = id,
+            Directory = DirectoryId,
+            Assignment = AssignmentId,
+            Reservation = context.Expected?.Creating == true ? key : null,
+            Previous = PreviousKey,
             Revision = portalRevision,
-            Payload = Protect(id, new Login(slot.Current?.Generation, end, verifier, null, registration?.Generation, caller.ClientKey)),
+            Payload = Protect(id, new Login(slot.Current?.Generation, end, verifier, null, registration?.Generation, caller.ClientKey, backend.Connection)),
             ExpiresAt = end
         });
         return await slot.SaveAsync(end) ? state : null;
-    }, ct);
+    }, ct, selecting: true);
 
     private async Task<(GrantDatabase.Login Row, Login Login)?> FindAsync(Slot slot, string id, CancellationToken ct)
     {
@@ -109,7 +115,7 @@ internal sealed partial class PostgresGrant(DbContextOptions<GrantDatabase> opti
         }, ct);
 
     private PostgresGrant Enlisted(DbTransaction tx, GrantStorage.Confirmation displayed) =>
-        new(options, time, backend, key, binding, protector, protection, caller, tx, registrationKey, deployment, revision, portalRevision, mappings, displayed);
+        new(options, time, backend, key, binding, protector, protection, caller, tx, registrationKey, deployment, revision, portalRevision, mappings, displayed, context);
 
     internal sealed class TransactionClaim(PostgresGrant owner, string id, string verifier, Guid claim, byte[] receipt) : IGrantTransaction
     {
@@ -146,12 +152,22 @@ internal sealed partial class PostgresGrant(DbContextOptions<GrantDatabase> opti
             found.Login.Registration != null && found.Login.Registration != tokens.Registration?.Generation ||
             tokens.Registration != null && tokens.Registration != slot.Registration ||
             !await ConfirmedAsync(slot, Scope.Global, ct, id) ||
-            Write(slot.Now, backend.Options, tokens, scopes, account) is not { } record)
+            Write(slot.Now, backend.Options, tokens, scopes, account) is not { } record ||
+            (found.Row.Reservation == key) != (context.Expected?.Creating == true) ||
+            !await SelectAsync(slot, false, ct, id))
             return false;
         await CancelLoginsAsync(slot, ct);
+        record = WithPreference(record with
+        {
+            Connection = backend.Connection,
+            Tenant = caller.Identity.TenantId,
+            Created = slot.Current?.Created ?? context.Expected?.Creating == true,
+            Preferences = slot.Current?.Preferences
+        });
         var row = new GrantDatabase.Grant
         {
             Owner = key,
+            Directory = DirectoryId,
             Binding = binding,
             Revision = MappingRevisions.Slot(binding, backend.Connection),
             ExpiresAt = record.StoredUntil,
@@ -163,14 +179,15 @@ internal sealed partial class PostgresGrant(DbContextOptions<GrantDatabase> opti
         else
             slot.Db.Entry(slot.Row).CurrentValues.SetValues(row);
         return await slot.SaveAsync(Min(found.Login.End, Min(record.StoredUntil, record.AccessExpiresAt)));
-    }, ct);
+    }, ct, selecting: true);
 
     private static string PermissionPurpose(GrantRecord record) =>
         "permissions:" + Digest(new { record.Generation, record.Account, record.Scopes });
 
     public Task<GrantSnapshot?> ReadAsync(CancellationToken ct) => Run<GrantSnapshot?>(async slot =>
     {
-        if (slot.Current is not { } current)
+        if (slot.Current is not { } current || context.Expected is { } expected &&
+            (expected.Name != backend.Connection || current.Preferences?.GetValueOrDefault(revision) != expected.Stamp))
             return null;
         var observedAt = await slot.Db.NowAsync(time, ct);
         return observedAt < slot.Until ? current.Snapshot(slot.Approval(client), observedAt) : null;
@@ -195,18 +212,26 @@ internal sealed partial class PostgresGrant(DbContextOptions<GrantDatabase> opti
     {
         var attempts = await slot.Db.Logins.AsNoTracking().Where(l => l.Owner == key && l.ExpiresAt > slot.Now &&
             l.Id != receipt).ToArrayAsync(ct);
+        // Disconnecting or replacing the old connection also cancels a
+        // pending switch away from it. Include that client in the impact.
+        var switches = await slot.Db.Logins.AsNoTracking().Where(l => l.Previous == key && l.ExpiresAt > slot.Now)
+            .ToArrayAsync(ct);
         var now = await slot.Db.NowAsync(time, ct);
         bool Included(string identity) => scope != Scope.Client || identity == caller.ClientKey;
         return mappings().Where(m => scope == Scope.Global || m.Revision == revision).Select(mapping =>
         {
             var prefix = WizardPrefix(slot, mapping.Wizard);
             var pending = attempts.Where(row => row.ExpiresAt > now && row.Id.StartsWith(prefix, StringComparison.Ordinal))
-                .Select(row => ActiveLogin(slot, row)?.Client).OfType<string>().Where(Included)
+                .Select(row => ActiveLogin(slot, row)?.Client).OfType<string>()
+                .Concat(switches.Where(l => l.ExpiresAt > now && l.Assignment == MappingId(mapping.Revision))
+                    .Select(l => ReadLogin(l).Client)).Where(Included)
                 .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
             var approvals = slot.Clients.Values.Where(p => now < slot.Until && p.Revision == mapping.Revision && Included(p.Client))
                 .ToDictionary(p => p.Client, p => p.Approval, StringComparer.Ordinal);
             return new ConnectionStatus.Access(mapping.Authority, approvals, pending);
-        }).OrderBy(p => p.Authority, StringComparer.Ordinal).ToArray();
+        }).GroupBy(p => p.Authority).Select(group => new ConnectionStatus.Access(group.Key,
+            group.SelectMany(p => p.Approvals).ToDictionary(), group.SelectMany(p => p.PendingClients).Distinct().ToArray()))
+            .OrderBy(p => p.Authority, StringComparer.Ordinal).ToArray();
     }
 
     public Task<ConnectionStatus?> InspectAsync(CancellationToken ct) => Run<ConnectionStatus?>(async slot =>
@@ -232,6 +257,8 @@ internal sealed partial class PostgresGrant(DbContextOptions<GrantDatabase> opti
         if (slot.Current?.Generation != generation || !await ConfirmedAsync(slot, Scope.Portal, ct))
             return false;
         await CancelPortalLoginsAsync(slot, ct);
+        if (context.Expected?.Name == backend.Connection)
+            await CancelAssignmentAsync(slot, ct);
         if (slot.Current is { } current)
         {
             foreach (var item in slot.Clients.Where(p => p.Value.Revision == revision).ToArray())
@@ -248,13 +275,21 @@ internal sealed partial class PostgresGrant(DbContextOptions<GrantDatabase> opti
             return false;
         var prefix = LoginPrefix(slot);
         await slot.Db.Logins.Where(l => l.Owner == key && l.Id.StartsWith(prefix)).ExecuteDeleteAsync(ct);
+        if (context.Expected?.Name == backend.Connection)
+        {
+            var assignment = AssignmentId;
+            var attempts = await slot.Db.Logins.Where(l => l.Assignment == assignment).ToArrayAsync(ct);
+            foreach (var row in attempts)
+                if (ReadLogin(row).Client == caller.ClientKey)
+                    slot.Db.Remove(row);
+        }
         SaveWithdrawal(protector, slot.Row!, current, slot.Clients);
         return await slot.SaveAsync(slot.Until);
     }, ct);
 
     public Task<bool> ApproveAsync(Guid generation, CancellationToken ct) => Run(async slot =>
     {
-        if (slot.Current is not { } current || current.Generation != generation)
+        if (slot.Current is not { } current || current.Generation != generation || !await SelectAsync(slot, false, ct))
             return false;
         // An enlisted approval came from an unapproved form. Reject a second
         // tab if consent has since changed. Store-only callers allow idempotence.
@@ -262,7 +297,7 @@ internal sealed partial class PostgresGrant(DbContextOptions<GrantDatabase> opti
             return transaction == null;
         slot.Row!.Permissions = Protect(PermissionPurpose(current), slot.Clients);
         return await slot.SaveAsync(slot.Until);
-    }, ct);
+    }, ct, selecting: true);
 
     public Task<bool> RejectAccessAsync(Guid version, CancellationToken ct, Guid? approval = null) => Run(async slot =>
     {
@@ -343,7 +378,7 @@ internal sealed partial class PostgresGrant(DbContextOptions<GrantDatabase> opti
     private BackendDefinition.Settings Settings => backend.Options;
 
     private Task<int> CancelLoginsAsync(Slot slot, CancellationToken ct) =>
-        slot.Db.Logins.Where(l => l.Owner == key).ExecuteDeleteAsync(ct);
+        slot.Db.Logins.Where(l => l.Owner == key || l.Previous == key).ExecuteDeleteAsync(ct);
 
     private async Task<bool> DeleteAsync(Slot slot, DateTimeOffset end, CancellationToken ct)
     {
@@ -368,7 +403,10 @@ internal sealed partial class PostgresGrant(DbContextOptions<GrantDatabase> opti
 
     public Task<bool> CancelLoginsAsync(CancellationToken ct) => Run(async slot =>
     {
-        await CancelPortalLoginsAsync(slot, ct);
+        if (backend.Choice != null)
+            await CancelAssignmentAsync(slot, ct);
+        else
+            await CancelPortalLoginsAsync(slot, ct);
         return await slot.SaveAsync(caller.ExpiresAt);
     }, ct, loginsOnly: true);
 
@@ -390,7 +428,7 @@ internal sealed partial class PostgresGrant(DbContextOptions<GrantDatabase> opti
     {
         internal GrantDatabase Db => db;
         internal required DateTimeOffset Now { get; init; }
-        internal required DateTimeOffset Until { get; init; }
+        internal required DateTimeOffset Until { get; set; }
         internal GrantDatabase.Grant? Row { get; init; }
         internal BackendRegistration? Registration { get; init; }
         internal GrantRecord? Current { get; init; }
@@ -413,7 +451,7 @@ internal sealed partial class PostgresGrant(DbContextOptions<GrantDatabase> opti
         }
     }
 
-    private async Task<T?> Run<T>(Func<Slot, Task<T>> action, CancellationToken ct, bool loginsOnly = false)
+    private async Task<T?> Run<T>(Func<Slot, Task<T>> action, CancellationToken ct, bool loginsOnly = false, bool selecting = false)
     {
         using var scope = PortalTelemetry.Begin(Operation.Grants, backend: backend);
         try
@@ -423,6 +461,8 @@ internal sealed partial class PostgresGrant(DbContextOptions<GrantDatabase> opti
                 db.Database.SetDbConnection(transaction.Connection!);
             await using var tx = transaction == null ? await db.Database.BeginTransactionAsync(ct)
                 : await db.Database.UseTransactionAsync(transaction, ct);
+            if (selecting && context.Expected != null)
+                await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({DirectoryId}, 2))", ct);
             // The advisory lock also serializes first logins where no row exists. Hash collisions
             // only serialize unrelated operations. Row locks coordinate with SKIP LOCKED cleanup.
             if (!loginsOnly || transaction == null)

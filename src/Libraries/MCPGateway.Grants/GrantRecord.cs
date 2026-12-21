@@ -9,7 +9,8 @@ namespace MCPGateway.Grants;
 internal sealed record GrantRecord(Guid Generation, Guid Version, DateTimeOffset AuthorizedAt,
     DateTimeOffset Deadline, DateTimeOffset StoredUntil, ImmutableArray<string> Scopes, string? Account,
     string Access, DateTimeOffset AccessExpiresAt, string? Refresh, DateTimeOffset? GrantExpiresAt, GrantRecord.Lease? RefreshLease = null,
-    DateTimeOffset? WrittenAt = null, BackendRegistration? Registration = null)
+    DateTimeOffset? WrittenAt = null, BackendRegistration? Registration = null, string? Connection = null,
+    bool Created = false, Dictionary<Guid, Guid>? Preferences = null, Guid? Tenant = null)
 {
     internal sealed record Lease(Guid Fence, Guid Approval, DateTimeOffset End, bool Dispatched);
 
@@ -34,7 +35,8 @@ internal sealed record GrantRecord(Guid Generation, Guid Version, DateTimeOffset
             return null;
         return new(previous?.Generation ?? Guid.NewGuid(), Guid.NewGuid(), previous?.AuthorizedAt ?? now,
             deadline, end, scopes, account, tokens.Access(), tokens.ExpiresAt, tokens.Refresh(), expires, WrittenAt: now,
-            Registration: tokens.Registration);
+            Registration: tokens.Registration, Connection: previous?.Connection, Created: previous?.Created ?? false,
+            Preferences: previous?.Preferences, Tenant: previous?.Tenant);
     }
 
     internal static DateTimeOffset Truncate(DateTimeOffset value) =>

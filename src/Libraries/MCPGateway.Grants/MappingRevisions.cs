@@ -18,6 +18,26 @@ internal sealed class MappingRevisions(PortalConfiguration graph) : IMappingRevi
     private readonly HashSet<Guid> direct = [];
     private readonly Dictionary<Guid, string> oldSlots = [];
 
+    private readonly Dictionary<string, string> fixedNames = [];
+    private readonly Dictionary<Guid, (string Binding, PortalDefinition Portal, BackendDefinition Mapping)> choices = [];
+
+    internal bool Eligible(Guid revision, string binding, string name) =>
+        choices.TryGetValue(revision, out var item) && item.Binding == binding && Eligible(item.Portal, item.Mapping, name);
+
+    internal static bool Eligible(PortalDefinition portal, BackendDefinition mapping, string name) =>
+        mapping.Choice == null ? mapping.Connection == name :
+        mapping.Choice.Permits(name) && !portal.Backends.Any(b => b.Id == mapping.Id && b.Choice == null && b.Connection == name);
+
+    internal bool Reachable(string binding, string name, Guid? tenant) =>
+        Retains(Slot(binding, name)) || choices.Keys.Any(id => Eligible(id, binding, name) &&
+            (tenant == null || choices[id].Portal.Policy.AnyOf.Any(rule => !rule.IsApplication && rule.Tenants.Contains(tenant.Value))));
+
+    internal static string[] Reserved(PortalConfiguration graph, string backendId) =>
+        graph.Portals.Values.SelectMany(p => p.Backends).Where(b => b.Id == backendId && b.Choice == null)
+            .Select(b => b.Connection).Distinct().Order(StringComparer.Ordinal).ToArray();
+
+    internal string? FixedName(string slot) => fixedNames.GetValueOrDefault("slot:" + slot);
+
     public Guid Assignment(string portal, string backend, string connection) => assignments[(portal, backend, connection)];
     public string Portal(string portal) => portals[portal];
     public string Session(string portal, string client) => sessions[(portal, client)];
@@ -77,6 +97,10 @@ internal sealed class MappingRevisions(PortalConfiguration graph) : IMappingRevi
             await PublishAsync(db, ct);
         else if (current.Accepted != Accepted)
             throw new InvalidOperationException("Publish the complete deployment offline.");
+        // Old grants have irreversible owner hashes and no protected name for discovery.
+        foreach (var (id, name) in fixedNames)
+            await db.Mappings.Where(m => m.Id == id && m.FixedName == null)
+                .ExecuteUpdateAsync(set => set.SetProperty(m => m.FixedName, name), ct);
         await tx.CommitAsync(ct);
     }
 
@@ -109,6 +133,12 @@ internal sealed class MappingRevisions(PortalConfiguration graph) : IMappingRevi
 
     internal async Task PlanAsync(GrantDatabase db, Deployment current, CancellationToken ct)
     {
+        foreach (var row in await db.Mappings.AsNoTracking().Where(m => m.FixedName != null).ToArrayAsync(ct))
+        {
+            if (!row.Id.EndsWith(":" + Digest(row.FixedName), StringComparison.Ordinal))
+                throw new InvalidOperationException("Inconsistent configured name.");
+            fixedNames.Add(row.Id, row.FixedName!);
+        }
         var previous = await db.Mappings.AsNoTracking().ToDictionaryAsync(m => m.Id, m => m.Revision, ct);
         if (current.Accepted != null && current.Accepted != Seal(previous))
             throw new InvalidOperationException("Incomplete database bindings.");
@@ -160,15 +190,18 @@ internal sealed class MappingRevisions(PortalConfiguration graph) : IMappingRevi
             foreach (var backend in portal.Backends)
             {
                 var prefix = "mapping:";
-                if (proxy != null && backend.Auth is BackendAuthentication.OAuth auth)
+                if (backend.Choice == null && proxy != null && backend.Auth is BackendAuthentication.OAuth auth)
                 {
                     var slot = Slot(TrustBinding(graph, portal, backend, auth), backend.Connection);
+                    fixedNames["slot:" + slot] = backend.Connection;
                     Retain("slot:" + slot);
                     prefix = "grant:" + slot + ":";
                 }
                 var revision = Retain(prefix + AssignmentKey(graph, portal, backend, false),
                     upgrade ? AssignmentKey(graph, portal, backend, true) : null);
                 assignments.Add((portal.Id, backend.Id, backend.Connection), revision);
+                if (backend.Choice != null)
+                    choices.Add(revision, (TrustBinding(graph, portal, backend, (BackendAuthentication.OAuth)backend.Auth), portal, backend));
                 direct.Add(revision);
                 foreach (var client in retainedClients)
                     approvals.Add((revision, client));
@@ -192,6 +225,14 @@ internal sealed class MappingRevisions(PortalConfiguration graph) : IMappingRevi
                 ApplicationIdUri = proxy?.ApplicationIdUri,
                 Clients = proxy?.Clients.Values.OrderBy(client => client.Id, StringComparer.Ordinal)
             });
+            var policies = portal.Backends.Where(b => b.Choice != null).Select(b => new
+            {
+                b.Choice,
+                b.MaxUserConnections,
+                Reserved = Reserved(graph, b.Id)
+            }).ToArray();
+            if (policies.Length > 0)
+                portalKey = "portal:" + Digest(new { portalKey, policies });
             portals.Add(portal.Id, Retain(portalKey, portalKey).ToString("N"));
         }
         if (current.Accepted == null)
@@ -207,7 +248,7 @@ internal sealed class MappingRevisions(PortalConfiguration graph) : IMappingRevi
     internal async Task PublishAsync(GrantDatabase db, CancellationToken ct)
     {
         await db.Mappings.ExecuteDeleteAsync(ct);
-        db.Mappings.AddRange(next.Select(pair => new GrantDatabase.Mapping { Id = pair.Key, Revision = pair.Value }));
+        db.Mappings.AddRange(next.Select(pair => new GrantDatabase.Mapping { Id = pair.Key, Revision = pair.Value, FixedName = fixedNames.GetValueOrDefault(pair.Key) }));
         await db.SaveChangesAsync(ct);
         Generation = Guid.NewGuid();
         await db.Database.ExecuteSqlAsync($"""

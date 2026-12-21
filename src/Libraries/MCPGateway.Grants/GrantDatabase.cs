@@ -15,6 +15,7 @@ internal sealed class GrantDatabase(DbContextOptions<GrantDatabase> options) : D
 
     internal sealed class Mapping
     {
+        public string? FixedName { get; set; }
         public required string Id { get; init; }
         public required Guid Revision { get; init; }
     }
@@ -37,6 +38,7 @@ internal sealed class GrantDatabase(DbContextOptions<GrantDatabase> options) : D
 
     internal sealed class Grant
     {
+        public string? Directory { get; set; }
         public string? Revision { get; set; }
         public required string Owner { get; init; }
         public required string Binding { get; set; }
@@ -47,6 +49,10 @@ internal sealed class GrantDatabase(DbContextOptions<GrantDatabase> options) : D
 
     internal sealed class Login
     {
+        public string? Directory { get; init; }
+        public string? Reservation { get; init; }
+        public string? Assignment { get; init; }
+        public string? Previous { get; init; }
         public string? Revision { get; set; }
         public required string Id { get; init; }
         public required string Owner { get; init; }
@@ -63,6 +69,10 @@ internal sealed class GrantDatabase(DbContextOptions<GrantDatabase> options) : D
         builder.Entity<Continuation>().HasIndex(r => r.Revision);
         builder.Entity<Continuation>().ToTable("continuations").HasKey(c => c.Id);
         builder.Entity<Continuation>().HasIndex(c => c.ExpiresAt);
+        builder.Entity<Grant>().HasIndex(r => r.Directory);
+        builder.Entity<Login>().HasIndex(r => r.Directory);
+        builder.Entity<Login>().HasIndex(r => r.Assignment);
+        builder.Entity<Login>().HasIndex(r => r.Previous);
         builder.Entity<Grant>().HasIndex(r => r.Revision);
         builder.Entity<Grant>().ToTable("named_grants").HasKey(g => g.Owner);
         builder.Entity<Grant>().HasIndex(g => g.ExpiresAt);

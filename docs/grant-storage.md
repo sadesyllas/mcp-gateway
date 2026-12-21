@@ -175,7 +175,7 @@ new change. Follow [recovery](#recovery) on possible data loss.
 
 Older grants may lack name tags. Continuous permission revisions or a
 successful owner lookup under the original bindings can establish ownership
-without saving names in clear text. If an unresolved legacy grant could be
+without saving user-entered names in clear text. If an unresolved legacy grant could be
 affected, keep the original deployment until its owner opens the connection
 or the grant expires, then preview again. Never infer ownership from a lack
 of approvals. Legacy sessions require a continuous client binding. Untagged
@@ -483,3 +483,51 @@ tests/compose-smoke.sh
 python3 tests/https/smoke.py
 python3 tests/https/deployment_smoke.py
 ```
+
+## Upgrade for user-managed connections
+
+Drain and fence older binaries first. Start one isolated current replica with
+the **original complete graph** to apply `20261221184542_UserChoices` in
+`backend_auth`. Verify readiness and the migration history before changing
+any mappings. The additive migration preserves fixed approvals. The first
+startup records the configured fixed names alongside their assignment
+hashes. These administrator names are visible to database administrators.
+An older grant has no owner directory. When publishing a change, the
+adapter retains a configured-name hint for that grant until replacement
+or expiry. This lets its owner locate a retained account after the last
+fixed mapping disappears. Keep the existing precautions for ambiguous
+legacy grants. Never use a user's choice of name as proof of ownership.
+
+Follow [offline publication](#publish-a-change) to change a selection
+policy, reserved names, creation limit or mapping. An eligibility change
+retires the portal's pending forms and sign-ins. Check `obsoleteLogins`,
+`removedSelections`, `removedPermissions` and `retiredGrants` separately.
+A removed mapping retires its selections and approvals. An unchanged
+mapping keeps still-eligible selections even when creation is disabled
+or the cap falls. Changing effective tool access or the prefix creates
+a new approval binding. A reachable grant can still be selected with fresh
+consent. Removing its last eligible mapping retires the grant as well.
+After interruption complete the same pending publication. Roll back only
+by publishing a graph with compatible current binaries. Do not downgrade
+the schema or restore access from a backup.
+
+A protected grant stores its user-entered name, creation origin and
+selection stamps indexed by assignment revision. The opaque owner and
+backend directory is a lookup hint. Every candidate must also match
+the original owner key and trust binding. Each approval has its own ID.
+Switching atomically removes approvals and pending sign-ins on the previous
+assignment, changes its stamp and approves the initiating client.
+Switching back cannot restore old approvals, cursors or continuations.
+Disconnect and expiry remove the preference with its grant. Logout
+leaves saved choices intact.
+
+A new sign-in reserves the name and a slot in its one-use login row.
+The short write transaction serializes competing choices for that owner
+and backend on the primary. It releases locks before provider navigation
+or exchange. The final transaction checks the displayed impact, prior
+version, eligibility, capacity and reservation again. Failed, denied and
+cancelled exchanges retire their claims. Abandoned sign-ins occupy
+capacity only until their deadline, at most ten minutes. Expired rows
+count as inactive immediately, regardless of cleanup lag. The existing
+[restore procedure](#recovery) clears both grants and logins, including
+all choices and reservations.

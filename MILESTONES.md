@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15b — User-managed named connections.
-- **Next action:** Implement the M15b grant store, wizard and tool selection.
+- **Next action:** Verify M15b retirement, upgrade, browser journeys and gallery.
 - **Blocker:** None.
-- **Verification:** Configuration Release build passed. Full M15b verification pending.
+- **Verification:** Schema, browser and database races passed. Rerun legacy ownership regression and full suite after fixes.
 
 ## Tracking
 

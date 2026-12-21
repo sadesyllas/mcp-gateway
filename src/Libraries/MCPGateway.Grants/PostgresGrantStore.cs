@@ -19,35 +19,54 @@ internal sealed class PostgresGrantStore(DbContextOptions<GrantDatabase> options
     internal sealed class Enlisted(PostgresGrantStore store, DbTransaction transaction,
         GrantStorage.Confirmation displayed) : IGrantStore
     {
-        public IBackendGrant Open(string portalId, string backendId, CallerContext caller, string connection = "default") =>
-            store.Open(portalId, backendId, caller, connection, transaction, displayed);
+        public IBackendGrant Open(string portalId, string backendId, CallerContext caller, string connection = "default",
+            ConnectionChoices.Preference? preference = null) =>
+            store.Open(portalId, backendId, caller, connection, preference, transaction, displayed);
+
+        public Task<ConnectionChoices> ChoicesAsync(string portalId, string backendId, CallerContext caller, string mapping, CancellationToken ct) =>
+            store.ChoicesAsync(portalId, backendId, caller, mapping, ct);
     }
 
-    public IBackendGrant Open(string portalId, string backendId, CallerContext caller, string connection = "default") =>
-        Open(portalId, backendId, caller, connection, null, null);
+    public IBackendGrant Open(string portalId, string backendId, CallerContext caller, string connection = "default",
+        ConnectionChoices.Preference? preference = null) =>
+        Open(portalId, backendId, caller, connection, preference, null, null);
 
-    private IBackendGrant Open(string portalId, string backendId, CallerContext caller, string connection, DbTransaction? transaction,
+    public Task<ConnectionChoices> ChoicesAsync(string portalId, string backendId, CallerContext caller, string mapping, CancellationToken ct) =>
+        ((PostgresGrant)Open(portalId, backendId, caller, mapping, new(mapping, null, null))).ChoicesAsync(ct);
+
+    private IBackendGrant Open(string portalId, string backendId, CallerContext caller, string connection, ConnectionChoices.Preference? preference, DbTransaction? transaction,
         GrantStorage.Confirmation? displayed)
     {
+        var assignment = preference?.Mapping ?? connection;
         if (caller.InteractivePrincipal is not { } principal || !portals.TryGetValue(portalId, out var portal) ||
             !PortalAccess.Evaluate(portal, caller).Allowed ||
             caller.OAuthClientId is { } client && (!portal.OAuth!.Clients.ContainsKey(client) ||
                 caller.EntraApplicationId != portal.OAuth.ClientId || caller.ApiAudience != portal.OAuth.Audience) ||
-            portal.Backends.SingleOrDefault(b => b.Id == backendId && b.Connection == connection) is not { Auth: BackendAuthentication.OAuth oauth } backend)
+            portal.Backends.SingleOrDefault(b => b.Id == backendId && b.Connection == assignment) is not { Auth: BackendAuthentication.OAuth oauth } backend ||
+            (backend.Choice == null) != (preference == null) ||
+            connection != assignment && !MappingRevisions.Eligible(portal, backend, connection))
             throw new InvalidOperationException("Interactive backend unavailable.");
 
         // One slot per stable owner, independent of client, account, and endpoint changes.
         // Changes to the trust boundary make old records unreadable without creating a
         // second live key that could shadow a disconnect or account replacement.
-        var key = Digest(new { principal, backendId, connection });
+        var key = Owner(principal, backendId, connection);
         var binding = TrustBinding(graph, portal, backend, oauth);
         var protector = Protector(protection, key, binding);
-        return new PostgresGrant(options, time, backend, key, binding, protector, protection, caller, transaction,
-            BackendReturn.Key(portal, backend), revisions.Generation, revisions.Assignment(portalId, backendId, connection), revisions.Portal(portalId),
-            () => portals.Values.Where(p => p.Backends.Any(b => b.Id == backendId && b.Connection == connection))
-                .Select(p => new PostgresGrant.Mapping(p.Origin.Authority, revisions.Portal(p.Id),
-                    revisions.Assignment(p.Id, backendId, connection))), displayed);
+        var related = portals.Values.SelectMany(p => p.Backends.Where(b => b.Id == backendId).Select(b => (Portal: p, Backend: b))).ToArray();
+        var context = new PostgresGrant.Context(portal, preference,
+            preference == null ? [] : MappingRevisions.Reserved(graph, backendId),
+            related.Where(pair => pair.Portal.Id == portalId).Select(pair =>
+                revisions.Assignment(portalId, backendId, pair.Backend.Connection)).ToHashSet());
+        return new PostgresGrant(options, time, backend with { Connection = connection }, key, binding, protector, protection, caller, transaction,
+            BackendReturn.Key(portal, backend), revisions.Generation, revisions.Assignment(portalId, backendId, assignment), revisions.Portal(portalId),
+            () => related.Where(pair => MappingRevisions.Eligible(pair.Portal, pair.Backend, connection))
+                .Select(pair => new PostgresGrant.Mapping(pair.Portal.Origin.Authority, revisions.Portal(pair.Portal.Id),
+                    revisions.Assignment(pair.Portal.Id, backendId, pair.Backend.Connection))), displayed, context);
     }
+
+    internal static string Owner(CallerContext.Principal principal, string backendId, string connection) =>
+        Digest(new { principal, backendId, connection });
 
     internal static IDataProtector Protector(IDataProtectionProvider ring, string key, string binding) =>
         ring.CreateProtector("backend-grants-v2", key, binding);

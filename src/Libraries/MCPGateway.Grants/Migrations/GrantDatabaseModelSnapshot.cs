@@ -16,7 +16,7 @@ partial class GrantDatabaseModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220123622_Retention";
+    public override string LastMigrationId => "20261221184542_UserChoices";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -61,6 +61,9 @@ partial class GrantDatabaseModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("text");
 
+                b.Property<string>("Directory")
+                    .HasColumnType("text");
+
                 b.Property<DateTimeOffset>("ExpiresAt")
                     .HasColumnType("timestamp with time zone");
 
@@ -77,6 +80,8 @@ partial class GrantDatabaseModelSnapshot : ModelSnapshot
 
                 b.HasKey("Owner");
 
+                b.HasIndex("Directory");
+
                 b.HasIndex("ExpiresAt");
 
                 b.HasIndex("Revision");
@@ -87,6 +92,12 @@ partial class GrantDatabaseModelSnapshot : ModelSnapshot
         modelBuilder.Entity("MCPGateway.Grants.GrantDatabase+Login", b =>
             {
                 b.Property<string>("Id")
+                    .HasColumnType("text");
+
+                b.Property<string>("Assignment")
+                    .HasColumnType("text");
+
+                b.Property<string>("Directory")
                     .HasColumnType("text");
 
                 b.Property<DateTimeOffset>("ExpiresAt")
@@ -100,14 +111,26 @@ partial class GrantDatabaseModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("bytea");
 
+                b.Property<string>("Previous")
+                    .HasColumnType("text");
+
+                b.Property<string>("Reservation")
+                    .HasColumnType("text");
+
                 b.Property<string>("Revision")
                     .HasColumnType("text");
 
                 b.HasKey("Id");
 
+                b.HasIndex("Assignment");
+
+                b.HasIndex("Directory");
+
                 b.HasIndex("ExpiresAt");
 
                 b.HasIndex("Owner");
+
+                b.HasIndex("Previous");
 
                 b.HasIndex("Revision");
 
@@ -117,6 +140,9 @@ partial class GrantDatabaseModelSnapshot : ModelSnapshot
         modelBuilder.Entity("MCPGateway.Grants.GrantDatabase+Mapping", b =>
             {
                 b.Property<string>("Id")
+                    .HasColumnType("text");
+
+                b.Property<string>("FixedName")
                     .HasColumnType("text");
 
                 b.Property<Guid>("Revision")

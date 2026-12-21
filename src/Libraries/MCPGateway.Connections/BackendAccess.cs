@@ -35,7 +35,11 @@ public sealed class BackendAccess
     {
         if (store == null || provider == null || portal.OAuth == null || caller.InteractivePrincipal == null)
             return null;
-        var grant = store.Open(portal.Id, backend.Id, caller, backend.Connection);
+        var selection = backend.Choice == null ? null :
+            (await store.ChoicesAsync(portal.Id, backend.Id, caller, backend.Choice.Key, ct)).Current;
+        if (selection is { Name: null })
+            return null;
+        var grant = store.Open(portal.Id, backend.Id, caller, selection?.Name ?? backend.Connection, selection);
         var current = await grant.ReadAsync(ct);
         return current is { Approved: true, Approval: { } approval }
             ? new BackendAccess(grant, approval, time, provider, portal, backend) : null;

@@ -14,7 +14,7 @@ using Xunit;
 
 namespace MCPGateway.Portal.Host.Tests;
 
-public sealed class GrantTests(OAuthDatabase database) : IClassFixture<OAuthDatabase>, IAsyncLifetime
+public sealed partial class GrantTests(OAuthDatabase database) : IClassFixture<OAuthDatabase>, IAsyncLifetime
 {
     private DbContextOptions<GrantDatabase> options = null!;
     private MappingRevisions revisions = null!;

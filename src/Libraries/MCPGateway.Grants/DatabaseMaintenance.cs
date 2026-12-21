@@ -48,8 +48,13 @@ public static class DatabaseMaintenance
                 throw new InvalidOperationException("Deployment changed.");
         }
 
-        var (grants, permissions) = await PostgresGrant.RetireAsync(db, ring, target, now, preview, ct);
-        var counts = new Dictionary<string, long> { ["retiredGrants"] = grants, ["removedPermissions"] = permissions };
+        var (grants, permissions, selections) = await PostgresGrant.RetireAsync(db, ring, target, now, preview, ct);
+        var counts = new Dictionary<string, long>
+        {
+            ["retiredGrants"] = grants,
+            ["removedPermissions"] = permissions,
+            ["removedSelections"] = selections
+        };
         foreach (var batch in CleanupBatch.Retirement(graph, target, now)
             .Concat(CleanupBatch.Expired(now)).Concat(CleanupBatch.OAuth(graph, now, preview ? target : null)))
         {
