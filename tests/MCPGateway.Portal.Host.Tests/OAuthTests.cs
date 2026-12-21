@@ -90,7 +90,16 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
     private sealed class Provider : HttpMessageHandler
     {
         private readonly RSA key = RSA.Create(2048);
-        internal readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Challenge, string Nonce, string Proxy, string Audience)> Codes = new();
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string,
+            (string Challenge, string Nonce, string Proxy, string Audience, string Callback)> codes = new();
+
+        internal string Issue(string challenge, string nonce, string proxy, string audience, string callback)
+        {
+            var code = "seeded-code-" + Guid.NewGuid().ToString("N");
+            Assert.True(codes.TryAdd(code, (challenge, nonce, proxy, audience, callback)));
+            return code;
+        }
+
         internal string BrowserCallback = Callback;
         internal string? Nonce;
         internal string? Challenge;
@@ -182,13 +191,13 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
                 };
             }
             var code = body["code"].ToString();
-            var issued = Codes.TryRemove(code, out var ticket);
+            var issued = codes.TryRemove(code, out var ticket);
             if (!issued)
                 Assert.Equal("seeded-entra-code", code);
             var expected = issued ? ticket.Proxy : Proxy;
             Assert.Equal(expected, body["client_id"].ToString());
             Assert.Equal("seeded-entra-secret", body["client_secret"].ToString());
-            Assert.Equal(issued ? SharedReturn : BrowserCallback, body["redirect_uri"].ToString());
+            Assert.Equal(issued ? ticket.Callback : BrowserCallback, body["redirect_uri"].ToString());
             Assert.Equal(issued ? ticket.Challenge : Challenge, Pkce(body["code_verifier"].ToString()));
             Interlocked.Increment(ref Exchanges);
             var user = common.DeepClone();
@@ -391,12 +400,11 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
             Assert.Equal(0, request.Headers.Referer.Count);
             if (request.Query["redirect_uri"] == SharedReturn)
             {
-                var code = "seeded-code-" + Guid.NewGuid().ToString("N");
                 var proxy = request.Query["client_id"].ToString();
                 var audience = proxy == Proxy ? Api : WestApi;
                 Assert.Equal($"openid profile api://{audience}/mcp.access", request.Query["scope"].ToString());
-                Assert.True(provider.Codes.TryAdd(code, (request.Query["code_challenge"].ToString(),
-                    request.Query["nonce"].ToString(), proxy, audience)));
+                var code = provider.Issue(request.Query["code_challenge"].ToString(),
+                    request.Query["nonce"].ToString(), proxy, audience, SharedReturn);
                 return Results.Redirect(SharedReturn + "?code=" + code + "&state=" + request.Query["state"]);
             }
             provider.BrowserCallback = request.Query["redirect_uri"].ToString();

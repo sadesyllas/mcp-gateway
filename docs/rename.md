@@ -31,9 +31,9 @@ Keep the checkout wherever it is. You can rename its top folder later.
    replica with the original PostgreSQL primary, signing and encryption
    certificates. Verify readiness, a still-valid session and an approved
    backend before scaling out. If anything is missing, stop and check the
-   selected installation, project, mounts, volume and keys. Roll back by
-   draining the new writers and starting the previous binary against the
-   same state. Do not initialize a replacement database or restore a stale
+   selected installation, project, mounts, volume and keys. Roll back only
+   to a host compatible with both cookie generations and the current schema.
+   See [rollback compatibility](#rollback-compatibility). Do not initialize a replacement database or restore a stale
    backup as a shortcut. See [restore precautions](grant-storage.md).
 4. Update health text checks to `MCPGateway live` and `MCPGateway ready`.
    Update client display checks and [telemetry](telemetry.md) filters.
@@ -54,6 +54,23 @@ or reconnect is part of this rename. The earlier
 [named connection cutover](grant-storage.md#named-connection-cutover)
 have separate upgrade requirements. When upgrading directly to this version,
 perform that offline cutover before reopening traffic.
+
+## Rollback compatibility
+
+Reverting a graph is separate from downgrading the host. Revision
+`93a95ff` and earlier hosts cannot offer sign-out for a session issued
+under `__Host-mcpgateway.` even while its access token still works. Never
+mix these hosts with writers issuing the new cookies or return traffic to
+them after cutover. On an unchanged origin, verify both generations with
+fresh authentication at Connections. Sign out a disposable session of
+each generation, check that each token stops working across replicas and
+that unrelated sessions continue working.
+
+For this specific local address transition, [prepare the compatible
+rollback tree](local-https.md#prepare-a-compatible-rollback) before
+switching. It retains the dual-prefix host and restores the original
+launcher and fixture addresses. This pin does not authorize rolling
+back later migrations, grant ownership or protection changes.
 
 ## HTTPS profiles
 

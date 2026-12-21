@@ -76,14 +76,7 @@ public sealed partial class OAuthTests
             parameters["resource"] = origin + "mcp";
             var start = await SharedStart(a, b, management ? "connections" :
                 QueryHelpers.AddQueryString("authorize", parameters), origin);
-            var url = start.Callback;
-            if (origin == West)
-            {
-                var code = "seeded-code-" + Guid.NewGuid().ToString("N");
-                Assert.True(provider.Codes.TryAdd(code, (provider.Challenge!, provider.Nonce!, WestProxy, WestApi)));
-                url = url.Replace("seeded-entra-code", code);
-            }
-            using var callback = await Hop(b, url, start.Auth);
+            using var callback = await Hop(b, start.Callback, start.Auth);
             return (callback.Headers.Location!.AbsoluteUri, start.Portal);
         }
 

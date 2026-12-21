@@ -41,6 +41,40 @@ renew volumes or run new-project on a retained project.** Do each step
 separately. Stop on failure or uncertainty. Keep production domains
 configured independently in the host, with their own routing and TLS.
 
+### Prepare a compatible rollback
+
+Before switching, retain the original graph, profile inventory, TLS,
+mount selections and registration settings. Also prepare a **dual-cookie**
+host for those addresses. Never downgrade to `93a95ff` or earlier
+binaries once the new cookies have been issued. They hide live sessions
+from [sign-out](rename.md#rollback-compatibility).
+
+For this transition, `b48bf8e` is a source revision on this branch,
+not a published image. Its production host source and build inputs match
+the cutover host. Its launcher, controlled provider and examples still
+use the former addresses. From the repository root, prepare an isolated
+local copy outside all mounts and warm both builds before changing a
+retained project. No remote or previous revision is needed for fresh setups.
+
+```zsh
+umask 077
+pin=b48bf8e1c4e476b2a43d6168b25f95146ab6db54
+git diff --exit-code "$pin" -- src Dockerfile global.json Directory.Build.props Directory.Packages.props
+rollback="$(mktemp -d "$HOME/mcpgateway-rollback.XXXXXX")" || exit 1
+git clone --no-hardlinks --no-checkout . "$rollback"
+git -C "$rollback" checkout --detach "$pin"
+test "$(git -C "$rollback" rev-parse HEAD)" = "$pin" || exit 1
+docker --context colima build --target portal -t mcpgateway-rollback:b48bf8e "$rollback"
+docker --context colima build --target controlled -t mcpgateway-rollback-controlled:b48bf8e "$rollback"
+```
+
+Keep that exact tree, dependencies and build cache available. The local
+launchers rebuild from the selected tree. Use the controlled target only
+for the synthetic project. Stop if the comparison differs, the revision
+is unavailable or your installation has later schema or protection
+changes. Prepare and independently rehearse a compatible build for that
+version before proceeding. Never reset a primary to fit an older host.
+
 ### Identify and drain
 
 Stop the foreground relay with Ctrl+C. Close ingress, stop automatic
@@ -85,7 +119,7 @@ MCPGATEWAY_HOME_DIR="$controlled" scripts/local_https.py drain --controlled
 Confirm both tunnels and portal listeners have stopped. Take a consistent
 protected database backup with keys and a filesystem backup of all profiles,
 external mounts, project IDs, original leaf and trust marker **outside every
-mount**. Keep the original release and redirect settings for rollback.
+mount**. Keep the compatible rollback tree and original redirect settings.
 
 ### Stage and check both names
 
@@ -236,19 +270,62 @@ on unchanged bindings. Require a [supervised list and read-only call](cloudflare
 before claiming live verification. Retire obsolete redirects only after
 checking every dependent deployment and the rollback plan.
 
-On interruption, leave ingress closed. Restore missing files from the
-matching backup without overwriting conflicting files. Finish any pending
-publication for its exact target first. To revert, stop the relay and drain,
-remove **new** integration with `scripts/mac_client.py remove` on its root,
-reverse the directory move, restore the original graph and matched TLS
-pair, and use the prior release with its original overrides and registered
-addresses. Validate the original independent source again and **publish it
-as a new change**. For a prior launcher without controlled maintenance,
-use the [one-off Compose commands](grant-storage.md#publish-a-change)
-with the controlled files, original project and mounts. Check the volume,
-reinstall only original scoped trust and verify both services. Never
-restore stale data or trust markers to recover retired permissions. Require
-fresh authorization for changed bindings even after rollback.
+### Revert the graph without downgrading the host
+
+On interruption, leave ingress closed. Restore missing files from matching
+backups without overwriting conflicts. Finish any pending publication for
+its exact target first. Stop the relay, drain all writers and remove the
+new scoped integration while its leaf, marker and project are still in
+place. Save the new graph and TLS pair outside mounts. Reverse the
+controlled directory move only when the original path is free. Restore
+the original graph, matching TLS pair, directory overrides, project IDs
+and registered addresses. Keep each original PostgreSQL primary, volume,
+key ring and secrets. Never restore stale data or trust markers.
+
+Use the [prepared tree](#prepare-a-compatible-rollback) with the original
+addresses for validation, publication and startup. Check the recorded
+projects and volume IDs again. Stop if the original leaf is expired or
+does not cover both former names. Reissue a matching two-name leaf
+before proceeding. Run each project's steps separately with ingress closed.
+
+For private, in the original private shell change to `"$rollback"`, use
+the original overrides and repeat [private publication](#change-an-existing-private-deployment)
+with an independent copy of the complete original graph. Check the
+published primary before startup. Do not reuse the cutover fingerprint.
+
+For controlled, use a clean shell in `"$rollback"` with the original
+`old` directory and the independently verified backup in
+`"$stage/controlled-original"`. This tree lacks controlled maintenance
+options. Use the same Compose files and the existing project directly.
+Verify all paths and both copies of the graph before continuing.
+
+```zsh
+project="$(cat "$old/project")" || exit 1
+controlled_maintenance() {
+  LOCAL_UID="$(id -u)" MCPGATEWAY_LOCAL_DIR="$old" \
+    MCPGATEWAY_SECRET_DIR="$old" MCPGATEWAY_TLS_DIR="$old" \
+    docker --context colima compose -p "$project" -f compose.yaml \
+      -f compose.https.yaml -f tests/https/controlled.yaml \
+      run --build --rm --no-deps -T portal "$@"
+}
+MCPGATEWAY_CONFIG_DIR="$stage/controlled-original" controlled_maintenance --validate
+# Set expected from this Graph. Inspect the preview before assigning receipt.
+export MCPGATEWAY_CONFIG_DIR="$old/config"
+controlled_maintenance --cleanup-preview "$expected"
+controlled_maintenance --cleanup-apply "$expected" "$receipt"
+controlled_maintenance --cleanup-preview "$expected"
+unset MCPGATEWAY_CONFIG_DIR
+```
+
+Repeat the [primary check](#publish-each-retained-project) for each
+project. Only after every check passes, use the same one-tunnel startup
+order from `"$rollback"` with the original mounts and names. The current
+launcher's `drain --controlled` can stop the original controlled project
+between checks. Reinstall scoped trust using the compatible tree on the
+original leaf's owner. Verify restored routing and [logout on unchanged
+portals](rename.md#rollback-compatibility). Require fresh authorization
+for changed bindings. Check that obsolete tokens and handoffs stay invalid
+after rollback, even when the previous address is reachable again.
 
 ## Test without changing Mac trust or DNS
 

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json.Nodes;
 using MCPGateway.Configuration;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
@@ -176,7 +177,10 @@ public sealed partial class OAuthTests
         provider.Challenge = query["code_challenge"].ToString();
         provider.Nonce = query["nonce"].ToString();
         provider.BrowserCallback = callback;
-        return (callback + "?code=seeded-entra-code&state=" + query["state"], Cookies(redirect), Cookies(entry));
+        var code = origin == West
+            ? provider.Issue(provider.Challenge, provider.Nonce, WestProxy, WestApi, callback)
+            : "seeded-entra-code";
+        return (callback + "?code=" + code + "&state=" + query["state"], Cookies(redirect), Cookies(entry));
     }
 
     [Fact]
@@ -200,7 +204,7 @@ public sealed partial class OAuthTests
             graph.Edit("defaults", f => f["callbackOrigin"] = legacy ? oldCallback : SharedOrigin);
         }
 
-        async Task<string> SignIn(HttpClient a, HttpClient b, string origin, string callback)
+        async Task<(string Token, string Cookie)> SignIn(HttpClient a, HttpClient b, string origin, string callback)
         {
             var request = Request();
             request["resource"] = origin + "mcp";
@@ -212,7 +216,30 @@ public sealed partial class OAuthTests
             Assert.Equal(HttpStatusCode.Redirect, finish.StatusCode);
             var query = QueryHelpers.ParseQuery(finish.Headers.Location!.Query);
             Assert.Equal(origin, query["iss"].ToString());
-            return await Redeem(a, query["code"].ToString(), resource: origin + "mcp");
+            var token = await Redeem(a, query["code"].ToString(), resource: origin + "mcp");
+            return (token, Cookies(finish));
+        }
+
+        static HttpClient Unchanged(WebApplication host)
+        {
+            var http = Http(host);
+            http.DefaultRequestHeaders.Host = new Uri(West).Host;
+            return http;
+        }
+
+        async Task Logout(HttpClient a, HttpClient b, string session, string bearer)
+        {
+            var management = await SharedStart(a, b, origin: West, callbackOrigin: oldCallback);
+            using var login = await Hop(b, management.Callback, management.Auth);
+            using var page = await Hop(a, login.Headers.Location!.AbsoluteUri, management.Portal + "; " + session, 200);
+            var html = await page.Content.ReadAsStringAsync(Ct);
+            Assert.Contains("Sign out cli", html);
+            using var logout = await Send(b, "/connections", Cookies(page) + "; " + session,
+                new() { ["csrf"] = Field(html), ["logout"] = "yes" }, West.TrimEnd('/'));
+            Assert.Equal(HttpStatusCode.OK, logout.StatusCode);
+            Assert.Contains("Signed out", await logout.Content.ReadAsStringAsync(Ct));
+            await List(a, bearer, HttpStatusCode.Unauthorized);
+            await List(b, bearer, HttpStatusCode.Unauthorized);
         }
 
         Switch(true);
@@ -221,7 +248,13 @@ public sealed partial class OAuthTests
         using var a = Http(oldLeft);
         using var b = Http(oldRight);
         a.DefaultRequestHeaders.Host = b.DefaultRequestHeaders.Host = new Uri(previous).Host;
-        var token = await SignIn(a, b, previous, oldCallback);
+        var (token, _) = await SignIn(a, b, previous, oldCallback);
+        using var westBefore = Unchanged(oldLeft);
+        using var westPeerBefore = Unchanged(oldRight);
+        var (older, original) = await SignIn(westBefore, westPeerBefore, West, oldCallback);
+        // Pre-cutover browsers have the same protected value under the previous name.
+        Assert.Contains("__Host-mcpgateway.", original);
+        var legacy = original.Replace("__Host-mcpgateway.", "__Host-koskino.");
         await List(b, token, HttpStatusCode.OK);
         var pending = await SharedStart(a, b, origin: previous, callbackOrigin: oldCallback);
         var keys = await Sql("""SELECT array_agg("Id" ORDER BY "Id") FROM "DataProtectionKeys" """);
@@ -234,20 +267,35 @@ public sealed partial class OAuthTests
         await List(fresh, token, HttpStatusCode.Unauthorized);
         using var wrong = await Hop(peer, pending.Callback, pending.Auth, 404);
         using var moved = await Hop(fresh, pending.Callback.Replace(oldCallback, SharedOrigin), pending.Auth, 400);
-        Assert.Equal(1, provider.Exchanges);
-        var current = await SignIn(fresh, peer, Origin, SharedOrigin);
+        Assert.Equal(2, provider.Exchanges);
+        var (current, _) = await SignIn(fresh, peer, Origin, SharedOrigin);
+        using var westAfter = Unchanged(left);
+        using var westPeerAfter = Unchanged(right);
+        await List(westAfter, older, HttpStatusCode.OK);
+        var (newer, branded) = await SignIn(westAfter, westPeerAfter, West, SharedOrigin);
+        Assert.Contains("__Host-mcpgateway.", branded);
         await List(peer, current, HttpStatusCode.OK);
 
         Switch(true);
         await using var rollback = await StartAsync(graph, provider);
+        await using var rollbackPeer = await StartAsync(graph, provider);
         using var restored = Http(rollback);
         restored.DefaultRequestHeaders.Host = new Uri(previous).Host;
         await List(restored, token, HttpStatusCode.Unauthorized);
         await List(restored, current, HttpStatusCode.Unauthorized);
         using var late = await Hop(restored, pending.Callback, pending.Auth, 400);
-        Assert.Equal(2, provider.Exchanges);
+        Assert.Equal(4, provider.Exchanges);
+        using var west = Unchanged(rollback);
+        using var westPeer = Unchanged(rollbackPeer);
+        await List(west, older, HttpStatusCode.OK);
+        await List(westPeer, newer, HttpStatusCode.OK);
+        await Logout(west, westPeer, legacy, older);
+        await List(west, newer, HttpStatusCode.OK);
+        await Logout(westPeer, west, branded, newer);
         Assert.Equal(keys, await Sql("""SELECT array_agg("Id" ORDER BY "Id") FROM "DataProtectionKeys" """));
-        await List(restored, await SignIn(restored, restored, previous, oldCallback), HttpStatusCode.OK);
+        var (replacement, _) = await SignIn(restored, restored, previous, oldCallback);
+        await List(restored, replacement, HttpStatusCode.OK);
+        await List(restored, token, HttpStatusCode.Unauthorized);
     }
 
     [Fact]

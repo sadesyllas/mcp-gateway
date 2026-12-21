@@ -54,10 +54,7 @@ public sealed partial class OAuthTests
             var parameters = Request();
             parameters["resource"] = origin + "mcp";
             var start = await SharedStart(a, b, QueryHelpers.AddQueryString("authorize", parameters), origin);
-            var code = "seeded-code-" + Guid.NewGuid().ToString("N");
-            Assert.True(provider.Codes.TryAdd(code, (provider.Challenge!, provider.Nonce!,
-                origin == West ? WestProxy : Proxy, origin == West ? WestApi : Api)));
-            using var receipt = await Hop(a, start.Callback.Replace("seeded-entra-code", code), start.Auth);
+            using var receipt = await Hop(a, start.Callback, start.Auth);
             using var page = await Hop(b, receipt.Headers.Location!.AbsoluteUri, start.Portal, 200);
             return (Cookies(page), await page.Content.ReadAsStringAsync(Ct));
         }
