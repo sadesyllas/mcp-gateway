@@ -7,3 +7,4 @@
 **/bin/**
 **/obj/**
 !tests/https/ControlledMetadata.cs
+!src/Hosts/MCPGateway.Portal.Host/Assets/*

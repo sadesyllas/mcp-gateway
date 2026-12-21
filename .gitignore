@@ -11,3 +11,4 @@
 *.pfx
 *.key
 /tests/schema/node_modules/
+/artwork/build/

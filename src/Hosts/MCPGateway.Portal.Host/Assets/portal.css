@@ -1,0 +1,122 @@
+* { box-sizing: border-box }
+:root {
+    font: 100%/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Liberation Sans", sans-serif;
+    color: #233f54;
+    background: #f3f6f7;
+    --ink: #122f47;
+    --accent: #006963;
+    --rule: #d7e2e7;
+    --muted: #4a6374;
+    --pad: clamp(1rem, 3vw, 2rem);
+}
+body { margin: auto; max-width: 62rem; padding: 0 var(--pad) 4rem; overflow-wrap: anywhere }
+body.harbor, body.inlet { max-width: 69rem }
+header, header span, .session, .actions, .identity, label { display: flex; align-items: center; gap: .75rem }
+header, .session { justify-content: space-between; flex-wrap: wrap }
+header { padding: 1.4rem 0; color: var(--muted); font-size: .92rem }
+header span { color: var(--ink); font-size: 1.18rem; font-weight: 750; letter-spacing: -.035em }
+header bdi { color: var(--ink); font-weight: 600; margin-left: .35rem }
+.hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 40%;
+    align-items: center;
+    border-radius: 1.35rem;
+    overflow: hidden;
+    color: var(--ink);
+    background: var(--sky, #b6eee4);
+}
+.inlet { --sky: #ffe0a6 }
+.channel { --sky: #a4ddff }
+.crossing { --sky: #d8d2ff }
+.voyage { --sky: #b1ead4 }
+.arrival { --sky: #ffe1a0 }
+.sunset { --sky: #ffb59c }
+.mist { --sky: #c9d6ec }
+.dusk { --sky: #b8b2ec }
+.hero > :first-child { padding: var(--pad); z-index: 1 }
+.scene { position: relative; align-self: end; pointer-events: none; mask-image: linear-gradient(90deg, transparent, black 18%) }
+.scene img, canvas { width: 100%; height: auto; vertical-align: middle }
+canvas { position: absolute; inset: 0 }
+.eyebrow { font-size: .82rem; font-weight: 720; letter-spacing: .085em; text-transform: uppercase; margin: 0 0 .6rem }
+h1, h2, h3 { margin: 0; line-height: 1.15; color: var(--ink); text-wrap: balance }
+h1 { font-size: clamp(2rem,4vw,3rem); letter-spacing: -.05em }
+h2 { font-size: 1.55rem; letter-spacing: -.025em }
+h3 { font-size: 1.14rem }
+p { margin: .65rem 0 1rem }
+section > :last-child, .effect p, .session p { margin-bottom: 0 }
+section, .summary, .notice, .overview { margin-top: 1.2rem }
+section {
+    background: white;
+    padding: var(--pad);
+    border: 1px solid var(--rule);
+    border-radius: 1.2rem;
+    box-shadow: 0 3px 6px #14334b06;
+}
+.overview { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 1rem }
+.overview section { margin: 0; border-top: 4px solid #4076b3 }
+.overview section + section { border-color: #e3a34a }
+.overview h2 { font-size: 1.23rem; margin-bottom: .8rem }
+.session { border-top: 1px solid var(--rule); padding-top: 1rem; margin-top: 1rem }
+.session p, small { color: var(--muted); font-size: .92rem }
+.session p { margin-top: .25rem }
+.division { margin: 2rem 0 .75rem }
+.connection { border-left: 5px solid var(--accent) }
+.connection:nth-of-type(even) { border-left-color: #7354a1 }
+.client { margin: 1.5rem .3rem -.2rem; font-size: 1.1rem }
+.client bdi { font-weight: 650; color: var(--ink) }
+.identity { margin-top: .6rem; flex-wrap: wrap; gap: .5rem 1rem; color: var(--muted) }
+code { font: .95em/1.5 ui-monospace, monospace; color: #173c58; background: #eff4f7; border-radius: .32rem; padding: .12em .26em }
+.badge { display: inline-block; font-size: .9rem; font-weight: 620; background: #e6f4f3; color: #155950; padding: .25rem .6rem; border-radius: .6rem }
+dl { margin: 0 0 1rem; border-block: 1px solid var(--rule); padding: .65rem 0 }
+dl div { display: grid; grid-template-columns: 10rem minmax(0,1fr); gap: .2rem; padding: .22rem 0 }
+dt { color: var(--muted) }
+dd { margin: 0 }
+.impact, .decision, .notice, .summary { border-radius: .85rem; padding: 1.25rem }
+.impact { background: #f1f5fa; margin-block: 1.2rem }
+.impact ul { padding: 0; list-style: none; margin-bottom: .6rem }
+.impact li { padding: .75rem 0; border-top: 1px solid #d5dfe9 }
+.impact li strong { display: block; margin-bottom: .35rem }
+.impact li bdi { display: block }
+.decision, .summary { background: #e6f4f1 }
+.summary { white-space: pre-line; line-height: 1.8; margin-bottom: 1.25rem }
+section > .summary:first-child { margin-top: 0 }
+.notice { color: #72400a; background: #ffedd0 }
+.effect { display: grid; grid-template-columns: minmax(0, 1fr) minmax(12rem, 34%); gap: 1.4rem; align-items: center; border-top: 1px solid var(--rule); padding: 1.2rem 0 }
+.effect p { margin-top: 0 }
+.effect:last-child { padding-bottom: 0 }
+.effect strong { color: var(--ink) }
+.danger strong { color: #8f2329 }
+.actions { flex-wrap: wrap }
+button, .button, label { font: inherit; font-weight: 640; border: 1px solid #8099a7; padding: .7rem 1rem; border-radius: .75rem; background: white; color: var(--ink); cursor: pointer; min-height: 46px; max-width: 100%; overflow-wrap: anywhere }
+button:hover, label:hover { background: #eff4f8 }
+.actions button:first-child, button[type=submit], .button { background: var(--accent); color: white; border-color: var(--accent) }
+.actions button:first-child:hover, button[type=submit]:hover, .button:hover { background: #004b47 }
+.danger button { border-color: #bd6867; color: #971e27; background: #fff6f5 }
+.danger button:hover { background: #ffe5e1 }
+a { color: #095da3; text-underline-offset: .15em }
+.button { display: inline-block; text-decoration: none }
+:focus-visible, label:has(input:focus-visible) { outline: 3px solid #0752ae; outline-offset: 3px }
+fieldset, legend { margin: 0; border: none; padding: 0; min-width: 0 }
+fieldset { margin-bottom: 1rem }
+label { margin-top: .7rem; font-size: .95rem }
+input { accent-color: var(--accent); height: 20px; width: 20px; flex: none; margin: 0 }
+@media (max-width: 48rem) {
+    .overview, .effect { grid-template-columns: minmax(0,1fr) }
+    .effect { gap: .85rem }
+    .hero { grid-template-columns: 1fr }
+    .scene { width: 100%; max-width: 23rem; margin: -1rem 0 0 auto }
+    .hero > :first-child { padding-bottom: 1.3rem }
+}
+@media (max-width: 35rem) {
+    header { gap: .5rem; padding-block: 1rem }
+    dl div { grid-template-columns: minmax(0,1fr); padding: .36rem 0 }
+    dt { font-size: .9rem }
+    .scene { mask-image: none; max-width: none }
+    .actions > *, .session button { width: 100% }
+    .impact, .decision, .summary, .notice { padding: .9rem }
+}
+@media (prefers-reduced-motion: reduce) { canvas { display: none } }
+
+@media (min-width: 48.01rem) {
+    .division { font-size: 1.7rem }
+}
