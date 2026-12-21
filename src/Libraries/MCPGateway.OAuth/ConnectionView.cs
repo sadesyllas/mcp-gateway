@@ -81,7 +81,7 @@ internal static class ConnectionView
         var consent = $"""
             {Heading(backend)}
             {badge}
-            {pending}
+            {(current == null ? "" : pending)}
             <dl>
             <div><dt>Tools</dt><dd>{ToolAccess(backend)}. Availability also depends on the provider account.</dd></div>
             {provider}{identity}{granted}
@@ -218,21 +218,29 @@ internal static class ConnectionView
             """;
     }
 
-    private static string Consent(InteractionStore.Pending pending, BackendDefinition backend, GrantSnapshot? current)
+    private static string Consent(InteractionStore.Pending pending, BackendDefinition backend, ConnectionStatus status)
     {
-        var approve = current == null ? """<button name="action" value="connect">Allow and connect</button>""" :
+        var current = status.Grant;
+        var description = status.LoginPending ? """ aria-describedby="pending-effect" """ : "";
+        var approve = current == null ? $"""<button name="action" value="connect"{description}>Allow and connect</button>""" :
             current.Approved ? """<button name="action" value="keep">Keep access</button>""" :
             """<button name="action" value="approve">Allow this client to use the existing connection</button>""";
         var skip = current?.Approved == true ? "" : """<button name="action" value="skip">Skip</button>""";
         var effect = current == null ? "Allow and connect opens provider sign-in. Choose the account you want to use." :
             current.Approved ? "Already approved. Choose Keep access to let this client continue using the permitted tools." :
             "This connection is saved. This client still needs your approval to use the permitted tools.";
+        var warning = current == null && status.LoginPending ? $"""
+            <p class="notice" id="pending-effect"><strong>Every portal</strong> · A successful sign-in cancels the other
+            pending sign-ins for <bdi>{Key(backend)}</bdi> listed below. Skip leaves them unchanged.</p>
+            {Impact(status)}
+            """ : "";
         return $"""
             <div class="decision">
             <h3 class="flow"><bdi>{Client(pending)}</bdi>
             {Arrow}
             <bdi>{Key(backend)}</bdi></h3>
             <p>Only allow a client you recognize. {effect}</p>
+            {warning}
             <div class="actions">{approve}{skip}</div>
             </div>
             """;
@@ -263,7 +271,7 @@ internal static class ConnectionView
     private static string Actions(PortalDefinition portal, BackendDefinition backend, InteractionStore.Pending pending, ConnectionStatus status)
     {
         var current = status.Grant;
-        var choices = Consent(pending, backend, current);
+        var choices = Consent(pending, backend, status);
         if (current?.Approved == true)
             choices += $"""
                 <div class="effect">
@@ -286,7 +294,7 @@ internal static class ConnectionView
             choices += $"""
                 <details class="manage">
                 <summary>Manage connection</summary>
-                {Impact(status)}
+                {(current == null ? "" : Impact(status))}
                 {replace}
                 {PortalRemoval(portal, backend, status)}
                 {Disconnect(backend)}

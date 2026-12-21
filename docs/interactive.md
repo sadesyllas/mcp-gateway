@@ -339,7 +339,10 @@ For direct delegated access, first discover or list tools. Use the canonical
 connections link in the server instructions. A pending request lasts at most
 ten minutes or until the direct token expires, whichever comes first.
 Sign in as that user, select the verified Entra application ID and confirm it.
-Listing again after confirmation starts another request. A manual visit
+Listing again after confirmation starts another request. From an empty
+application list choose **reopen Connections** after listing. It starts a
+fresh visit to `/connections`. Reloading a sign-in return or submission
+can repeat a consumed request and produce an error. A manual visit
 cannot supply an arbitrary application ID. If pending requests are unavailable,
 retry listing after the store recovers. Selecting an application starts
 the same sequential consent flow. Use this link even for clients that
@@ -370,7 +373,10 @@ differ. A prefix changes tool names only.
 - **Allow and connect** opens provider sign-in. Complete it in the same
   browser. The backend account can differ from your Entra identity. Select
   the intended account and site at the provider. The portal does not infer
-  identities from unverified token contents.
+  identities from unverified token contents. If other sign-ins for the
+  same named connection are pending, check the clients and portals above
+  the button. A successful first connection cancels those sign-ins across
+  all portals. **Skip** leaves them pending.
 - **Skip** grants no access. If another client already has a connection,
   you can explicitly let this client use it instead.
 - **Allow this client to use the existing connection** gives this portal and

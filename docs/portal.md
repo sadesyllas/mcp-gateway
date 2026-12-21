@@ -14,6 +14,10 @@ the client to redeem its code. **Cancel sign-in** ends that request.
 An active session offers **Sign out**. Either action also cancels all
 your pending requests on that portal. Other sessions stay active.
 
+If **Direct applications** is empty, list tools in the application and
+choose **reopen Connections**. This link opens a fresh `/connections`
+visit. Do not refresh a sign-in return or resubmit a previous action.
+
 Each overview card shows the connection, status, tool prefix and count of
 approved clients on **this portal**. Open **Details** by tap, click, Enter
 or Space to check tools, account, endpoint, issuer, requested and granted
@@ -49,6 +53,7 @@ session leaves saved connections and approvals in place.
 
 | Choice | What changes |
 |---|---|
+| Allow and connect | Start provider sign-in. Success cancels other pending sign-ins for this named connection across portals. Check the clients listed above the button. |
 | Keep access | **Kept access** confirms the existing approval for this client. It cannot restore revoked access. |
 | Revoke access | **Revoked access** ends this client’s approval across its sessions on this portal and cancels its pending sign-ins for this connection. |
 | Skip | **Skipped** leaves permissions unchanged. It does not grant access. |
@@ -64,7 +69,7 @@ provider prompts and the client's return page belong to those applications.
 
 | Design | Route and action | Captures |
 |---|---|---|
-| Authorization wizard | Return from `/authorize` through `/signin-entra` or its configured suffix and, for shared returns, `/entra/resume`. A direct application starts by confirming selection at `/connections`. Review each backend and submit a choice to `/connections/backend`. | 01, 02, 06, 09, 30 |
+| Authorization wizard | Return from `/authorize` through `/signin-entra` or its configured suffix and, for shared returns, `/entra/resume`. A direct application starts by confirming selection at `/connections`. Review each backend and submit a choice to `/connections/backend`. | 01, 02, 06, 09, 21b, 30 |
 | Authorization summary | After the last choice or a provider return via `/connections/complete/<receipt>`, review proxy access and submit Finish or Cancel to `/finish`. Shared backend returns pass through `/backend/resume`. Includes both connections, partial success, zero backends, refusal and replacement. | 03, 11, 14, 23, 31, 35 |
 | Authorization summary | Complete direct review, or confirm selection on a portal without backend steps. List tools again in the client. | 07, 29 |
 | Connections dashboard | Open `/connections` and complete Entra sign-in. Check pending or active sessions, choose a direct application and compare named connections. Includes empty and signed-out states. | 04, 05, 08, 15, 27, 33 |
@@ -149,7 +154,8 @@ relisting, sharing, stale forms, changed approvals, mixed results,
 revocation and sign-out across replicas.
 
 Compare all automated captures with the table above, including the
-expanded details and confirmation on 08 and standalone variant on 10.
+expanded details and confirmation on 08, standalone variant on 10 and
+first connection with pending sign-ins on 21b.
 For individual discussion, use 01–11, 18 and
 30. After feedback, try each journey end to end on desktop and mobile,
 including informational states reached with separate scenario controls. Use

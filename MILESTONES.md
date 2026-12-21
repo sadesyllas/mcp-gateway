@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15 — Animated portal controls and interaction feedback.
-- **Next action:** `spec-exec` to fix R70–R72 and rerun M15 checks before independent re-review.
+- **Next action:** `spec-exec` to align the walkthrough with the verified screens (R72) and complete the M15 rerun.
 - **Blocker:** Open M15 findings.
-- **Verification:** R68–R69 passed 31 targeted checks, including account changes during revocation, expired visits, publication rollback and grant deadlines. User approved the selected screens and walkthrough. Full retest pending.
+- **Verification:** R68–R69 passed 31 targeted checks. R70–R71 passed 15 browser cases and the target-origin capture run, including 21b. User approved the selected screens and walkthrough. Full retest pending.
 
 ## Tracking
 

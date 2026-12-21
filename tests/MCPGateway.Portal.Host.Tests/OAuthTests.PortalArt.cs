@@ -67,6 +67,16 @@ public sealed partial class OAuthTests
     private static ILocator DashboardCard(IPage page, string key) =>
         page.Locator("section.connection").Filter(new() { Has = page.Locator(".record").GetByText(key, new() { Exact = true }) });
 
+    private static async Task ReopenConnections(IPage page)
+    {
+        var link = page.GetByRole(AriaRole.Link, new() { Name = "reopen Connections" });
+        Assert.Equal("/connections", await link.GetAttributeAsync("href"));
+        var visit = await page.RunAndWaitForRequestAsync(() => link.PressAsync("Enter"), Origin + "connections");
+        Assert.Equal("GET", visit.Method);
+        await page.GetByRole(AriaRole.Radio, new() { Name = Proxy }).WaitForAsync();
+        Assert.Equal(1, await page.GetByRole(AriaRole.Radio).CountAsync());
+    }
+
     private static async Task<ILocator> ConfirmDisconnect(IPage page, string key)
     {
         var card = DashboardCard(page, key);
@@ -217,7 +227,7 @@ public sealed partial class OAuthTests
         var reference = await Redeem(b, code, Client, WebRedirect);
         var direct = provider.AccessToken!;
         Assert.Empty((await WireBackend.SendAsync(a, direct))["result"]!["tools"]!.AsArray());
-        await page.GotoAsync(Origin + "connections");
+        await ReopenConnections(page);
         await Screen(page, "05-applications", "active");
         Assert.Equal("Sign out", await session.InnerTextAsync());
         Assert.DoesNotContain("Waiting for", await page.InnerTextAsync(".session"));
@@ -476,6 +486,52 @@ public sealed partial class OAuthTests
         {
             await Sql("ALTER TABLE backend_auth.inaccessible RENAME TO named_grants");
         }
+    }
+
+    [Fact]
+    public async Task PortalArtFirstConnectionShowsPendingSignInsBeforeTheChoice()
+    {
+        SharedBackends();
+        using var oauth = new IndependentProvider { ExpectedCallback = SharedBackend };
+        await using var left = await StartAsync(graph, provider);
+        await using var right = await StartAsync(graph, provider);
+        oauth.Attach(left);
+        oauth.Attach(right);
+        using var a = Http(left);
+        using var b = Http(right);
+        await using var ingress = await AlternatingIngress(a, b);
+        await using var endpoints = await BrowserEndpoints(oauth);
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await Browser(playwright, ingress, endpoints);
+        var page = await browser.NewPageAsync(new() { IgnoreHTTPSErrors = true, HasTouch = true, JavaScriptEnabled = false });
+        var firstAttempt = await BackendStart(a, b, oauth);
+        var west = ImpactWest(right);
+        Assert.NotNull(await west.BeginAsync("west", "seeded-verifier", Ct));
+        await OpenReview(page);
+        await Screen(page, "21b-first", "A successful sign-in cancels the other");
+        var decision = page.Locator(".decision");
+        Assert.False(await page.Locator(".manage").EvaluateAsync<bool>("el => el.open"));
+        Assert.Contains("Skip leaves them unchanged", await decision.InnerTextAsync());
+        foreach (var host in new[] { Host, "west.example.org" })
+        {
+            var row = decision.Locator(".impact li").Filter(new() { HasText = host });
+            Assert.True(await row.IsVisibleAsync());
+            Assert.Contains("Sign-in pending for oauth:cli", await row.InnerTextAsync());
+        }
+        await page.Locator("button[value=skip]").PressAsync("Enter");
+        Assert.Contains("Skipped", await page.InnerTextAsync("main"));
+        Assert.Equal(2L, await Sql("SELECT count(*) FROM backend_auth.logins"));
+        Assert.Null(await west.ReadAsync(Ct));
+        await OpenReview(page);
+        await page.SetViewportSizeAsync(390, 844);
+        await page.GetByRole(AriaRole.Button, new() { Name = "Allow and connect" }).TapAsync();
+        await page.WaitForURLAsync(Origin + "connections/complete/*");
+        Assert.Contains("Connected.", await page.InnerTextAsync("main"));
+        Assert.Equal(0L, await Sql("SELECT count(*) FROM backend_auth.logins"));
+        Assert.True((await SearchGrant(right).ReadAsync(Ct))!.Approved);
+        Assert.False((await west.ReadAsync(Ct))!.Approved);
+        using var superseded = await Hop(b, firstAttempt.Callback, firstAttempt.Auth, 400);
+        Assert.Equal(1, oauth.Exchanges);
     }
 
     [Fact]

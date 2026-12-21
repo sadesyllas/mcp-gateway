@@ -143,7 +143,10 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
             body.Append("</fieldset><button type=\"submit\">Confirm selection</button></form>");
         }
         else
-            body.Append("<p>No pending direct clients. List tools in your app, then refresh.</p>");
+            body.Append("""
+                <p>No pending direct clients. List tools in your app, then
+                <a href="/connections">reopen Connections</a>.</p>
+                """);
         body.Append("</section></div>");
         if (BackendWizard.Enabled(portal))
             body.Append(await http.RequestServices.GetRequiredService<BackendWizard>().ManagementAsync(http, portal, pending, forms));

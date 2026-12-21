@@ -170,6 +170,10 @@ public sealed partial class OAuthTests
     [InlineData(false, true)]
     public async Task SharedBackendBrowserReusesRegistrationAcrossPortalsAndKeepsGrantsSeparate(bool advertised, bool configured)
     {
+        // The shared browser fixture deliberately does not capture tokens from
+        // concurrent tabs. Obtain a delegated token separately for direct listing.
+        if (configured && advertised)
+            await Connections();
         SharedBackends();
         graph.Edit("portals/west", p => p["backends"] = JsonNode.Parse("""[{"backend":"search","connection":"west"}]"""));
         if (configured)
@@ -264,7 +268,19 @@ public sealed partial class OAuthTests
         await (await ConfirmDisconnect(east, "search/default")).ClickAsync();
         await east.GetByText("accepted revocation", new() { Exact = false }).WaitForAsync();
         if (configured && advertised)
+        {
             await DashboardResult(east, "32-accepted", "search/default", "Provider accepted revocation");
+            await List(a, provider.AccessToken!, HttpStatusCode.OK);
+            await ReopenConnections(east);
+            await east.GetByRole(AriaRole.Radio, new() { Name = Proxy }).CheckAsync();
+            await east.GetByRole(AriaRole.Button, new() { Name = "Confirm selection" }).ClickAsync();
+            await east.Locator("button[value=skip]").ClickAsync();
+            await east.GetByRole(AriaRole.Link, new() { Name = "Manage connections" }).ClickAsync();
+            Assert.StartsWith(Origin + "entra/resume", east.Url);
+            Assert.Equal(0, await east.GetByRole(AriaRole.Radio).CountAsync());
+            await List(b, provider.AccessToken!, HttpStatusCode.OK);
+            await ReopenConnections(east);
+        }
         Assert.Equal(Rotated, Assert.Single(oauth.Revoked));
         Assert.Equal(configured ? 0 : 1, oauth.Registrations);
         Assert.Equal(1L, await Sql("SELECT count(*) FROM backend_auth.named_grants"));
