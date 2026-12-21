@@ -142,10 +142,9 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
             throw;
         }
         var current = status.Grant;
-        var details = ConnectionView.Details(backend, status, time.GetUtcNow(), pending.Management);
-        var choices = ConnectionView.Actions(portal, backend, pending, status);
-        if (choices.Length == 0)
-            return details + "</section>";
+        var (details, choices) = ConnectionView.Card(portal, backend, status, time.GetUtcNow(), pending);
+        if (pending.Management && !ConnectionView.CanManage(status))
+            return details + choices + "</section>";
         var csrf = await interactions.IssueFormAsync(http, portal, "backend", pending with
         {
             Selection = new(backend.Id, backend.Connection, Binding(backend), current?.Generation, current?.Approval, status.Portals, current?.Version)

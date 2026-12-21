@@ -103,8 +103,9 @@ public sealed partial class OAuthTests
         try
         {
             await manual.GotoAsync(West + "connections");
+            var disconnect = await ConfirmDisconnect(manual, "search/default");
             Assert.Contains("Sign-in pending", await manual.InnerTextAsync("main"));
-            await manual.GetByRole(AriaRole.Button, new() { Name = "Disconnect all clients from search/default" }).ClickAsync();
+            await disconnect.ClickAsync();
             Assert.Contains("Disconnected locally", await manual.InnerTextAsync("main"));
         }
         finally
@@ -163,6 +164,7 @@ public sealed partial class OAuthTests
         Assert.NotNull(step?["requestState"]);
         prompt = false;
         await page.GotoAsync(West + "connections");
+        await DashboardCard(page, "search/default").Locator(".inspect summary").ClickAsync();
         var impact = await page.InnerTextAsync("main");
         Assert.Contains(Host + "\nApproved · oauth:" + Client, impact);
         Assert.Contains("west.example.org\nApproved · oauth:" + Client, impact);
@@ -184,7 +186,11 @@ public sealed partial class OAuthTests
         await Tools(a, eastern, "team__search");
         await Bearer(west, western, "west__read", "seeded-west.example.org-default");
         await page.GotoAsync(Origin + "connections");
-        await page.GetByRole(AriaRole.Button, new() { Name = "Disconnect all clients from search/default" }).ClickAsync();
+        var card = DashboardCard(page, "search/default");
+        Assert.Contains("Approved clients on this portal 0", await card.InnerTextAsync());
+        var remove = await ConfirmDisconnect(page, "search/default");
+        Assert.Contains("west.example.org\nApproved · oauth:" + Client, await card.Locator(".confirm").InnerTextAsync());
+        await remove.ClickAsync();
         await page.GetByText("Provider revocation unavailable", new() { Exact = false }).WaitForAsync();
         Assert.Single(oauth.Revoked);
         await Tools(west, western, "office__read");

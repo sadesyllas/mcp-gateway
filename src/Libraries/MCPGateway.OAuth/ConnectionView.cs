@@ -41,7 +41,10 @@ internal static class ConnectionView
         return names.Length == 0 ? "No tools" : "Only " + names;
     }
 
-    internal static string Details(BackendDefinition backend, ConnectionStatus status, DateTimeOffset now, bool management)
+    internal static bool CanManage(ConnectionStatus status) => status.Grant != null || status.LoginPending;
+
+    internal static (string Header, string Controls) Card(PortalDefinition portal, BackendDefinition backend,
+        ConnectionStatus status, DateTimeOffset now, InteractionStore.Pending visit)
     {
         var auth = (BackendAuthentication.OAuth)backend.Auth;
         var current = status.Grant;
@@ -58,26 +61,24 @@ internal static class ConnectionView
             """;
         var badge = $"""<p class="badge {(current == null || current.RefreshPending ? "inactive" : "available")}">{Describe(status, now)}</p>""";
         var pending = status.LoginPending ? "<p class=notice>A connection attempt is pending.</p>" : "";
-        // Keep the account, policy and affected clients visible even when the
-        // technical fields are collapsed. Consent always shows every field.
-        if (management)
-            return $"""
+        if (visit.Management)
+        {
+            var count = Local(portal, status)?.Approvals.Count ?? 0;
+            var header = $"""
                 <section class="connection">
-                <div class="snapshot">
-                <div>
+                <div class="record">
                 <div class="title">{Title(backend)}{badge}</div>
-                <div class="identity"><code>{Key(backend)}</code><span>Tool prefix <code>{Encode(backend.Code)}__</code></span></div>
+                <div class="identity"><code>{Key(backend)}</code><span>Tool prefix <code>{Encode(backend.Code)}__</code></span>
+                <span>Approved clients on this portal <strong>{count}</strong></span></div>
+                </div>
                 {pending}
-                <dl><div><dt>Tools</dt><dd>{ToolAccess(backend)}</dd></div>{identity}</dl>
-                <details>
-                <summary>Destination and scopes</summary>
-                <dl>{provider}{granted}</dl>
-                </details>
-                </div>
-                {(current != null || status.LoginPending ? Impact(status) : "")}
-                </div>
                 """;
-        return $"""
+            var fields = $"""
+                <dl><div><dt>Tools</dt><dd>{ToolAccess(backend)}</dd></div>{identity}{provider}{granted}</dl>
+                """;
+            return (header, DashboardControls(portal, backend, status, fields));
+        }
+        var consent = $"""
             {Heading(backend)}
             {badge}
             {pending}
@@ -88,7 +89,44 @@ internal static class ConnectionView
             <p>This connection is shared by name across portals. Each client needs approval on each portal.
             Different names can use the same provider account.</p>
             """;
+        return (consent, Actions(portal, backend, visit, status));
     }
+
+    private static string DashboardControls(PortalDefinition portal, BackendDefinition backend, ConnectionStatus status, string fields)
+    {
+        var manage = CanManage(status);
+        var impact = manage ? Impact(status) : "";
+        // A shared name keeps the two disclosures exclusive where supported.
+        // Each card has its own unique tool prefix and one protected form.
+        var group = $"controls-{Encode(backend.Code)}";
+        var confirm = !manage ? "" : $"""
+            <details class="detach" name="{group}">
+            <summary><span class="start">Disconnect</span><span class="plain"> / </span><span class="stop">Cancel</span>
+            <span class="visually-hidden"> {Key(backend)}</span></summary>
+            <div class="confirm">
+            <h3>Disconnect all clients from <bdi>{Key(backend)}</bdi>?</h3>
+            {impact}
+            <div class="effect danger">
+            {DisconnectEffect}
+            <button name="action" value="disconnect" aria-label="Disconnect everywhere · {Key(backend)}">Disconnect everywhere</button>
+            </div>
+            </div>
+            </details>
+            """;
+        return $"""
+            <div class="card-controls">
+            <details class="inspect" name="{group}">
+            <summary aria-label="Details for {Key(backend)}">Details</summary>
+            <div class="snapshot">{fields}{impact}</div>
+            {(manage ? PortalRemoval(portal, backend, status, compact: true) : "")}
+            </details>
+            {confirm}
+            </div>
+            """;
+    }
+
+    private static ConnectionStatus.Access? Local(PortalDefinition portal, ConnectionStatus status) =>
+        status.Portals.SingleOrDefault(p => p.Authority == portal.Origin.Authority);
 
     private static IEnumerable<string> Clients(ConnectionStatus.Access entry) =>
         entry.Approvals.Keys.Union(entry.PendingClients, StringComparer.Ordinal);
@@ -203,11 +241,30 @@ internal static class ConnectionView
             """;
     }
 
-    internal static string Actions(PortalDefinition portal, BackendDefinition backend, InteractionStore.Pending pending, ConnectionStatus status)
+    private static string PortalRemoval(PortalDefinition portal, BackendDefinition backend, ConnectionStatus status, bool compact)
+    {
+        var local = Local(portal, status);
+        var label = $"Remove portal access for {Key(backend)}";
+        return $"""
+            <div class="effect">
+            <p><strong>This portal only</strong> · Remove approvals and cancel pending sign-ins on
+            <bdi>{Encode(portal.Origin.Authority)}</bdi> for {Affected(local)}.
+            Keep the connection and other portals’ access.</p>
+            <button name="action" value="remove-portal" aria-label="{label}">{(compact ? "Remove portal access" : label)}</button>
+            </div>
+            """;
+    }
+
+    private const string DisconnectEffect = """
+        <p><strong>Every portal</strong> · Delete this connection, all approvals and all pending attempts above.
+        We will try to revoke provider access. This does not sign you out of the provider.</p>
+        """;
+
+    private static string Actions(PortalDefinition portal, BackendDefinition backend, InteractionStore.Pending pending, ConnectionStatus status)
     {
         var current = status.Grant;
-        var choices = pending.Management ? "" : Consent(pending, backend, current);
-        if (!pending.Management && current?.Approved == true)
+        var choices = Consent(pending, backend, current);
+        if (current?.Approved == true)
             choices += $"""
                 <div class="effect">
                 <p><strong>This client only</strong> · Remove access for <bdi>{Client(pending)}</bdi> on this portal.
@@ -215,10 +272,9 @@ internal static class ConnectionView
                 <button name="action" value="withdraw">Remove access for this client across all its sessions</button>
                 </div>
                 """;
-        if (current != null || status.LoginPending)
+        if (CanManage(status))
         {
-            var local = status.Portals.SingleOrDefault(p => p.Authority == portal.Origin.Authority);
-            var replace = pending.Management || current == null ? "" : $"""
+            var replace = current == null ? "" : $"""
                 <div class="effect">
                 <p><strong>Replace everywhere</strong> · A successful sign-in replaces <code>{Key(backend)}</code>
                 across every portal. All existing approvals and pending sign-ins end.
@@ -226,35 +282,24 @@ internal static class ConnectionView
                 <button name="action" value="connect">Allow and replace (reconnect)</button>
                 </div>
                 """;
-            var removals = $"""
-                <div class="effect">
-                <p><strong>This portal only</strong> · Remove approvals and cancel pending sign-ins on
-                <bdi>{Encode(portal.Origin.Authority)}</bdi> for {Affected(local)}.
-                Keep the connection and other portals’ access.</p>
-                <button name="action" value="remove-portal">Remove portal access for {Key(backend)}</button>
-                </div>
-                <div class="effect danger">
-                <p><strong>Every portal</strong> · Delete this connection, all approvals and all pending attempts above.
-                We will try to revoke provider access. This does not sign you out of the provider.</p>
-                <button name="action" value="disconnect">Disconnect all clients from {Key(backend)} globally</button>
-                </div>
-                """;
-            choices += pending.Management ? removals : $"""
+            choices += $"""
                 <details class="manage">
                 <summary>Manage connection</summary>
                 {Impact(status)}
                 {replace}
-                {removals}
+                {PortalRemoval(portal, backend, status, compact: false)}
+                <div class="effect danger">
+                {DisconnectEffect}
+                <button name="action" value="disconnect">Disconnect all clients from {Key(backend)} globally</button>
+                </div>
                 </details>
                 """;
         }
-        if (!pending.Management)
-            choices += """
-                <div class="effect">
-                <p>Cancelling ends this request. Completed changes stay in place.</p>
-                <button name="action" value="cancel">Cancel login</button>
-                </div>
-                """;
-        return choices;
+        return choices + """
+            <div class="effect">
+            <p>Cancelling ends this request. Completed changes stay in place.</p>
+            <button name="action" value="cancel">Cancel login</button>
+            </div>
+            """;
     }
 }

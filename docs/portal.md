@@ -14,15 +14,21 @@ the client to redeem its code. **Cancel sign-in** ends that request.
 An active session offers **Sign out**. Either action also cancels all
 your pending requests on that portal. Other sessions stay active.
 
-On the overview, **Destination and scopes** expands in place by tap,
-click, Enter or Space. It shows the endpoint, sign-in issuer, requested
-scopes and any granted scopes and connection time. Account, tools and
-affected clients remain visible. Consent shows the provider details up front.
+Each overview card shows the connection, status, tool prefix and count of
+approved clients on **this portal**. Open **Details** by tap, click, Enter
+or Space to check tools, account, endpoint, issuer, requested and granted
+scopes, connection time and affected clients. Use **Remove portal access**
+here to end access on this portal only. Consent shows provider details up front.
+
+**Disconnect** opens a separate confirmation on that card. Even with zero
+approvals here, other portals may still use the connection. Read the names
+and pending sign-ins before choosing **Disconnect everywhere**. **Cancel**
+closes the confirmation without submitting a choice.
 
 On **Review access**, expand **Manage connection** to see replacement,
 removal of portal access and global disconnect when available. Tap, click or press
 Enter or Space to open or close it. The choice for this client and
-**Cancel login** stay visible. The overview lists removal actions directly.
+**Cancel login** stay visible.
 
 Read **Access across portals** before replacing or removing a connection.
 Client approvals are counted per portal. Pending sign-ins are listed
@@ -125,12 +131,15 @@ relisting, sharing, stale forms, changed approvals, mixed results,
 revocation and sign-out across replicas.
 
 Compare all automated captures with the table above, including the
-standalone variant on 10. For individual discussion, use 01–11, 18 and
+expanded details and confirmation on 08 and standalone variant on 10.
+For individual discussion, use 01–11, 18 and
 30. After feedback, try each journey end to end on desktop and mobile,
 including informational states reached with separate scenario controls. Use
 synthetic fixtures only. On 01 and 02 compare the primary control with
 Skip. On 05 select a direct application. On 06 and 09 expand **Manage
 connection** and compare the affected clients with the overview on 08.
+On 08 open **Details** for default, then **Disconnect** for work. Check
+that **Cancel** leaves the default details open and both connections intact.
 On 30 the same disclosure is already open for the capture. Check the
 other portal's pending sign-in before replacing. Inspect 22 for the static callback
 exception. Use the actual controls with test accounts or a sandboxed

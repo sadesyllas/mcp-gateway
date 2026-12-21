@@ -241,7 +241,7 @@ public sealed partial class OAuthTests
             return Rejection(HttpStatusCode.ServiceUnavailable, "seeded-revocation-error");
         };
         await page.GotoAsync(Origin + "connections");
-        await page.GetByRole(AriaRole.Button, new() { Name = "Disconnect all clients from alpha" }).ClickAsync();
+        await (await ConfirmDisconnect(page, "alpha/default")).ClickAsync();
         await page.GetByText("Provider revocation unavailable", new() { Exact = false }).WaitForAsync();
         Assert.Equal(FirstRefresh, Assert.Single(oauth.Revoked));
         Assert.DoesNotContain("seeded-", await page.ContentAsync());

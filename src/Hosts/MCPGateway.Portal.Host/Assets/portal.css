@@ -77,8 +77,11 @@ dd { margin: 0 }
 .impact li strong { display: block; margin-bottom: .35rem }
 .impact li bdi { display: block }
 .snapshot:has(.impact) { gap: 1.3rem; align-items: start }
-.snapshot .title { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem .8rem }
-.snapshot .badge, .snapshot .impact { margin: 0 }
+.record .title { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem .8rem }
+.record .badge, .snapshot .impact { margin: 0 }
+.record h2 { font-size: 1.3rem }
+.record .identity { font-size: .94rem; margin-top: .45rem }
+.record .identity strong { color: var(--ink) }
 .snapshot dl { border: 0; margin: .6rem 0 0; padding: 0 }
 .snapshot dl div { grid-template-columns: 8.6rem minmax(0,1fr) }
 summary { color: #095da3; cursor: pointer; font-weight: 620; padding-block: .65rem; min-height: 46px }
@@ -91,7 +94,33 @@ summary:hover { text-decoration: underline }
 .snapshot .impact ul { margin-block: .4rem }
 .snapshot .impact li { padding: .4rem 0 0 }
 .snapshot .impact li strong { margin-bottom: .15rem }
+.snapshot { border-top: 1px solid var(--rule); padding-top: .75rem; margin-top: .6rem }
 .snapshot:not(:last-child) { margin-bottom: .75rem }
+.overview ~ .connection { position: relative; container-type: inline-size; margin-top: .9rem }
+.record + .notice { margin-block: .7rem 0; padding: .5rem .85rem }
+.card-controls { position: relative; margin-top: .75rem }
+.card-controls summary { width: fit-content; max-width: 100%; padding-inline: .5rem; border-radius: .6rem }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+.detach summary { display: block; color: #971e27; border: 1px solid #bd6867; padding-inline: .85rem }
+.detach summary:hover { background: #fff5f5 }
+.detach[open] summary { color: var(--ink); background: #eff4f8; border-color: #748599 }
+.detach .plain, .detach[open] .start, .detach:not([open]) .stop { display: none }
+.confirm { padding-top: 1rem; margin-top: .6rem; border-top: 1px solid var(--rule) }
+.confirm .impact { margin-block: 1rem; padding: 1rem }
+@container (width < 15rem) {
+    .inspect[open] + .detach { margin-top: .8rem }
+}
+@container (min-width: 15rem) {
+    .detach summary { position: absolute; top: 0; right: 0 }
+    .card-controls .inspect summary { min-height: 3rem }
+}
+@container (min-width: 43rem) {
+    .record { padding-right: 16rem; min-height: 3rem }
+    .card-controls { position: static; margin-top: 0 }
+    .card-controls summary { position: absolute; top: 1.3rem; right: var(--pad) }
+    .card-controls:has(.detach) .inspect summary { right: calc(var(--pad) + 8.7rem) }
+    .snapshot, .confirm { margin-top: 1rem }
+}
 .overview ~ .connection .effect { padding-block: .85rem }
 .overview ~ .connection .effect:last-child { padding-bottom: 0 }
 .flow { display: flex; align-items: center; gap: .75rem; font-size: 1.06rem }

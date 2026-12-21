@@ -255,7 +255,8 @@ authorizations and **Direct applications** lists pending Entra requests.
 Use **Backend connections** to manage saved provider access. For example,
 **Cloudflare · work** identifies `cloudflare/work`. A separate
 `cloudflare/default` can have a different prefix and different approvals.
-Expand **Destination and scopes** on a connection to see its endpoint,
+The card counts approved clients on this portal. Expand **Details** to
+inspect tools, account, access across portals, endpoint,
 issuer, requested scopes and, when connected, granted scopes and start time.
 An **Unknown** provider account means there is no reliable account label.
 Check at the provider before you replace a connection.
@@ -297,11 +298,14 @@ in at the provider. The gateway preserves existing access and asks you to
 restart. Reopen management or restart login to review the updated list.
 An expired or cancelled attempt alone does not require confirmation again.
 
-**Remove portal access** cancels this portal's pending sign-ins and removes
+Under **Details**, **Remove portal access** cancels this portal's pending sign-ins and removes
 all its client approvals for this connection. The grant remains available
 for fresh approval. Other portals keep access.
 
-**Disconnect all clients** cancels pending attempts and removes this
+On a dashboard card, **Disconnect** opens the global confirmation.
+Review the listed portals and clients even with no local approvals.
+**Cancel** closes the confirmation without changing access.
+**Disconnect everywhere** cancels pending attempts and removes this
 connection's credentials and approvals for your identity across **every
 portal**. Other names and backend IDs remain separate even at the same endpoint. The portal
 then tries [provider revocation](https://www.rfc-editor.org/rfc/rfc7009)
@@ -381,8 +385,10 @@ not submit the form.
   portals. Only the initiating client here gains access. Declining consent or
   encountering a provider failure leaves existing permissions unchanged.
   Continue with the remaining backends or restart to try again.
-- **Remove portal access** and **Disconnect all clients** work as on the
-  [management page](#connections-and-sign-out).
+- **Remove portal access** and **Disconnect all clients** have the same
+  scope as on the [management page](#connections-and-sign-out). In this
+  consent step, read the impact under **Manage connection** first.
+  Selecting either action submits it immediately.
 
 Changes take effect as you make them. You can finish with none, some or all
 of the connections. In the [final review](portal.md#what-moves), check

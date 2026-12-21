@@ -50,6 +50,16 @@ public sealed partial class OAuthTests
         return response!;
     }
 
+    private static ILocator DashboardCard(IPage page, string key) =>
+        page.Locator("section.connection").Filter(new() { Has = page.Locator(".record").GetByText(key, new() { Exact = true }) });
+
+    private static async Task<ILocator> ConfirmDisconnect(IPage page, string key)
+    {
+        var card = DashboardCard(page, key);
+        await card.Locator(".detach summary").ClickAsync();
+        return card.GetByRole(AriaRole.Button, new() { Name = "Disconnect everywhere · " + key, Exact = true });
+    }
+
     private static async Task DashboardResult(IPage page, string state, string name, string outcome, bool retained = false)
     {
         await Screen(page, state, outcome);
@@ -61,9 +71,10 @@ public sealed partial class OAuthTests
         Assert.Contains(retained ? "on this portal" : "on every portal", confirmation);
         Assert.Contains("oauth:cli", confirmation);
         Assert.Contains(Host, confirmation);
-        var card = page.Locator("section.connection").Filter(new() { HasText = name });
+        var card = DashboardCard(page, name);
         Assert.Equal(retained ? "Connected." : "Disconnected.", await card.Locator(".badge").InnerTextAsync());
-        Assert.Equal(retained, await card.Locator("button[value=disconnect]").IsVisibleAsync());
+        Assert.Equal(retained, await card.Locator(".detach summary").IsVisibleAsync());
+        Assert.False(await card.Locator("button[value=disconnect]").IsVisibleAsync());
         Assert.Equal(0, await card.Locator(".impact").CountAsync());
     }
 
@@ -199,14 +210,17 @@ public sealed partial class OAuthTests
         Assert.Equal(2, await page.Locator("section.connection").CountAsync());
         foreach (var (name, prefix) in new[] { ("default", "cf"), ("work", "office") })
         {
-            var card = page.Locator("section.connection").Filter(new() { HasText = "Cloudflare · " + name });
+            var card = DashboardCard(page, "cloudflare/" + name);
+            Assert.Contains("Cloudflare · " + name, await card.InnerTextAsync());
+            Assert.Contains("Approved clients on this portal 1", await card.InnerTextAsync());
+            await card.Locator(".inspect summary").ClickAsync();
             var text = await card.InnerTextAsync();
             Assert.Contains($"Tool prefix {prefix}__", text);
             Assert.Contains("Unknown", text);
             Assert.Contains("Client approvals 1", text);
             Assert.Contains("oauth:cli", text);
-            Assert.Contains("Remove portal access for cloudflare/" + name, text);
-            Assert.Contains($"Disconnect all clients from cloudflare/{name} globally", text);
+            Assert.Contains("Remove portal access", text);
+            Assert.Contains("Disconnect", text);
             Assert.DoesNotContain("Sign out", text);
         }
         async Task Select()
@@ -235,7 +249,30 @@ public sealed partial class OAuthTests
         await Screen(page, "07-direct", "List tools again");
         Assert.Equal(2, (await WireBackend.SendAsync(b, direct))["result"]!["tools"]!.AsArray().Count);
         await page.GotoAsync(Origin + "connections");
-        await Screen(page, "08-distinct", "Client approvals 2");
+        await Screen(page, "08-distinct", "Approved clients on this portal 2");
+        var overview = await page.EvaluateAsync<double>("performance.timeOrigin");
+        var home = DashboardCard(page, "cloudflare/default");
+        var work = DashboardCard(page, "cloudflare/work");
+        Assert.Contains("Approved clients on this portal 2", await home.InnerTextAsync());
+        Assert.Contains("Approved clients on this portal 1", await work.InnerTextAsync());
+        Assert.Equal(0, await page.Locator(".card-controls details[open]").CountAsync());
+        await home.Locator(".inspect summary").PressAsync("Enter");
+        await Screen(page, "08b-details", "Client approvals 2");
+        var detach = work.Locator(".detach summary");
+        await detach.PressAsync("Enter");
+        Assert.True(await detach.Locator(".stop").IsVisibleAsync());
+        var confirmation = await work.Locator(".confirm").InnerTextAsync();
+        Assert.Contains("Approved · oauth:cli", confirmation);
+        Assert.DoesNotContain("cloudflare/default", confirmation);
+        Assert.DoesNotContain(Proxy, confirmation);
+        await detach.PressAsync("Space");
+        Assert.False(await work.Locator(".confirm").IsVisibleAsync());
+        Assert.True(await home.Locator(".snapshot").IsVisibleAsync());
+        Assert.Equal(overview, await page.EvaluateAsync<double>("performance.timeOrigin"));
+        await home.Locator(".inspect summary").PressAsync("Space");
+        await detach.PressAsync("Enter");
+        await Screen(page, "08c-confirm", "Disconnect all clients from cloudflare/work");
+        await detach.PressAsync("Space");
         await Select();
         await Screen(page, "09-withdraw", "Already approved");
         Assert.Equal(["keep", "withdraw", "cancel"], await VisibleActions(page.Locator("main")));
@@ -243,11 +280,12 @@ public sealed partial class OAuthTests
         await page.Locator("button[value=skip]").ClickAsync();
         Assert.Empty((await WireBackend.SendAsync(a, direct))["result"]!["tools"]!.AsArray());
         await page.GotoAsync(Origin + "connections");
-        var disconnect = page.GetByRole(AriaRole.Button, new() { Name = "Disconnect all clients from cloudflare/work globally" });
+        var disconnect = await ConfirmDisconnect(page, "cloudflare/work");
         await Feedback(page.Locator(".danger strong").Last, "backgroundColor", () => disconnect.HoverAsync());
         await disconnect.ClickAsync();
         await DashboardResult(page, "10-disconnect", "cloudflare/work", "Provider revocation unavailable");
-        Assert.Equal("Approved · oauth:cli", await page.Locator(".impact li bdi").InnerTextAsync());
+        await home.Locator(".inspect summary").ClickAsync();
+        Assert.Equal("Approved · oauth:cli", await home.Locator(".inspect .impact li bdi").InnerTextAsync());
         Assert.DoesNotContain("cloudflare/default", await page.InnerTextAsync(".confirmation"));
         Assert.Equal(2, (await WireBackend.SendAsync(b, reference))["result"]!["tools"]!.AsArray().Count);
         await OpenReview(page);
@@ -266,6 +304,7 @@ public sealed partial class OAuthTests
         await List(a, reference, HttpStatusCode.Unauthorized);
         await page.GotoAsync(Origin + "connections");
         await Screen(page, "27-retained", "No active or pending sessions");
+        await home.Locator(".inspect summary").ClickAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Remove portal access for cloudflare/default" }).ClickAsync();
         await DashboardResult(page, "28-remove", "cloudflare/default", "Access removed for all clients", retained: true);
         Assert.Contains(assets, asset => asset.Url == Origin + "art/portal.css");
@@ -358,7 +397,7 @@ public sealed partial class OAuthTests
         await using var browser = await Browser(playwright, ingress, endpoints);
         var page = await browser.NewPageAsync(new() { IgnoreHTTPSErrors = true });
         await page.GotoAsync(Origin + "connections");
-        await page.Locator("button[value=disconnect]").ClickAsync();
+        await (await ConfirmDisconnect(page, "search/default")).ClickAsync();
         await Screen(page, "10b-private", "Provider revocation unavailable");
         Assert.Equal("Access updated", await page.InnerTextAsync("h1"));
         Assert.DoesNotContain("search/default", await page.InnerTextAsync("main"));
@@ -439,6 +478,7 @@ public sealed partial class OAuthTests
         page.SetDefaultTimeout(10000);
         var pending = await BackendStart(a, b, oauth);
         await page.GotoAsync(Origin + "connections");
+        await page.Locator(".detach summary").TapAsync();
         await Screen(page, "21-pending", "Sign-in pending for oauth:cli");
         using var failure = await Hop(b, pending.Callback.Split("&iss")[0], pending.Auth, 400);
         var html = await failure.Content.ReadAsStringAsync(Ct);
@@ -515,14 +555,19 @@ public sealed partial class OAuthTests
         await using var browser = await Browser(playwright, app, endpoints);
         var page = await browser.NewPageAsync(new() { IgnoreHTTPSErrors = true, JavaScriptEnabled = false, HasTouch = true });
         await page.GotoAsync(Origin + "connections");
+        await page.Locator(".inspect summary").TapAsync();
         await Screen(page, "24-long", label);
         Assert.Equal(0, await page.Locator("img[src='/unexpected']").CountAsync());
         await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
         await Screen(page, "25-zoom", label);
         await page.SetViewportSizeAsync(320, 844);
-        await page.Locator("summary").TapAsync();
-        Assert.True(await page.Locator("details dl").IsVisibleAsync());
+        var detach = page.Locator(".detach summary");
+        await detach.TapAsync();
+        Assert.True(await page.Locator(".confirm").IsVisibleAsync());
         Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+        await detach.TapAsync();
+        Assert.False(await page.Locator(".confirm").IsVisibleAsync());
+        await detach.TapAsync();
         await page.Locator("button[value=disconnect]").ClickAsync();
         await DashboardResult(page, "26-revocation", "search/default", "Provider revocation unavailable");
         Assert.DoesNotContain(label, await page.InnerTextAsync("main"));

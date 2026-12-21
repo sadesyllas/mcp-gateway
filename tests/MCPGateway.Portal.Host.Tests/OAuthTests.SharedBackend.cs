@@ -261,7 +261,7 @@ public sealed partial class OAuthTests
         Assert.NotNull((await Call(westernClient, western))["result"]);
         Assert.Equal([FirstRefresh, FirstRefresh], oauth.Submitted.ToArray());
         await east.GotoAsync(Origin + "connections");
-        await east.Locator("button[value=disconnect]").ClickAsync();
+        await (await ConfirmDisconnect(east, "search/default")).ClickAsync();
         await east.GetByText("accepted revocation", new() { Exact = false }).WaitForAsync();
         if (configured && advertised)
             await DashboardResult(east, "32-accepted", "search/default", "Provider accepted revocation");

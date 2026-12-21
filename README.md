@@ -36,7 +36,10 @@ The [portal screens](docs/portal.md) separate portal sessions
 from backend accounts. For example, `cloudflare/default` and
 `cloudflare/work` have independent approvals even at one destination.
 Check the account and prefix before acting. On **Your connections**,
-open **Destination and scopes** for the provider details. During consent,
+each card counts approved clients on this portal. Open **Details** for
+the account, tools, provider and portal access. **Disconnect** shows
+the impact on all portals. **Cancel** closes that information, and
+**Disconnect everywhere** confirms removal. During consent,
 open **Manage connection** to see who would be affected by replacement,
 removal of portal access or global disconnect. The pages work without JavaScript.
 Focus the proposed access control to highlight the link
