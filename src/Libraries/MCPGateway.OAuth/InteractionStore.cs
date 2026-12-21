@@ -18,6 +18,8 @@ internal sealed partial class InteractionStore(OAuthStore store, IDataProtection
     {
         internal bool Management => ClientId == null && Direct == null;
 
+        internal DateTimeOffset VisitDeadline => new[] { Deadline, Started + OAuthProxy.InteractionLifetime, Caller!.ExpiresAt }.Min();
+
         internal bool LiveAt(DateTimeOffset now) =>
             Started != default && now < Deadline && now < Started + OAuthProxy.InteractionLifetime &&
             Caller != null && now < Caller.ExpiresAt && (Direct == null || now < Direct.ExpiresAt);
@@ -35,15 +37,20 @@ internal sealed partial class InteractionStore(OAuthStore store, IDataProtection
         return local > primary ? local : primary;
     }
 
-    // This store is request-scoped. The enlisted stores can delete the very
-    // records whose deadlines still govern the final write, so retain the
-    // earliest limit independently of the staged data.
+    // The enlisted stores can delete the records whose deadlines still
+    // govern the final write. Scope the earliest limit to this transaction,
+    // not to a later dashboard publication on the same request.
+    private Guid deadlineTransaction;
     private DateTimeOffset commitBefore = DateTimeOffset.MaxValue;
 
     internal void RequireBefore(DateTimeOffset deadline)
     {
-        if (deadline < commitBefore)
+        var transaction = store.Database.CurrentTransaction!.TransactionId;
+        if (transaction != deadlineTransaction || deadline < commitBefore)
+        {
+            deadlineTransaction = transaction;
             commitBefore = deadline;
+        }
     }
 
     // The guards from CurrentAsync still protect the mutation. Check time
@@ -52,7 +59,7 @@ internal sealed partial class InteractionStore(OAuthStore store, IDataProtection
     internal async Task<bool> TryCommitAsync(Pending pending, CancellationToken ct)
     {
         var now = await AuthorityTimeAsync(ct);
-        if (!pending.LiveAt(now) || now >= commitBefore)
+        if (!pending.LiveAt(now) || store.Database.CurrentTransaction!.TransactionId == deadlineTransaction && now >= commitBefore)
             return false;
         await store.Database.CommitTransactionAsync(ct);
         return true;
@@ -164,16 +171,55 @@ internal sealed partial class InteractionStore(OAuthStore store, IDataProtection
         return form.Csrf;
     }
 
+    // The original POST cannot see cookie changes from another tab. Only a
+    // verified browser sign-in may register a context. It confers no authority.
+    private static string Dashboard(string cookie) => "dashboard:" + Digest(cookie);
+
+    internal Task RetireDashboardAsync(string cookie, CancellationToken ct)
+    {
+        var id = Dashboard(cookie);
+        return store.Interactions.Where(row => row.Id == id).ExecuteDeleteAsync(ct);
+    }
+
+    internal Task RegisterDashboardAsync(PortalDefinition portal, string cookie, Pending visit, CancellationToken ct) =>
+        InsertAsync(portal, Dashboard(cookie), visit.VisitDeadline, "", ct);
+
+    // Never recreate a retired key. A verified visit with no live marker
+    // starts a fresh browser context with a newly protected cookie.
+    internal async Task<bool> ReuseDashboardAsync(PortalDefinition portal, string cookie, Pending visit, CancellationToken ct)
+    {
+        var id = Dashboard(cookie);
+        var deadline = visit.VisitDeadline;
+        return await store.Database.ExecuteSqlAsync($"""
+            UPDATE "Interactions" SET "ExpiresAt" = GREATEST("ExpiresAt", {deadline})
+            WHERE "Id" = {id} AND "Revision" = {revisions.Portal(portal.Id)} AND "ExpiresAt" > clock_timestamp()
+            """, ct) == 1;
+    }
+
+    // At publication the row lock orders an account switch with the commit.
+    // The earlier check has no surrounding transaction and releases immediately.
+    internal async Task<bool> DashboardCurrentAsync(string cookie, CancellationToken ct)
+    {
+        var id = Dashboard(cookie);
+        var expiry = await store.Database.SqlQuery<DateTimeOffset>($"""
+            SELECT "ExpiresAt" AS "Value" FROM "Interactions" WHERE "Id" = {id} FOR SHARE
+            """).SingleOrDefaultAsync(ct);
+        if (store.Database.CurrentTransaction != null)
+            RequireBefore(expiry);
+        return expiry > await AuthorityTimeAsync(ct);
+    }
+
     // Each dashboard grant read releases its lock independently. Only the new
     // forms share a transaction. Check the original visit after the last write
     // so a logout or expiry during rendering leaves no usable form or cookie.
-    internal async Task<bool> PublishDashboardAsync(HttpContext http, PortalDefinition portal, Pending visit, List<Form> forms)
+    internal async Task<bool> PublishDashboardAsync(HttpContext http, PortalDefinition portal, Pending visit,
+        string cookie, List<Form> forms)
     {
         var ct = http.RequestAborted;
         await using var tx = await store.Database.BeginTransactionAsync(ct);
         foreach (var form in forms)
             await form.SaveAsync(this, portal, ct);
-        if (!await CurrentAsync(portal, visit, ct) || !await TryCommitAsync(visit, ct))
+        if (!await DashboardCurrentAsync(cookie, ct) || !await CurrentAsync(portal, visit, ct) || !await TryCommitAsync(visit, ct))
             return false;
         foreach (var form in forms)
             form.Publish(http);

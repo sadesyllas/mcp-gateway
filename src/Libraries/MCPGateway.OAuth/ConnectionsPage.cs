@@ -193,20 +193,20 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
         // management visit is still subject to the portal logout cutoff.
         var visit = pending with { Selection = null };
         if (!visit.Management || visit.Session != null || visit.Caller is not { OAuthClientId: null } caller ||
-            !wizard.Matches(http, portal, caller) || !PortalSession.MatchesBrowser(caller, portal, time.GetUtcNow()) ||
-            !PortalAccess.Evaluate(portal, caller).Allowed || !await interactions.CurrentAsync(portal, visit, ct))
+            wizard.MatchingCookie(http, portal, caller) is not { } cookie ||
+            !PortalSession.MatchesBrowser(caller, portal, time.GetUtcNow()) || !PortalAccess.Evaluate(portal, caller).Allowed ||
+            !await interactions.DashboardCurrentAsync(cookie, ct) || !await interactions.CurrentAsync(portal, visit, ct))
             return null;
 
         // Date fresh confirmations from this read, never extend the visit.
-        var limit = visit.Started + OAuthProxy.InteractionLifetime;
         var snapshot = visit with
         {
             Started = await interactions.NowAsync(ct),
-            Deadline = visit.Deadline < limit ? visit.Deadline : limit
+            Deadline = visit.VisitDeadline
         };
         var forms = new List<InteractionStore.Form>();
         var dashboard = await DashboardAsync(http, portal, snapshot, forms);
-        return await interactions.PublishDashboardAsync(http, portal, visit, forms) ? dashboard : null;
+        return await interactions.PublishDashboardAsync(http, portal, visit, cookie, forms) ? dashboard : null;
     }
 
     internal async Task SubmitAsync(HttpContext http, PortalDefinition portal, IFormCollection form)

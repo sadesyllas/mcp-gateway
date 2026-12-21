@@ -322,11 +322,18 @@ access between review and submission. A later change can also appear on
 the dashboard.
 
 The page uses new one-use forms within the original visit's deadline.
-Reloading the submitted form cannot repeat a removal. If the visit ends
-or the dashboard cannot be refreshed, a separate result still confirms
+Reloading the submitted form cannot repeat a removal. If the visit ends,
+you switch accounts in the same browser during the operation, or the
+dashboard cannot be refreshed, a separate result still confirms
 the change without showing account details or forms. Reopen Connections
 to check access. A removal during a client authorization continues that
 wizard instead.
+
+Replicas track the browser’s current management visit with a hash of
+its protected account cookie. Signing in with a different account retires
+the previous marker. Same-account tabs keep their own deadlines. A marker
+alone grants no access and expires with the last eligible visit. Regular
+interaction cleanup removes expired markers.
 
 For direct delegated access, first discover or list tools. Use the canonical
 connections link in the server instructions. A pending request lasts at most

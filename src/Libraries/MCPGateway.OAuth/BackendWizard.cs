@@ -61,20 +61,39 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
     // This cookie can only invalidate a stale tab after an account switch. Authentication still
     // requires the fresh OIDC exchange and the per-operation one-use browser transaction.
     private IDataProtector Principal(PortalDefinition portal) => protection.CreateProtector("portal-user-v1", portal.Id);
-    internal void Bind(HttpContext http, PortalDefinition portal, CallerContext caller) =>
-        http.Response.Cookies.Append(PrincipalCookie, Principal(portal).Protect(JsonSerializer.Serialize(caller.Identity)),
-            Cookie(caller.ExpiresAt));
+    internal async Task BindAsync(HttpContext http, PortalDefinition portal, Pending pending)
+    {
+        var caller = pending.Caller!;
+        var ct = http.RequestAborted;
+        var previous = http.Request.Cookies[PrincipalCookie];
+        var cookie = MatchingCookie(http, portal, caller);
+        if (previous != null && cookie == null)
+            await interactions.RetireDashboardAsync(previous, ct);
+        if (cookie != null && pending.Management &&
+            !await interactions.ReuseDashboardAsync(portal, cookie, pending, ct))
+            cookie = null;
+        if (cookie == null)
+        {
+            cookie = Principal(portal).Protect(JsonSerializer.Serialize(caller.Identity));
+            if (pending.Management)
+                await interactions.RegisterDashboardAsync(portal, cookie, pending, ct);
+        }
+        http.Response.Cookies.Append(PrincipalCookie, cookie, Cookie(caller.ExpiresAt));
+    }
 
-    internal bool Matches(HttpContext http, PortalDefinition portal, CallerContext caller)
+    internal bool Matches(HttpContext http, PortalDefinition portal, CallerContext caller) =>
+        MatchingCookie(http, portal, caller) != null;
+
+    internal string? MatchingCookie(HttpContext http, PortalDefinition portal, CallerContext caller)
     {
         try
         {
             return http.Request.Cookies[PrincipalCookie] is { } value &&
-                Principal(portal).Unprotect(value) == JsonSerializer.Serialize(caller.Identity);
+                Principal(portal).Unprotect(value) == JsonSerializer.Serialize(caller.Identity) ? value : null;
         }
         catch (CryptographicException)
         {
-            return false;
+            return null;
         }
     }
 

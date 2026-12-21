@@ -23,8 +23,9 @@ pending sign-ins listed for each portal. If another client gains access or
 starts signing in before removal or replacement finishes, reopen the page to
 confirm the updated impact. Each tab has independent one-use forms.
 After a removal on **Your connections**, read the confirmation above
-the updated dashboard. If the visit has expired, the result appears
-alone. Reopen Connections to check current access.
+the updated dashboard. If the visit has expired or you switched accounts
+in another tab, the result appears alone. Reopen Connections to check
+current access.
 [Keep access and Finish](docs/grant-storage.md#concurrent-browser-actions) can
 proceed while a different named connection is waiting. **Revoke access**
 affects all of this client's sessions on this portal for the selected

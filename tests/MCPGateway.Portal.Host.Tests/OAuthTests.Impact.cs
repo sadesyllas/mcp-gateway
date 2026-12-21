@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using MCPGateway.Core;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Playwright;
 using Xunit;
 
 namespace MCPGateway.Portal.Host.Tests;
@@ -36,6 +37,94 @@ public sealed partial class OAuthTests
 
     private static Task<HttpResponseMessage> RemoveFromPage(HttpClient http, (string Cookies, string Html) page, string action) =>
         Choose(http, (page.Cookies, Field(page.Html.Split(BackendForm).Last())), action);
+
+    [Theory]
+    [InlineData("switch-tab")]
+    [InlineData("same-account")]
+    [InlineData("switch-independent")]
+    public async Task ImpactDelayedDisconnectOnlyPublishesForCurrentBrowserAccount(string scenario)
+    {
+        await using var pair = new RefreshPair(this);
+        pair.Provider.Revocation = RevokeEndpoint;
+        await pair.StartAsync();
+        await using var ingress = await AlternatingIngress(pair.A, pair.B);
+        await using var endpoints = await BrowserEndpoints(pair.Provider);
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await Browser(playwright, ingress, endpoints);
+        await using var context = await browser.NewContextAsync(new() { IgnoreHTTPSErrors = true });
+        var page = await context.NewPageAsync();
+        var tab = scenario == "switch-independent"
+            ? await browser.NewPageAsync(new() { IgnoreHTTPSErrors = true }) : await page.Context.NewPageAsync();
+        await page.GotoAsync(Origin + "connections");
+        Assert.Equal(0, await page.GetByRole(AriaRole.Radio).CountAsync());
+        var grant = pair.Grant;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        pair.Provider.Revoke = async ct =>
+        {
+            entered.SetResult();
+            await release.Task.WaitAsync(ct);
+            return new(HttpStatusCode.OK);
+        };
+        var completed = (await ConfirmDisconnect(page, "search/default")).ClickAsync();
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), Ct);
+        try
+        {
+            await List(pair.B, provider.AccessToken!, HttpStatusCode.OK);
+            if (scenario != "same-account")
+                provider.UserId = Guid.NewGuid().ToString();
+            await tab.GotoAsync(Origin + "connections");
+            Assert.Equal("Your connections", await tab.InnerTextAsync("h1"));
+            Assert.Equal(scenario == "same-account" ? 1 : 0, await tab.GetByRole(AriaRole.Radio).CountAsync());
+        }
+        finally
+        {
+            release.TrySetResult();
+            await completed;
+        }
+        var result = await page.InnerTextAsync("main");
+        Assert.Contains("Provider accepted revocation", result);
+        if (scenario == "switch-tab")
+        {
+            Assert.Equal("Access updated", await page.InnerTextAsync("h1"));
+            Assert.Equal(0, await page.Locator("form").CountAsync());
+            foreach (var hidden in new[] { "oauth:cli", Proxy, "search/default", "Your connections" })
+                Assert.DoesNotContain(hidden, result);
+        }
+        else
+        {
+            Assert.Contains("search/default", result);
+            Assert.Contains("oauth:cli", result);
+            Assert.True(await page.GetByRole(AriaRole.Radio, new() { Name = Proxy }).IsVisibleAsync());
+        }
+        Assert.Null(await grant.ReadAsync(Ct));
+        Assert.Single(pair.Provider.Revoked);
+    }
+
+    [Fact]
+    public async Task ImpactCommittedDisconnectCanPublishAfterTheRemovedGrantDeadline()
+    {
+        await using var pair = new RefreshPair(this);
+        pair.Provider.Revocation = RevokeEndpoint;
+        await pair.StartAsync();
+        var page = await ManageAsync(pair.A, pair.B);
+        pair.Clock.Advance(298);
+        pair.Provider.Revoke = _ =>
+        {
+            pair.Clock.Advance(4);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        };
+        using var result = await RemoveFromPage(pair.A, page, "disconnect");
+        Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+        var html = await result.Content.ReadAsStringAsync(Ct);
+        foreach (var text in new[] { "Your connections", "search/default", "oauth:cli", "Provider accepted revocation" })
+            Assert.Contains(text, html);
+        Assert.True(pair.Now > pair.Original.StoredUntil);
+        Assert.Null(await pair.Grant.ReadAsync(Ct));
+        using var replay = await RemoveFromPage(pair.B, page, "disconnect");
+        Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
+        Assert.Single(pair.Provider.Revoked);
+    }
 
     [Theory]
     [InlineData("remove-portal", false)]
@@ -133,8 +222,10 @@ public sealed partial class OAuthTests
         Assert.Single(pair.Provider.Revoked);
     }
 
-    [Fact]
-    public async Task ImpactExpiryAtDashboardPublicationRollsBackFormsOnly()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ImpactLostAuthorityAtDashboardPublicationRollsBackFormsOnly(bool expiry)
     {
         await using var pair = new RefreshPair(this);
         await pair.StartAsync();
@@ -145,8 +236,11 @@ public sealed partial class OAuthTests
         var pending = RemoveFromPage(pair.A, page, "remove-portal");
         await WaitForGrantLocksAsync(1);
         Assert.False((await pair.Grant.ReadAsync(Ct))!.Approved);
-        pair.Clock.Advance(601);
-        await barrier.RollbackAsync(Ct);
+        if (expiry)
+            pair.Clock.Advance(601);
+        else
+            Assert.Equal(1, await Sql("""DELETE FROM "Interactions" WHERE "Id" LIKE 'dashboard:%' RETURNING 1"""));
+        await barrier.CommitAsync(Ct);
         using var response = await pending;
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var html = await response.Content.ReadAsStringAsync(Ct);

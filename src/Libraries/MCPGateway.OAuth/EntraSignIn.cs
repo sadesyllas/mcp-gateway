@@ -154,7 +154,7 @@ internal static class EntraSignIn
         if (BackendWizard.Enabled(portal))
         {
             var wizard = http.RequestServices.GetRequiredService<BackendWizard>();
-            wizard.Bind(http, portal, caller);
+            await wizard.BindAsync(http, portal, pending);
             if (pending.ClientId != null)
             {
                 await wizard.ShowAsync(http, portal, pending);
