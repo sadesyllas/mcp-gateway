@@ -6,7 +6,7 @@
 
 MCPGateway gives an MCP client one HTTPS endpoint per portal. The request subdomain selects the portal. A portal exposes a policy-controlled union of tools from its configured MCP servers. Users can keep named OAuth connections across portal logouts. Portals reuse the same user's connection by default, while access requires separate approval for each portal and client. Claude Code, Codex and independent agent frameworks should work through standard protocol features.
 
-Build a modular .NET 11 monorepo with root namespace `MCPGateway`. Keep the connection flow accessible, with a minimal presentation through M14. M15 gives every portal screen a [distinct illustrated design](#animated-portal-screens). M16 delivers the [illustrated README and operator runbook](#readme-and-operator-runbook) for the finished product. Prioritize predictable authorization, credential isolation, operability and scale.
+Build a modular .NET 11 monorepo with root namespace `MCPGateway`. Keep the connection flow accessible, with a minimal presentation through M14. M15 gives every portal screen a [distinct illustrated design](#animated-portal-screens). M16 delivers the [illustrated README and operator runbook](#readme-and-operator-runbook) and [documents the production code](#source-documentation). Prioritize predictable authorization, credential isolation, operability and scale.
 
 Release one covers tools over Streamable HTTP on both sides, including interoperability tests with older compatible MCP clients. Support delegated Entra users, agents acting for users and app-only workloads. A portal can serve one tenant or an explicit set of tenants. Release acceptance requires an interactive [Cloudflare API MCP connection](#live-backend-acceptance) with an account independent of Entra. Keep the Atlassian v2 integration as an optional example.
 
@@ -302,6 +302,10 @@ Provide a root `RUNBOOK.md` linked from the README. Guide operators from prerequ
 
 Document every supported configuration field, startup option and environment override, including deployment, telemetry, Compose and local tooling. Identify each setting's consumer, name, location, purpose, type, required conditions, default or omission behavior, units, valid values and limits, inheritance and override precedence, secret handling and when changes take effect. Distinguish host paths from container paths and fixed behavior from configurable limits. Include sanitized working examples. Keep credentials, private deployment data and personal identifiers out of all guidance, illustrations and evidence.
 
+## Source documentation
+
+In M16, apply `code-quality` across MCPGateway’s production code, including the portal host, libraries, browser code and operator scripts. Document public API contracts at their declarations using the existing C# XML documentation style and equivalent conventions in other languages. Explain non-obvious flows and invariants where the code enforces them. For example, explain how a shared callback stays bound to its initiating portal, why a late refresh cannot restore a disconnected grant and when a tool call can continue without replaying a failed request. Preserve runtime behavior.
+
 ## Performance
 
 Plan for parallel replicas behind an HTTPS load balancer with no required affinity. Reuse transports without sharing mutable auth state. Bound work per request, caller, portal and backend. Limit concurrency and fan-out, use end-to-end budgets, return 429 with retry guidance on admission limits, drain on shutdown and isolate slow backends. Specify which limits are replica-local versus fleet-wide. Avoid adding a shared tool cache before measuring the cost of discovery and proving isolation.
@@ -324,6 +328,7 @@ Measure a baseline with two replicas, shared PostgreSQL and controlled backends.
 - From M11g, verify [database cleanup](#database-cleanup-after-redeployment-and-expiry) with synthetic data on a shared primary. Check immediate loss of retired access separately from eventual removal, including idle operation, interrupted cutovers, concurrent renewal, rollback, restore and last-portal detach. Prove unrelated access survives and preview counts match eligible rows on an unchanged database. Measure both cleanup workloads under contention in M12.
 - From M15, run browser journeys against controlled providers and smoke-test the packaged image. Inspect desktop and mobile renders for every screen and state. Confirm real Rive playback, accessibility, static and failure modes, same-origin resource loading, unaltered authorization outcomes and absence of sensitive data in asset traffic or diagnostics.
 - From M16, follow the published setup with isolated examples. Cross-check settings, overrides, diagrams and guidance against final code, schema, deployment files and observed flows. Verify rendering, readable text alternatives, working links and safe examples. Distinguish manifest validation from live deployment evidence.
+- From M16, check [source documentation](#source-documentation) against public declarations, callers and implementations across production components. Trace the documented invariants through success and failure paths and their tests.
 
 ## Engineering conventions
 
