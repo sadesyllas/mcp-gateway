@@ -37,8 +37,12 @@ Keep the checkout wherever it is. You can rename its top folder later.
    send `MCPGateway` as the display name. Compatible registrations are reused.
 
 The internal Data Protection application discriminator remains `MCPKoskino`
-and session cookies retain the `__Host-koskino.` prefix. These identifiers
-keep protected records and session logout usable across replicas. Protection
+to keep protected records usable across replicas. New session cookies use
+`__Host-mcpgateway.`. On unchanged origins the previous `__Host-koskino.`
+prefix still identifies a session for logout after fresh authentication.
+Both use the same portal, resource, registration, identity, subject,
+revision and expiry checks. Duplicate copies offer one sign-out action.
+Successful logout expires the submitted copies and revokes that session. Protection
 purposes, key ring, default schema, `backend_auth` and both EF migration
 histories stay in place. No database reset, permission changes, new lifetime
 or reconnect is part of this rename. The earlier

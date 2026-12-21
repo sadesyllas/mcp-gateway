@@ -19,8 +19,9 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
     IDataProtectionProvider protection, TimeProvider time, IOpenIddictAuthorizationManager authorizations,
     IOpenIddictTokenManager tokens, CatalogHealth health, IMappingRevisions revisions)
 {
-    // Stable wire prefix for existing browser sessions, including logout.
-    private const string SessionCookie = "__Host-koskino.";
+    private const string SessionCookie = "__Host-mcpgateway.";
+    // Existing sessions on unchanged bindings can still be selected for logout.
+    private static readonly string[] SessionPrefixes = [SessionCookie, "__Host-koskino."];
     private sealed record Session(string Subject, string ClientId, CallerContext.Principal User, DateTimeOffset ExpiresAt,
         DateTimeOffset? StartedAt);
 
@@ -39,12 +40,13 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
 
     private Session? Read(HttpContext http, PortalDefinition portal, string key, CallerContext.Principal user)
     {
-        if (!key.StartsWith(SessionCookie, StringComparison.Ordinal) || http.Request.Cookies[key] is not { } cookie)
+        if (SessionPrefixes.FirstOrDefault(prefix => key.StartsWith(prefix, StringComparison.Ordinal)) is not { } prefix ||
+            http.Request.Cookies[key] is not { } cookie)
             return null;
         try
         {
             var session = JsonSerializer.Deserialize<Session>(SessionProtector(portal).Unprotect(cookie));
-            return session is not null && key == SessionCookie + session.Subject && session.User == user &&
+            return session is not null && key == prefix + session.Subject && session.User == user &&
                 revisions.Owns(portal.Id, session.ClientId, session.Subject) && session.ExpiresAt > time.GetUtcNow() ? session : null;
         }
         catch (CryptographicException)
@@ -57,7 +59,7 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
         StringBuilder body, List<InteractionStore.Form>? forms)
     {
         var sessions = http.Request.Cookies.Keys.Select(key => Read(http, portal, key, pending.Caller!.Identity))
-            .OfType<Session>().ToDictionary(session => session.Subject);
+            .OfType<Session>().DistinctBy(session => session.Subject).ToDictionary(session => session.Subject);
         if (sessions.Count == 0)
             return;
 
@@ -229,7 +231,8 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
         string summary;
         if (pending.Session is { } subject)
         {
-            if (form["logout"] != "yes" || Read(http, portal, SessionCookie + subject, caller.Identity) is not { } session)
+            if (form["logout"] != "yes" || SessionPrefixes.Select(prefix =>
+                Read(http, portal, prefix + subject, caller.Identity)).FirstOrDefault(item => item != null) is not { } session)
                 return;
             interactions.RequireBefore(session.ExpiresAt);
             // Match redemption order. Do not retain any connection login row
@@ -262,7 +265,9 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
         }
         InteractionStore.ClearForm(http, "connections", form);
         if (pending.Session is not null)
-            http.Response.Cookies.Delete(SessionCookie + pending.Session, new CookieOptions { Secure = true, Path = "/" });
+            foreach (var prefix in SessionPrefixes)
+                if (http.Request.Cookies.ContainsKey(prefix + pending.Session))
+                    http.Response.Cookies.Delete(prefix + pending.Session, new CookieOptions { Secure = true, Path = "/" });
         if (pending.Direct != null && BackendWizard.Enabled(portal))
         {
             await http.RequestServices.GetRequiredService<BackendWizard>().ShowAsync(http, portal, pending);

@@ -265,12 +265,21 @@ public sealed partial class OAuthTests
         await Both(token, HttpStatusCode.Unauthorized);
     }
 
-    [Fact]
-    public async Task LogoutRacesRequestsAndOnlyRevokesTheSelectedSession()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task LogoutRacesRequestsAndOnlyRevokesTheSelectedSession(bool previous, bool both)
     {
         var unaffected = await Redeem(first, await Code());
         using var finish = await Finish(await Wizard());
         var session = Cookies(finish);
+        const string current = "__Host-mcpgateway.";
+        const string legacy = "__Host-koskino.";
+        Assert.Contains(current, session);
+        Assert.DoesNotContain(legacy, session);
+        if (previous)
+            session = (both ? session + "; " : "") + session.Replace(current, legacy);
         var token = await Redeem(second, QueryHelpers.ParseQuery(finish.Headers.Location!.Query)["code"].ToString());
         await Both(token, HttpStatusCode.OK);
         var page = await Connections(session);
@@ -286,7 +295,9 @@ public sealed partial class OAuthTests
         using var logout = await Send(first, "/connections", page.Cookie, form);
         Assert.Equal(HttpStatusCode.OK, logout.StatusCode);
         Assert.Contains("Signed out", await logout.Content.ReadAsStringAsync(Ct));
-        Assert.Contains(logout.Headers.GetValues("Set-Cookie"), value => value.StartsWith("__Host-koskino.") && value.Contains("1970"));
+        var removed = logout.Headers.GetValues("Set-Cookie").Where(value => value.Contains("1970")).ToArray();
+        Assert.Equal(previous, removed.Any(value => value.StartsWith(legacy)));
+        Assert.Equal(!previous || both, removed.Any(value => value.StartsWith(current)));
         await Both(token, HttpStatusCode.Unauthorized);
         await Task.WhenAll(racing);
         await Both(unaffected, HttpStatusCode.OK);
