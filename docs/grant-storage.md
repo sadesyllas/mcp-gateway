@@ -505,6 +505,15 @@ or expiry. This lets its owner locate a retained account after the last
 fixed mapping disappears. Keep the existing precautions for ambiguous
 legacy grants. Never use a user's choice of name as proof of ownership.
 
+If interrupted, keep ingress closed. Resolve the cause and retry the
+same startup with the unchanged graph and protection keys. A failed
+migration rolls back its schema changes. If migration completed before
+interruption, the startup can still finish registering fixed names.
+The [populated upgrade test](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.ChoiceUpgrade.cs)
+checks that the earlier record shape, approvals, tool filters and
+deadlines survive this procedure. It also checks that changing a fixed
+assignment to a selectable one requires fresh consent for that mapping.
+
 Follow [offline publication](#publish-a-change) to change a selection
 policy, reserved names, creation limit or mapping. An eligibility change
 retires the portal's pending forms and sign-ins. Check `obsoleteLogins`,
