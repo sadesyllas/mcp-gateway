@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15 — Animated portal controls and interaction feedback.
-- **Next action:** Have the `spec-exec` implementer replace the top scene with native CSS and SVG interaction feedback.
-- **Blocker:** None for implementation. User walkthrough required before Tested or independent review.
-- **Verification:** Revised M15 checks not run. Earlier results and superseded export blocker recorded in [B011](DECISIONS.md).
+- **Next action:** Walk through the [35 pairs](docs/portal.md#screen-inventory) and try the controls with the user. Discuss the visuals.
+- **Blocker:** User walkthrough pending before Tested or independent review.
+- **Verification:** 568/568 unfiltered, packaged HTTPS, native feedback and refreshed gallery checks passed.
 
 ## Tracking
 
@@ -39,7 +39,7 @@
 | M12 | Replica resilience and capacity | ✅ | ✅ | ✅ |
 | M13 | Docker and OpenShift delivery | ✅ | ✅ | ✅ |
 | M14 | Client and operator acceptance | ✅ | ✅ | ✅ |
-| M15 | Animated portal controls and interaction feedback | ⬜ | ⬜ | ⬜ |
+| M15 | Animated portal controls and interaction feedback | ✅ | ⬜ | ⬜ |
 | M15a | Cloudflare portal and MCPGateway local names | ⬜ | ⬜ | ⬜ |
 | M15b | User-managed named connections | ⬜ | ⬜ | ⬜ |
 | M16 | Illustrated README, operator runbook and source documentation | ⬜ | ⬜ | ⬜ |
