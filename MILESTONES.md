@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15b — User-managed named connections.
-- **Next action:** Complete full-suite, packaged HTTPS and walkthrough verification.
+- **Next action:** Reviewer: review M15b with spec-review.
 - **Blocker:** None.
-- **Verification:** Focused legacy ownership, recovery, choice browser and PostgreSQL race tests passed.
+- **Verification:** Passed 595/595 unfiltered, packaged HTTPS, 51 walkthrough pairs, 9 schema and 21 profile tests, Release build, format, packages and links.
 
 ## Tracking
 
@@ -41,7 +41,7 @@
 | M14 | Client and operator acceptance | ✅ | ✅ | ✅ |
 | M15 | Animated portal controls and interaction feedback | ✅ | ✅ | ✅ |
 | M15a | Cloudflare portal and MCPGateway local names | ✅ | ✅ | ✅ |
-| M15b | User-managed named connections | ⬜ | ⬜ | ⬜ |
+| M15b | User-managed named connections | ✅ | ✅ | ⬜ |
 | M15c | Direct application names, access review and safe redeployment | ⬜ | ⬜ | ⬜ |
 | M15d | Optional HTTP hooks for tool calls | ⬜ | ⬜ | ⬜ |
 | M15e | Final configuration schema and examples | ⬜ | ⬜ | ⬜ |
