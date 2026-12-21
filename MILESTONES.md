@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15a — Cloudflare portal and MCPGateway local names.
-- **Next action:** Implementer to fix [R73–R76](REVIEW.md#m15a--cloudflare-portal-and-mcpgateway-local-names), then request independent re-review.
-- **Blocker:** M15a review findings remain open.
-- **Verification:** Release, format, six replica cases, 30 Python tests, editor, OpenShift and 39 walkthrough pairs passed. Rollback logout and installation selection failed independent checks. [Supervised verification](docs/cloudflare.md#supervised-verification-on-2026-12-21) covers both new names.
+- **Next action:** Reviewer: re-review M15a and [R73–R76](REVIEW.md#m15a--cloudflare-portal-and-mcpgateway-local-names) with spec-review.
+- **Blocker:** None.
+- **Verification:** Release, format, 584 solution tests, 31 Python tests, 8 schema checks, [both cutover and rollback paths](docs/rename.md#local-address-verification), Colima delivery, OpenShift and 39 walkthrough pairs passed. [Supervised evidence](docs/cloudflare.md#supervised-verification-on-2026-12-21) applies to the unchanged host and live flow.
 
 ## Tracking
 
@@ -40,7 +40,7 @@
 | M13 | Docker and OpenShift delivery | ✅ | ✅ | ✅ |
 | M14 | Client and operator acceptance | ✅ | ✅ | ✅ |
 | M15 | Animated portal controls and interaction feedback | ✅ | ✅ | ✅ |
-| M15a | Cloudflare portal and MCPGateway local names | ⬜ | ⬜ | ⬜ |
+| M15a | Cloudflare portal and MCPGateway local names | ✅ | ✅ | ⬜ |
 | M15b | User-managed named connections | ⬜ | ⬜ | ⬜ |
 | M15c | Direct application names, access review and safe redeployment | ⬜ | ⬜ | ⬜ |
 | M15d | Optional HTTP hooks for tool calls | ⬜ | ⬜ | ⬜ |
