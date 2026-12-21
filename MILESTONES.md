@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15 — Animated portal screens with custom Rive artwork.
-- **Next action:** Implement the screens, source illustrations, runtime and independent checks under `spec-exec`.
-- **Blocker:** [B011](DECISIONS.md) blocks local .riv export and verification of shipped motion.
-- **Verification:** Rive CLI 1.12.0 local export requirements checked. Portal checks pending.
+- **Next action:** Walk through the [35 screen pairs](docs/portal.md#screen-inventory) with the user before marking Tested or starting review.
+- **Blocker:** [B011](DECISIONS.md) blocks authorized Rive export and verification of shipped motion. User walkthrough pending.
+- **Verification:** 568/568 unfiltered, packaged HTTPS with local JS/WASM, static views and nine CLI motion previews passed. No exported `.riv` yet.
 
 ## Tracking
 
