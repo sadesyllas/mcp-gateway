@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15 — Animated portal controls and interaction feedback.
-- **Next action:** Reviewer to review M15 independently with `spec-review`.
-- **Blocker:** None.
-- **Verification:** At `93ffcf9`, Release build, formatting, package audits, 574 unfiltered tests, packaged HTTPS, 14 preview checks and 38 desktop and mobile examples passed. The user approved the [selected screens](docs/portal.md#screen-inventory) and interactive walkthrough.
+- **Next action:** `spec-exec` to fix [R68–R72](REVIEW.md#m15--animated-portal-controls-and-interaction-feedback), retest M15 and request independent re-review.
+- **Blocker:** Open M15 findings.
+- **Verification:** At `504ac22`, independent Release build, format and 81 focused tests passed. Additional two-replica and walkthrough checks reproduced R68–R72. The user approved the [selected screens](docs/portal.md#screen-inventory) and interactive walkthrough.
 
 ## Tracking
 

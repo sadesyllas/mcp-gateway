@@ -1,11 +1,11 @@
 # REVIEW — open and resolved findings
 
-> **Open findings** None.
+> **Open findings** [R68–R72 in M15](#m15--animated-portal-controls-and-interaction-feedback).
 > The thirty-five resolved findings remain under [D040](DECISIONS.md), including [R58](#m11f--browser-transaction-isolation), closed as an accepted limitation.
 
-**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `a7bd022`, M11g through `45f68be`, M12 through `3326617`, M13 through `6776494`, M14 through `46c8679`
+**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `a7bd022`, M11g through `45f68be`, M12 through `3326617`, M13 through `6776494`, M14 through `46c8679`, M15 through `504ac22`
 **Reviewer:** Codex
-**Date:** 2026-12-20
+**Date:** 2026-12-21
 
 ## M10 — Refresh and recovery
 
@@ -312,3 +312,45 @@
 - **Problem:** The storage guide referenced a retired Bash array. Reusing it excluded the stalled connection and four shared registration cases from the grant check.
 - **Resolution:** Matched the five [standalone commands](docs/grant-storage.md#verification) to the fresh-shell runs and the independent unfiltered suite. Grant, cleanup, refresh, isolation and deadline checks passed 57, 18, 66, 23 and 23 cases respectively. The grant check included all five affected cases and the isolation check included the stall. The README runs all 555 tests without filters.
 - **Status:** resolved
+
+## M15 — Animated portal controls and interaction feedback
+
+### R68 — A delayed result shows the previous account’s dashboard
+
+- **Severity:** major
+- **Where:** `src/Libraries/MCPGateway.OAuth/ConnectionsPage.cs:187–209`, `BackendWizard.cs:61–76`, `InteractionStore.cs:170–180`
+- **Problem:** Rechecking the original POST’s cookie cannot detect an intervening account switch. In two tabs sharing a browser across two replicas, A disconnected and provider revocation paused. A direct application requested access for A during the pause. The second tab signed in as B and showed no requests. After revocation returned, the first tab displayed A’s client identity, newly requested application and selection form. These data were absent from the original page.
+- **Resolution:** Enforce [D086](DECISIONS.md) through dashboard publication. Repeat this account switch and verify a standalone result without prior-user details or new forms. Preserve the completed removal, single provider attempt and the dashboard for a still-authorized visit. Keep independent tabs and browsers usable.
+- **Status:** open
+
+### R69 — The deleted grant’s deadline can suppress an authorized dashboard
+
+- **Severity:** minor
+- **Where:** `src/Libraries/MCPGateway.OAuth/InteractionStore.cs:38–58,170–180`, `ConnectionsPage.cs:187–209`
+- **Problem:** The request-scoped `commitBefore` carries a completed removal’s grant deadline into the separate transaction that publishes the dashboard. With a five-minute storage TTL, disconnect at 298 seconds returned a dashboard on immediate provider acceptance. Four seconds of simulated provider latency yielded only the standalone result, omitting the affected connection and clients. Both disconnects committed, the ten-minute management visit was still valid and the database was healthy.
+- **Resolution:** Scope the applicable deadlines to each transaction. Verify that crossing the former grant deadline after commit still shows the authorized refreshed dashboard with the provider outcome. Retain the original visit and caller limits, rollback on pre-commit expiry and standalone results after loss of authority.
+- **Status:** open
+
+### R70 — The empty dashboard sends users back to a consumed return
+
+- **Severity:** major
+- **Where:** `src/Libraries/MCPGateway.OAuth/ConnectionsPage.cs:145–146`, [portal checks](docs/portal.md#repeat-the-browser-checks)
+- **Problem:** “List tools in your app, then refresh” leads to a failed sign-in return. After a successful direct list, refreshing the dashboard returned HTTP 400 and zero choices on both `/signin-entra/<portal>` and `/entra/resume`. A fresh visit to `/connections` returned HTTP 200 and one choice. Refreshing a result dashboard can also resubmit a consumed POST.
+- **Resolution:** Direct users to a fresh GET of the stable Connections page. Verify that following the guidance reveals the pending application on both return paths and after a management result, with replay still rejected. Update affected captures and guidance.
+- **Status:** open
+
+### R71 — First connection omits the effect on pending sign-ins
+
+- **Severity:** major
+- **Where:** `src/Libraries/MCPGateway.OAuth/ConnectionView.cs:63,221–239,263–295`, `docs/interactive.md` under Connect backends
+- **Problem:** With no saved grant and attempts pending on two portals, the visible prompt says only that an attempt is pending and **Allow and connect** opens provider sign-in. The affected clients are inside collapsed **Manage connection**. Even there the wizard omits the effect of this primary choice. A successful first sign-in cancelled both outstanding attempts and the earlier return received HTTP 400.
+- **Resolution:** Explain the cancellation scope and identify affected pending clients and portals before this decision. Keep the existing grant behavior. Check the visible warning and actual outcomes across replicas for successful connection and for leaving the pending attempts alone. Align the guide and walkthrough.
+- **Status:** open
+
+### R72 — Walkthrough transitions can show another provider and incorrect outcomes
+
+- **Severity:** major
+- **Where:** Local `portal-tour/journey.html:118–146,183–208,240–396`, [walkthrough checks](docs/portal.md#repeat-the-browser-checks)
+- **Problem:** At both 1280 and 390 pixels, starting at 30, replacing, finishing, redeeming the code and confirming the direct application showed **Review search/default** alongside Cloudflare’s destination, scopes and tools. From 01, skipping twice and finishing said both grants were ready despite two disconnected cards. Disconnecting the pending-only attempt at 21 reported unavailable revocation despite having no credential to revoke. After a confirmed direct review, **Manage connections** still offered the consumed selection before a new listing.
+- **Resolution:** Keep identities, effects, captions and pending requests consistent with the chosen path and real portal responses. Verify these transitions end to end on desktop and mobile in addition to loading every individual example. Refresh affected captures and navigation after the portal fixes.
+- **Status:** open
