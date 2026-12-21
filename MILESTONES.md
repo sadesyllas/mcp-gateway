@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15a — Cloudflare portal and MCPGateway local names.
-- **Next action:** Reviewer: review M15a with spec-review.
-- **Blocker:** None.
-- **Verification:** Release, format, 584 solution tests, 8 schema checks, 30 Python tests, Colima delivery, upgrade, OpenShift rendering and all 39 walkthrough pairs passed. [Supervised verification](docs/cloudflare.md#supervised-verification-on-2026-12-21) passed on both new names.
+- **Next action:** Have spec-exec fix [R73–R76](REVIEW.md#m15a--cloudflare-portal-and-mcpgateway-local-names), then request independent re-review.
+- **Blocker:** M15a review findings remain open.
+- **Verification:** Release, format, six replica cases, 30 Python tests, editor, OpenShift and 39 walkthrough pairs passed. Rollback logout and installation selection failed independent checks. [Supervised verification](docs/cloudflare.md#supervised-verification-on-2026-12-21) covers both new names.
 
 ## Tracking
 

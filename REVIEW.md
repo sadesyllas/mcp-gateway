@@ -1,9 +1,9 @@
 # REVIEW — open and resolved findings
 
-> **Open findings** None.
+> **Open findings** [M15a R73–R76](#m15a--cloudflare-portal-and-mcpgateway-local-names).
 > The forty resolved findings remain under [D040](DECISIONS.md), including [R58](#m11f--browser-transaction-isolation), closed as an accepted limitation.
 
-**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `a7bd022`, M11g through `45f68be`, M12 through `3326617`, M13 through `6776494`, M14 through `46c8679`, M15 through `4dcf9a0`
+**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `a7bd022`, M11g through `45f68be`, M12 through `3326617`, M13 through `6776494`, M14 through `46c8679`, M15 through `4dcf9a0`, M15a through `e38ee4c`
 **Reviewer:** Codex
 **Date:** 2026-12-21
 
@@ -354,3 +354,37 @@
 - **Problem:** At both 1280 and 390 pixels, starting at 30, replacing, finishing, redeeming the code and confirming the direct application showed **Review search/default** alongside Cloudflare’s destination, scopes and tools. From 01, skipping twice and finishing said both grants were ready despite two disconnected cards. Disconnecting the pending-only attempt at 21 reported unavailable revocation despite having no credential to revoke. After a confirmed direct review, **Manage connections** still offered the consumed selection before a new listing.
 - **Resolution:** Checked all 39 examples at 1280 and 390 pixels and replayed the affected paths at both widths. Direct review after replacement retained the search destination, tools, prefix and scopes. Skipping both connections showed zero saved. Pending-only disconnect reported no credential to revoke. Direct selection returned only after listing again and reopening Connections.
 - **Status:** resolved
+
+## M15a — Cloudflare portal and MCPGateway local names
+
+### R73 — The documented binary rollback hides live sessions from sign-out
+
+- **Severity:** major
+- **Where:** `docs/local-https.md:239–251`, `docs/rename.md:34–49`, `src/Libraries/MCPGateway.OAuth/ConnectionsPage.cs:22–50`, `tests/MCPGateway.Portal.Host.Tests/OAuthTests.SharedReturn.cs:183–253`
+- **Problem:** Rollback directs operators to the prior release. On two replicas of `93a95ff` with an unchanged origin, a synthetic session appeared for sign-out with the old prefix. Changing only that cookie's name to the current `__Host-mcpgateway.` prefix left the session usable on both replicas but removed its sign-out action after fresh authentication. The rollback test changes the graph while retaining the current binary and checks only the renamed portal.
+- **Resolution:** Give operators a tested rollback path that retains logout on unchanged bindings, including sessions issued after the upgrade. Distinguish reverting the graph from downgrading the binary and identify incompatible versions. Exercise both cookie generations on an unchanged portal alongside the renamed one and verify cross-replica logout after rollback without reviving retired access.
+- **Status:** open
+
+### R74 — Private overrides check the wrong installation for conflicting folders
+
+- **Severity:** major
+- **Where:** `scripts/local_profile.py:30–52,85–96`, `docs/rename.md:60–66,136–141`
+- **Problem:** With both default roots present, explicit `MCPGATEWAY_LOCAL_DIR` and `MCPGATEWAY_TLS_DIR` can select the private deployment and TLS under `~/.mcpgateway`. Without a home override, the conflict check still examines `~/.mcpkoskino`. In a synthetic home with both controlled folders in the selected root, validation and private drain reached the Docker stub. Adding the matching home override stopped both. With the conflict only in the unselected root, validation of the clean installation failed.
+- **Resolution:** Check the effective installation consistently before operations. Test both root choices with each supported override spelling and with and without a matching home override. Require rejection before changes for a conflicting selected installation and preserve independent operation of an unambiguous one.
+- **Status:** open
+
+### R75 — Cutover steps restart competing tunnels before verification
+
+- **Severity:** major
+- **Where:** `docs/local-https.md:161–165,191–216,229–235,300–308,458–465`, `scripts/local_https.py:241–268`
+- **Problem:** The linked private publication commands end with `up --deployment` before the required primary check. The next steps start the controlled project on the same loopback port 18443. After draining it and starting private, the linked Mac instructions again say to start controlled first. With only a retained private installation, the staged TLS root can also differ from the original `$controlled` used for startup and trust.
+- **Resolution:** Make the sequence executable for both retained projects and for private-only installations. End offline publication at recheck, confirm each primary before startup, use one tunnel at a time and explicitly select the installation holding the tested leaf for Mac integration. Rehearse the documented order with synthetic profiles, including a separate TLS override and simulated trust.
+- **Status:** open
+
+### R76 — The client guide attributes earlier live results to the current return
+
+- **Severity:** minor
+- **Where:** `docs/client-verification.md:126–127,161–188`, `docs/cloudflare.md:267–321`
+- **Problem:** The client guide calls the 2026-12-20 checks evidence for the current shared return. Those Python and CLI checks used the former local addresses. Only the separate 2026-12-21 Python trial verified the new names.
+- **Resolution:** Link current-origin evidence to the new supervised trial. Keep the dated compatibility results clearly associated with the previous origins, including the limits of the CLI evidence.
+- **Status:** open
