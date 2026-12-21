@@ -362,8 +362,10 @@ differ. A prefix changes tool names only.
   [management page](#connections-and-sign-out).
 
 Changes take effect as you make them. You can finish with none, some or all
-of the connections. Review the summary and choose **Finish** to return a
-code to the portal client, then list tools again. Direct clients can relist
+of the connections. In the [final review](portal.md#what-moves), check
+the client, portal and connections you approved or kept. Choose **Finish**
+to return a code to the portal client. Once the client redeems the code,
+list tools again. Direct clients can relist
 as soon as they complete their choices. Cancelling login issues no portal
 code. If the client stops waiting, cancel and restart from the client.
 Tabs can advance independently on different connections. Restart after

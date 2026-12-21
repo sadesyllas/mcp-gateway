@@ -96,6 +96,40 @@ internal static class ConnectionView
             """;
     }
 
+    private const string Arrow = """
+        <svg aria-hidden="true" width="72" height="18" viewBox="0 0 72 18" fill="none" stroke="currentColor" stroke-width="2">
+        <circle cx="5" cy="9" r="4"/><path d="M9 9H69M62 2l7 7-7 7"/>
+        <path class="pulse" d="M9 9H68" stroke-width="6" opacity="0" stroke-linecap="round"/>
+        </svg>
+        """;
+
+    internal static string Review(PortalDefinition portal, InteractionStore.Pending pending)
+    {
+        var steps = pending.Review ?? [];
+        var branches = string.Concat(steps.Where(s => s.Approved).Select(s => $"""
+            <li>{Arrow}<div class="node"><strong><bdi>{Encode(s.Name)}</bdi></strong>
+            <span>{Encode(s.Message)}</span></div></li>
+            """));
+        var destinations = branches.Length == 0 ? "" : $"""
+            <ul aria-label="Connections approved or kept during this login">{branches}</ul>
+            """;
+        var other = pending.Step == 0 ? "No backends will be connected." :
+            steps.Length == 0 ? pending.Summary :
+            string.Join('\n', steps.Where(s => !s.Approved).Select(s => $"{s.Name} — {s.Message}"));
+        return $"""
+            <div class="review" role="status">
+            <h3>Access requested for this login</h3>
+            <div class="route">
+            <div class="node"><span>Client</span> <strong><bdi>{Encode(pending.ClientId!)}</bdi></strong></div>
+            {Arrow}
+            <div class="node"><span>Portal</span> <strong><bdi>{Encode(portal.Origin.Authority)}</bdi></strong></div>
+            {destinations}
+            </div>
+            {Summary(other)}
+            </div>
+            """;
+    }
+
     private static string Consent(InteractionStore.Pending pending, BackendDefinition backend, GrantSnapshot? current)
     {
         var approve = current == null ? """<button name="action" value="connect">Allow and connect</button>""" :
@@ -108,10 +142,7 @@ internal static class ConnectionView
         return $"""
             <div class="decision">
             <h3 class="flow"><bdi>{Client(pending)}</bdi>
-            <svg aria-hidden="true" width="72" height="18" viewBox="0 0 72 18" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="5" cy="9" r="4"/><path d="M9 9H69M62 2l7 7-7 7"/>
-            <path class="pulse" d="M9 9H68" stroke-width="6" opacity="0" stroke-linecap="round"/>
-            </svg>
+            {Arrow}
             <bdi>{Key(backend)}</bdi></h3>
             <p>Only allow a client you recognize. {effect}</p>
             <div class="actions">{approve}{skip}</div>

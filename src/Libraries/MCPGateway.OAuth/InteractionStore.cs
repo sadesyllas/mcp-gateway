@@ -14,7 +14,7 @@ internal sealed partial class InteractionStore(OAuthStore store, IDataProtection
 {
     internal sealed record Pending(string Query, string? ClientId, DateTimeOffset Deadline, CallerContext? Caller = null,
         string? Session = null, CallerContext? Direct = null, BackendWizard.Selection? Selection = null,
-        DateTimeOffset Started = default, int Step = 0, string Summary = "")
+        DateTimeOffset Started = default, int Step = 0, string Summary = "", BackendWizard.ReviewStep[]? Review = null)
     {
         internal bool Management => ClientId == null && Direct == null;
 

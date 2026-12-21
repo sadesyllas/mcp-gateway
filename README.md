@@ -34,7 +34,9 @@ from backend accounts. For example, `cloudflare/default` and
 `cloudflare/work` have independent approvals even at one destination.
 Check the account and prefix before acting. The pages work without
 JavaScript. Focus the proposed access control to highlight the link
-between the client and connection. Removal controls highlight their
+between the client and connection. At final review, focus **Finish**
+to trace the request through the portal to the connections approved
+or kept during this login. Removal controls highlight their
 scope. These cues use native CSS and SVG and stay static with reduced
 motion. Focusing a control never submits a choice.
 

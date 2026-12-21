@@ -123,6 +123,35 @@ public sealed partial class OAuthTests
         Assert.Equal("none", await pulse.EvaluateAsync<string>("el => getComputedStyle(el).animationName"));
         await page.Locator("button[value=connect]").ClickAsync();
         await Screen(page, "03-summary", "cloudflare/work");
+        Assert.Equal([Client, Host, "cloudflare/default", "cloudflare/work"],
+            await page.Locator(".route bdi").AllTextContentsAsync());
+        Assert.Contains("must redeem", await page.InnerTextAsync("main"));
+        Assert.Equal(3, await pulse.CountAsync());
+        var finish = page.Locator("button[value=finish]");
+        await Feedback(pulse.First, "strokeDashoffset", () => finish.HoverAsync());
+        await page.Mouse.MoveAsync(0, 0);
+        await page.SetViewportSizeAsync(320, 844);
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        Assert.True(await page.Locator(".route").EvaluateAsync<bool>("""
+            el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth &&
+                [...el.querySelectorAll('.node')].every(node => node.scrollWidth <= node.clientWidth + 1)
+            """));
+        await page.EvaluateAsync("document.documentElement.style.fontSize = ''");
+        await page.SetViewportSizeAsync(390, 844);
+        await page.Keyboard.PressAsync("Tab");
+        await page.Keyboard.PressAsync("Tab");
+        Assert.True(await finish.EvaluateAsync<bool>("el => el.matches(':focus-visible')"));
+        await page.WaitForFunctionAsync("""
+            () => [...document.querySelectorAll('.route li .pulse')].every(el =>
+                parseFloat(getComputedStyle(el).strokeDashoffset) < 0)
+            """);
+        await page.Keyboard.PressAsync("Tab");
+        Assert.Empty(await page.Locator(".route").EvaluateAsync<string[]>(
+            "el => el.getAnimations({subtree:true}).map(a => a.animationName)"));
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
+        await finish.HoverAsync();
+        Assert.Equal(0, await page.EvaluateAsync<int>("document.getAnimations().length"));
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
         await page.Locator("button[value=finish]").ClickAsync();
         await page.WaitForURLAsync(WebRedirect + "?*");
         var code = QueryHelpers.ParseQuery(new Uri(page.Url).Query)["code"].ToString();
@@ -175,6 +204,8 @@ public sealed partial class OAuthTests
         oauth.Fault = "down";
         await page.Locator("button[value=connect]").ClickAsync();
         await Screen(page, "11-mixed", "Provider unavailable");
+        Assert.Equal("cloudflare/default", await page.Locator(".route li bdi").InnerTextAsync());
+        Assert.Contains("cloudflare/work", await page.Locator(".summary").InnerTextAsync());
         await OpenReview(page);
         await page.Locator("button[value=cancel]").ClickAsync();
         await Screen(page, "12-cancel", "Login cancelled");
@@ -225,6 +256,7 @@ public sealed partial class OAuthTests
         await OpenReview(page);
         if (mode == "reduced")
             await Screen(page, "14-zero", "No backends will be connected");
+        Assert.Equal([Client, Host], await page.Locator(".route bdi").AllTextContentsAsync());
         Assert.Equal(0, await page.Locator("script, canvas, video").CountAsync());
         if (mode == "reduced")
         {
@@ -367,6 +399,7 @@ public sealed partial class OAuthTests
         await OpenReview(page);
         await page.Locator("button[value=connect]").ClickAsync();
         await Screen(page, "23-declined", "Connection declined");
+        Assert.Equal(0, await page.Locator(".route li").CountAsync());
         Assert.Equal(0, oauth.Exchanges);
         await Replace(SearchGrant(left));
         var west = ImpactWest(right);
@@ -376,10 +409,12 @@ public sealed partial class OAuthTests
         await Screen(page, "30-shared", "west.example.org");
         await page.Locator("button[value=connect]").ClickAsync();
         await Screen(page, "31-refused", "Connection declined");
+        Assert.Equal(0, await page.Locator(".route li").CountAsync());
         oauth.Deny = false;
         await OpenReview(page);
         await page.Locator("button[value=connect]").ClickAsync();
         await Screen(page, "35-replaced", "search/default");
+        Assert.Equal("search/default", await page.Locator(".route li bdi").InnerTextAsync());
         Assert.False((await west.ReadAsync(Ct))!.Approved);
     }
 

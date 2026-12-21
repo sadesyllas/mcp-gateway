@@ -70,6 +70,25 @@ dd { margin: 0 }
 .flow bdi { min-width: 0 }
 .flow svg { flex: none; color: var(--accent) }
 .pulse { opacity: 1; stroke: #172749; stroke-dasharray: 10 80; stroke-dashoffset: 14 }
+.review { border-radius: .85rem; background: var(--tint); padding: 1rem; margin-bottom: 1.25rem }
+.review h3 { font-size: 1rem; margin-bottom: .65rem }
+.review .summary { border-top: 1px solid #c5d2f3; border-radius: 0; padding: .8rem 0 0; margin: .65rem 0 0; line-height: 1.5 }
+.route, .route li { display: grid; align-items: center }
+.route { grid-template-columns: 1fr 3.5rem 2fr }
+.route:has(ul) { grid-template-columns: .75fr 3rem 2.25fr 2fr }
+.route svg { width: 100%; color: var(--accent) }
+.route .pulse { stroke-width: 9; stroke-dasharray: 15 80; stroke-dashoffset: 19 }
+.node { border: 1px solid #b9c9f2; border-radius: .7rem; background: white; padding: .6rem min(.8rem, 1.8vw); color: var(--ink) }
+.node span { display: block; color: var(--accent); font-size: .9rem; font-weight: 620 }
+.route ul { position: relative; list-style: none; padding: 0 0 0 1rem; margin: 0 }
+.route li { grid-template-columns: 2rem 1fr; position: relative; padding: .25rem 0 }
+.route li span { color: #006963 }
+/* The rail joins any number of results without relying on fixed text heights. */
+.route ul::before, .route li::before { content: ""; position: absolute; background: var(--accent) }
+.route ul::before { left: 0; width: 1rem; height: 1px; top: 50% }
+.route li::before { left: 0; width: 1px; top: 0; bottom: 0 }
+.route li:first-child::before { top: 50% }
+.route li:last-child::before { bottom: 50% }
 .decision, .summary { background: var(--tint) }
 .decision { margin-bottom: 1rem }
 .decision p { margin: .55rem 0 .8rem }
@@ -100,6 +119,15 @@ input { accent-color: var(--accent); height: 20px; width: 20px; flex: none; marg
     .effect { gap: .85rem }
     .flow { flex-direction: column; align-items: start; gap: .25rem }
     .flow svg { transform: rotate(90deg); height: 2.8rem; width: 2.8rem }
+    .route, .route:has(ul) { grid-template-columns: minmax(0,1fr) }
+    .authorization, .authorization section, .review { padding-inline: min(1rem, 5vw) }
+    .node { padding-inline: min(.8rem, 4vw) }
+    .route > svg { transform: rotate(90deg); height: min(2rem, 10vw); width: min(2rem, 10vw) }
+    .route ul { padding-left: min(1rem, 5vw) }
+    .route ul::before { display: none }
+    .route li:first-child::before { top: 0 }
+    .route li { grid-template-columns: min(2rem, 10vw) 1fr; padding: .55rem 0 0 }
+    .route li:last-child::before { bottom: calc(50% - .275rem) }
 }
 @media (max-width: 35rem) {
     header { gap: .5rem; padding-block: 1rem }
@@ -128,9 +156,10 @@ label:has(input:checked) { border-color: var(--accent); background: var(--tint) 
         animation: highlight .42s ease-out;
     }
     :is(button, .button, label):active { transform: scale(.98) }
-    .decision:has(.actions button:first-child:is(:hover, :focus-visible, :active)) .pulse {
-        animation: trace .62s ease-in-out;
+    :is(.decision, .authorization section):has(.actions button:first-child:is(:hover, :focus-visible, :active)) .pulse {
+        animation: trace .62s ease-in-out var(--delay, 0s);
     }
+    .route li .pulse { --delay: .24s }
     .effect:has(button:is(:hover, :focus-visible, :active)) strong {
         animation: scope .62s ease-out;
     }

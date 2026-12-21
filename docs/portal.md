@@ -49,6 +49,15 @@ tap a pending direct application to see its selection and focus cue.
 Only select applications you recognize. Pressing a submit button can
 take effect immediately.
 
+On **Authorize MCPGateway**, focus **Finish** to trace the request from
+the client through the portal. Each branch shows a connection approved
+or kept during this login. Other results appear separately. For example,
+a refused replacement leaves earlier permissions unchanged. If no backend
+was approved or kept, the path ends at the portal. The summary records
+the steps you completed. It cannot predict later changes in another tab.
+Finish sends a code to the client, which must redeem it for session access.
+Cancel leaves the diagram still and preserves completed changes.
+
 Control highlights run once and end in under a second. Focus rings and
 checked radio buttons remain visible. Set your system to reduce motion
 for a static interface. All decisions use text and native HTML forms.

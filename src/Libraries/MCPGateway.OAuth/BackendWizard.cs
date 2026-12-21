@@ -26,6 +26,10 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
         internal bool Approved => Approval.HasValue;
     }
 
+    // Presentation only. These describe decisions at each step, never authority
+    // to use a grant or evidence that the client has redeemed a code.
+    internal sealed record ReviewStep(string Name, string Message, bool Approved);
+
     private const string PrincipalCookie = "__Host-portal-user";
     private const string Complete = "/connections/complete/";
     private const string Failure = "Provider unavailable. No permissions changed. Restart authorization to try again.";
@@ -307,7 +311,7 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
         if (removed?.Credentials is { } tokens)
             summary += await provider.RevokeAsync(portal, backend, tokens)
                 ? " Provider accepted revocation." : " Provider revocation unavailable. Check access at the provider.";
-        await AdvanceAsync(http, portal, pending, summary);
+        await AdvanceAsync(http, portal, pending, summary, approved: action is "keep" or "approve");
     }
 
     private async Task ReceiptAsync(HttpContext http, PortalDefinition portal)
@@ -325,7 +329,7 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
                 Selected(portal, finished) is { } previous && Open(portal, previous, finished) != null)
             {
                 http.Response.Cookies.Delete("__Host-result." + handle, Cookie(finished.Deadline));
-                await AdvanceAsync(http, portal, finished, result);
+                await AdvanceAsync(http, portal, finished, result, approved: finished.Selection.Completed.HasValue);
             }
         }
     }
@@ -484,9 +488,11 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
         await AdvanceAsync(http, portal, pending, Failure, error is InvalidDataException or JsonException ? 400 : 200);
     }
 
-    private async Task AdvanceAsync(HttpContext http, PortalDefinition portal, Pending pending, string result, int status = 200)
+    private async Task AdvanceAsync(HttpContext http, PortalDefinition portal, Pending pending, string result,
+        int status = 200, bool approved = false)
     {
-        var summary = $"{pending.Summary}\n{pending.Selection!.Backend}/{pending.Selection.Connection} — {result}".Trim();
+        var name = $"{pending.Selection!.Backend}/{pending.Selection.Connection}";
+        var summary = $"{pending.Summary}\n{name} — {result}".Trim();
         if (pending.Management)
         {
             await RenderAsync(http, Step.Updated, "Backend connections", "Access updated",
@@ -494,10 +500,14 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
             return;
         }
         var next = pending with { Step = pending.Step + 1, Selection = null, Summary = summary };
+        // Keep the text receipt for older replicas. Never infer approvals
+        // from its wording if a previous step had no structured result.
+        if (pending.Direct == null && (pending.Review?.Length ?? 0) == pending.Step)
+            next = next with { Review = [.. pending.Review ?? [], new(name, result, approved)] };
         if (Steps(portal).ElementAtOrDefault(next.Step) != null)
             await ShowAsync(http, portal, next, status);
         else if (pending.Direct == null)
-            await EntraSignIn.FinishPageAsync(http, portal, next, summary + " List tools again after finishing.", status);
+            await EntraSignIn.FinishPageAsync(http, portal, next, status);
         else
             await RenderAsync(http, Step.Direct, "Direct application", "Review complete",
                 $"<section><h2>{Client(pending)}</h2>{Summary(summary)}<p>List tools again in your client.</p>{Manage}</section>", status);

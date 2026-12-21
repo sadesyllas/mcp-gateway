@@ -166,11 +166,11 @@ internal static class EntraSignIn
             await http.RequestServices.GetRequiredService<ConnectionsPage>().ShowAsync(http, portal, pending);
             return;
         }
-        await FinishPageAsync(http, portal, pending, "No backends will be connected.");
+        await FinishPageAsync(http, portal, pending);
     }
 
     internal static async Task FinishPageAsync(HttpContext http, PortalDefinition portal, InteractionStore.Pending pending,
-        string summary, int status = 200)
+        int status = 200)
     {
         http.Response.StatusCode = status;
         var csrf = await http.RequestServices.GetRequiredService<InteractionStore>()
@@ -178,9 +178,9 @@ internal static class EntraSignIn
         await PortalPage.RenderAsync(http, PortalPage.Step.Authorization, "Final review", "Authorize MCPGateway", $"""
             <section>
             <h2>Allow <bdi>{HtmlEncoder.Default.Encode(pending.ClientId!)}</bdi> to access this portal?</h2>
-            <p>Finish gives this client a portal session with <code>{OAuthProxy.Scope}</code> access.
-            Return to your client after finishing.</p>
-            {PortalPage.Summary(summary)}
+            <p>Finish sends a code. The client must redeem it for a portal session with <code>{OAuthProxy.Scope}</code> access.</p>
+            {ConnectionView.Review(portal, pending)}
+            <p>Return to your client after finishing. List tools again to see what’s available.</p>
             <p>If your client stopped waiting, cancel and restart login in the client.
             Cancelling keeps changes you’ve already made. You can manage this session later at <a href="/connections">Connections</a>.</p>
             <form method="post" action="/finish">

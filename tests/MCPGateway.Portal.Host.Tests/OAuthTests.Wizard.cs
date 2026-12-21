@@ -153,6 +153,9 @@ public sealed partial class OAuthTests
             }
             var finish = tab.GetByRole(AriaRole.Button, new() { Name = "Finish" });
             await finish.WaitForAsync();
+            Assert.Equal(client, await tab.Locator(".route bdi").First.InnerTextAsync());
+            Assert.Equal(new Uri(origin).Authority, await tab.Locator(".route bdi").Nth(1).InnerTextAsync());
+            Assert.Equal(actions.Count(a => a is "connect" or "approve" or "keep"), await tab.Locator(".route li").CountAsync());
             if (actions.Contains("fail"))
                 Assert.Contains("Provider unavailable", await tab.InnerTextAsync("main"));
             Assert.DoesNotContain("seeded-", await tab.ContentAsync());
