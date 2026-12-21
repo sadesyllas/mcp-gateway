@@ -198,3 +198,43 @@ test('portal mappings share structural constraints and loader-only graph checks'
         .replace('"backend":"issues"', '"backend":"issues","backend":"search"'));
     validate('duplicate mapping field', false, graph, /duplicate property/);
 });
+
+test('selectable mappings require explicit eligibility, compatible OAuth and a creation limit', t => {
+    const { graph, validate } = fixture(t);
+    const local = join(graph, 'local');
+    const portal = 'portals/cloudflare-mcp.json';
+    const backend = 'backends/issues.json';
+    const source = file => json(join(graph, 'selectable', file));
+    const write = (file, value, structural = true) => {
+        checkSchema(file, value, structural);
+        writeFileSync(join(local, file), JSON.stringify(value));
+    };
+    write(portal, source(portal));
+    write(backend, source(backend));
+    validate('selectable', true, local);
+    for (const limit of [undefined, 0, -1, 1.5, 2147483648]) {
+        write(backend, { ...source(backend), maxUserConnections: limit }, limit === undefined);
+        validate('creation needs a positive cap', false, local);
+    }
+    write(backend, source(backend));
+    const [first, second] = source(portal).backends;
+    for (const choice of [{}, { allNames:true }, { id:'a' }, { id:'a', allNames:false },
+        { id:'a', names:[] }, { id:'a', names:['bad name'] }, { id:'a', names:['a'], allNames:true }]) {
+        write(portal, { ...source(portal), backends:[{...first, choice}] }, false);
+        validate('invalid choice', false, local);
+    }
+    write(portal, { ...source(portal), backends:[{ ...first, connection:'work' }] }, false);
+    validate('fixed and selectable', false, local);
+    for (const other of [{...second, choice:first.choice}, {...second, prefix:'issue'}]) {
+        write(portal, { ...source(portal), backends:[first, other] });
+        validate('duplicate ID or prefix', false, local);
+    }
+    write(portal, { ...source(portal), oauth:undefined });
+    validate('no interactive portal', false, local);
+    write(portal, source(portal));
+    const auth = { mode:'fixedHeaders', headers:[{name:'X-Workspace', value:'public'}] };
+    for (const maxUserConnections of [undefined, 1]) {
+        write(backend, { ...source(backend), auth, maxUserConnections }, maxUserConnections === undefined);
+        validate('header mode', false, local);
+    }
+});

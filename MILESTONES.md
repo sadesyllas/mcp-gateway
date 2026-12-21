@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15b — User-managed named connections.
-- **Next action:** Implement M15b with `spec-exec`.
+- **Next action:** Implement the M15b grant store, wizard and tool selection.
 - **Blocker:** None.
-- **Verification:** M15a passed independent review at `5154be3`. [R73–R76](REVIEW.md#m15a--cloudflare-portal-and-mcpgateway-local-names) resolved. Rechecked rollback, profile selection, deployment, all 39 walkthrough pairs and [supervised evidence](docs/cloudflare.md#supervised-verification-on-2026-12-21).
+- **Verification:** Configuration Release build passed. Full M15b verification pending.
 
 ## Tracking
 

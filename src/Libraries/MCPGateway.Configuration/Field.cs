@@ -82,11 +82,14 @@ internal readonly record struct Field(JsonElement Element, string Path)
     private string Identifier(bool allowDots)
     {
         var value = Token();
-        if (value.Length > 64 || !char.IsAsciiLetterOrDigit(value[0]) ||
-            value.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '-' and not '_' && !(allowDots && c == '.')))
+        if (!IsIdentifier(value, allowDots))
             throw Error();
         return value;
     }
+
+    internal static bool IsIdentifier(string value, bool allowDots = false) =>
+        !(value.Length is 0 or > 64 || !char.IsAsciiLetterOrDigit(value[0]) ||
+            value.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '-' and not '_' && !(allowDots && c == '.')));
 
     internal bool Boolean() => Element.ValueKind switch
     {

@@ -6,6 +6,12 @@ namespace MCPGateway.Configuration;
 public sealed record BackendDefinition(string Id, string Code, Uri Endpoint, bool AllowPrivate,
     BackendAuthentication Auth, BackendDefinition.Settings Options)
 {
+    /// <summary>Explicit mapping policy. A missing policy fixes the configured connection.</summary>
+    public ConnectionChoice? Choice { get; init; }
+
+    /// <summary>Backend-wide creation cap per delegated owner across portals.</summary>
+    public int? MaxUserConnections { get; init; }
+
     /// <summary>Exact OAuth connection name. Header assignments cannot override it.</summary>
     public string Connection { get; init; } = "default";
 

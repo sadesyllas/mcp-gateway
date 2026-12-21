@@ -32,7 +32,7 @@ public static partial class ConfigurationLoader
         var credentials = new AuthenticationReader(secretDirectory);
         var backends = Definitions(directory, "backends", documents, (root, id) =>
         {
-            root.Object("version", "id", "code", "endpoint", "allowPrivate", "auth", "settings");
+            root.Object("version", "id", "code", "endpoint", "allowPrivate", "auth", "settings", "maxUserConnections");
             var code = ToolCode(root["code"]);
             if (!codes.Add(code))
                 throw root["code"].Error("ambiguous tool code");
@@ -40,7 +40,14 @@ public static partial class ConfigurationLoader
             var endpoint = Destination.Https(root["endpoint"], allowPrivate: allowPrivate);
             var settings = root["settings"];
             ValidateSettings(settings);
-            return new BackendDefinition(id, code, endpoint, allowPrivate, credentials.Read(root["auth"]), Settings(settings, shared));
+            var auth = credentials.Read(root["auth"]);
+            var limit = root["maxUserConnections"];
+            if (!limit.Missing && auth is not BackendAuthentication.OAuth)
+                throw limit.Error("only interactive OAuth backends support creation");
+            return new BackendDefinition(id, code, endpoint, allowPrivate, auth, Settings(settings, shared))
+            {
+                MaxUserConnections = limit.Missing ? null : Positive(limit)
+            };
         });
 
         var warnings = ImmutableArray.CreateBuilder<string>();
@@ -56,11 +63,14 @@ public static partial class ConfigurationLoader
             var policy = Resolve(policies, root["policy"]);
             if (policy.AnyOf.Any(rule => rule.Audiences.Any(a => !audiences.Contains(a))))
                 throw root["policy"].Error("audience filter exceeds trusted registrations");
+            var choices = new HashSet<string>();
             var assigned = new HashSet<(string Backend, string Connection)>();
             var prefixes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var ordered = root["backends"].List(item =>
             {
                 var mapping = MapBackend(item, backends);
+                if (mapping.Choice != null && (!choices.Add(mapping.Choice.Id) || root["oauth"].Missing))
+                    throw item.Error("choice requires portal OAuth and a unique ID");
                 if (!assigned.Add((mapping.Id, mapping.Connection)))
                     throw item.Error("duplicate backend assignment");
                 if (!prefixes.Add(mapping.Code))
@@ -139,9 +149,16 @@ public static partial class ConfigurationLoader
         if (item.Element.ValueKind == JsonValueKind.String)
             return Resolve(backends, item);
 
-        item.Object("backend", "connection", "prefix", "allow", "deny");
+        item.Object("backend", "choice", "connection", "prefix", "allow", "deny");
         var backend = Resolve(backends, item["backend"]);
-        if (!item["connection"].Missing)
+        if (!item["choice"].Missing)
+        {
+            if (!item["connection"].Missing)
+                throw item.Error("choose either connection or choice");
+            var choice = ConnectionChoice.Read(item["choice"], backend);
+            backend = backend with { Choice = choice, Connection = choice.Key };
+        }
+        else if (!item["connection"].Missing)
         {
             if (backend.Auth is not BackendAuthentication.OAuth)
                 throw item["connection"].Error("only interactive OAuth backends have named connections");
@@ -273,6 +290,10 @@ public static partial class ConfigurationLoader
             ? value : throw field.Error("expected a positive duration");
     }
 
+    private static int Positive(Field field, int maximum = int.MaxValue) =>
+        field.Element.ValueKind == JsonValueKind.Number && field.Element.TryGetInt32(out var value) && value > 0 && value <= maximum
+            ? value : throw field.Error($"expected an integer between 1 and {maximum}");
+
     private static BackendDefinition.Settings Settings(Field settings, Field shared)
     {
         Field Effective(string name) => settings[name].Missing ? shared[name] : settings[name];
@@ -282,8 +303,7 @@ public static partial class ConfigurationLoader
             var field = Effective(name);
             if (field.Missing)
                 return fallback;
-            return field.Element.ValueKind == JsonValueKind.Number && field.Element.TryGetInt32(out var value) && value > 0 && value <= maximum
-                ? value : throw field.Error($"expected an integer between 1 and {maximum}");
+            return Positive(field, maximum);
         }
 
         var cap = Duration(Effective("maxSessionTime"), TimeSpan.FromDays(1));

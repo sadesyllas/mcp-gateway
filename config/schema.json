@@ -19,8 +19,22 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["backend"],
+      "not": {"required": ["choice", "connection"]},
       "properties": {
         "backend": {"$ref": "#/$defs/id", "description": "Trusted ID from backends/. Use each backend and connection pair at most once per portal."},
+        "choice": {
+          "type": "object",
+          "description": "Interactive OAuth only. Let each user choose a connection for this mapping instead of a fixed assignment.",
+          "additionalProperties": false,
+          "required": ["id"],
+          "oneOf": [{"required": ["names"]}, {"required": ["allNames"]}],
+          "properties": {
+            "id": {"$ref": "#/$defs/id", "description": "Stable mapping ID unique in this portal."},
+            "names": {"type": "array", "uniqueItems": true, "minItems": 1, "items": {"$ref": "#/$defs/id"}, "description": "Exact eligible names for reuse and creation."},
+            "allNames": {"const": true, "description": "Permit all valid names for this user and backend."},
+            "allowCreate": {"type": "boolean", "default": false, "description": "Allow independent provider sign-in under a new name. Requires maxUserConnections on the backend."}
+          }
+        },
         "connection": {"$ref": "#/$defs/id", "default": "default", "description": "Interactive OAuth only. Exact name shared across portals for this backend and user. Each portal and client needs consent."},
         "prefix": {"$ref": "#/$defs/toolCode", "description": "Defaults to the backend code. Use a unique prefix within this portal, without __ or a trailing underscore."},
         "allow": {"$ref": "#/$defs/tokens", "description": "Further restrict the backend to these exact original names. Omit for no extra restriction. [] permits nothing."},
@@ -285,7 +299,10 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["version", "id", "code", "endpoint", "auth"],
+      "if": {"required": ["maxUserConnections"]},
+      "then": {"properties": {"auth": {"$ref": "#/$defs/oauth"}}},
       "properties": {
+        "maxUserConnections": {"$ref": "#/$defs/limit", "description": "Interactive OAuth only. Required for creation. Limit per owner across portals including reservations. No default."},
         "version": {"$ref": "#/$defs/version"},
         "id": {
           "$ref": "#/$defs/id",

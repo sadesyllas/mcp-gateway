@@ -441,3 +441,24 @@ named `portal-vault` authorized to read the portal's KV path.
    run the [offline commands](grant-storage.md#publish-a-change) in a one-off
    pod with the intended image, mounts and primary before scaling back up.
    Follow the [shared key and database rollout](interactive.md#shared-state-and-rollout).
+
+## Selectable connections
+
+Keep strings and `connection` for administrator-assigned names. For an
+interactive portal and OAuth backend, replace the fixed assignment with
+a [choice mapping](../config/examples/selectable/portals/cloudflare-mcp.json).
+Its `id` must stay unique in that portal even if the prefix changes.
+Require exactly one of `allNames: true` or a nonempty `names` list.
+Names are case-sensitive, 1–64 ASCII letters, digits, underscores or
+hyphens, beginning with a letter or digit. The policy covers reuse
+and creation. Prefix and tool filters still apply separately.
+
+To let users type a new name, set `choice.allowCreate` to true and
+set [maxUserConnections](../config/examples/selectable/backends/issues.json)
+on the backend to an integer from 1 through 2147483647. There is no
+default cap and creation is off by default. For a test graph, copy
+`config/examples/local` to an isolated directory and overlay the contents
+of `config/examples/selectable`. Supply the local synthetic validation
+credentials. The first mapping permits creation, the second only reuse
+of work and default. Each name can serve only one mapping per portal and
+owner. A fixed name is reserved across portals.

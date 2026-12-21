@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "id": "cloudflare-mcp",
+  "hosts": [
+    "cloudflare-mcp.mcpgateway.test"
+  ],
+  "origin": "https://cloudflare-mcp.mcpgateway.test",
+  "apiAudiences": [
+    "55555555-5555-4555-8555-555555555555"
+  ],
+  "policy": "local",
+  "backends": [
+    {
+      "backend": "issues",
+      "choice": {
+        "id": "workspace",
+        "allNames": true,
+        "allowCreate": true
+      }
+    },
+    {
+      "backend": "issues",
+      "prefix": "office",
+      "choice": {
+        "id": "office",
+        "names": [
+          "work",
+          "default"
+        ]
+      }
+    }
+  ],
+  "oauth": {
+    "clientId": "44444444-4444-4444-8444-444444444444",
+    "clientSecret": "proxy_secret",
+    "audience": "55555555-5555-4555-8555-555555555555",
+    "applicationIdUri": "api://55555555-5555-4555-8555-555555555555",
+    "scopes": [
+      "mcp.access"
+    ],
+    "clients": [
+      {
+        "id": "cli",
+        "registration": "preRegistered",
+        "redirectUris": [
+          "http://127.0.0.1/return"
+        ]
+      }
+    ]
+  }
+}
