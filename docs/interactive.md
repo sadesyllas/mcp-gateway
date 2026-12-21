@@ -310,6 +310,20 @@ Local removal stands even if revocation fails or is unsupported. Check
 the provider separately for remaining access or to sign out globally.
 An in-flight call may finish. List tools again to update your client.
 
+After either action on **Your connections**, check the confirmation
+above the refreshed dashboard. It identifies the connection, the clients
+in the scope you confirmed and any provider revocation result. The cards
+below show current access. An attempt can expire or a client can lose
+access between review and submission. A later change can also appear on
+the dashboard.
+
+The page uses new one-use forms within the original visit's deadline.
+Reloading the submitted form cannot repeat a removal. If the visit ends
+or the dashboard cannot be refreshed, a separate result still confirms
+the change without showing account details or forms. Reopen Connections
+to check access. A removal during a client authorization continues that
+wizard instead.
+
 For direct delegated access, first discover or list tools. Use the canonical
 connections link in the server instructions. A pending request lasts at most
 ten minutes or until the direct token expires, whichever comes first.

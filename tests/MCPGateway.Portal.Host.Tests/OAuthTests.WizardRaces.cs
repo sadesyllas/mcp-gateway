@@ -176,6 +176,9 @@ public sealed partial class OAuthTests
             var result = await management.Content.ReadAsStringAsync(Ct);
             Assert.Equal(HttpStatusCode.OK, management.StatusCode);
             Assert.Contains("Disconnected locally", result);
+            Assert.Contains("Authorize MCPGateway", result);
+            Assert.DoesNotContain("Your connections", result);
+            Assert.DoesNotContain("Access updated", result);
             Assert.DoesNotContain("seeded-", result);
             if (endpoint == RevokeEndpoint)
             {

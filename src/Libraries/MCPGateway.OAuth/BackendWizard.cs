@@ -17,7 +17,7 @@ using static MCPGateway.OAuth.InteractionStore;
 namespace MCPGateway.OAuth;
 
 internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth provider, IGrantStore grants,
-    IDataProtectionProvider protection, TimeProvider time, OAuthStore database, ProviderHandoff handoff)
+    IDataProtectionProvider protection, TimeProvider time, OAuthStore database, ProviderHandoff handoff, ConnectionsPage connections)
 {
     internal sealed record Selection(string Backend, string Connection, string Binding, Guid? Generation, Guid? Approval,
         IReadOnlyList<ConnectionStatus.Access> Displayed, Guid? Version, BackendOAuth.Provider? Provider = null,
@@ -114,7 +114,7 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
         http.Response.Cookies.Delete(PrincipalCookie, Cookie(pending.Deadline));
 
     // Management visits can inspect or remove a shared grant, never authorize a client.
-    internal async Task<string> ManagementAsync(HttpContext http, PortalDefinition portal, Pending pending)
+    internal async Task<string> ManagementAsync(HttpContext http, PortalDefinition portal, Pending pending, List<Form>? forms)
     {
         var body = new System.Text.StringBuilder("""
             <h2 class=division>Backend connections</h2>
@@ -122,11 +122,12 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
             Different names can use the same provider account. Available tools depend on that account.</p>
             """);
         foreach (var backend in Steps(portal))
-            body.Append(await ControlsAsync(http, portal, backend, pending));
+            body.Append(await ControlsAsync(http, portal, backend, pending, forms));
         return body.ToString();
     }
 
-    private async Task<string> ControlsAsync(HttpContext http, PortalDefinition portal, BackendDefinition backend, Pending pending)
+    private async Task<string> ControlsAsync(HttpContext http, PortalDefinition portal, BackendDefinition backend, Pending pending,
+        List<Form>? forms = null)
     {
         var grant = Open(portal, backend, pending) ?? throw new InvalidDataException();
         ConnectionStatus status;
@@ -148,7 +149,7 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
         var csrf = await interactions.IssueFormAsync(http, portal, "backend", pending with
         {
             Selection = new(backend.Id, backend.Connection, Binding(backend), current?.Generation, current?.Approval, status.Portals, current?.Version)
-        });
+        }, forms);
         return $"""
             {details}
             <form method="post" action="/connections/backend">
@@ -315,6 +316,13 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
         if (removed?.Credentials is { } tokens)
             summary += await provider.RevokeAsync(portal, backend, tokens)
                 ? " Provider accepted revocation." : " Provider revocation unavailable. Check access at the provider.";
+        else if (removed != null)
+            summary += " No saved credential to revoke.";
+        if (pending.Management)
+        {
+            await connections.ResultAsync(http, portal, pending, summary, removed != null);
+            return;
+        }
         await AdvanceAsync(http, portal, pending, summary, approved: action is "keep" or "approve");
     }
 
@@ -497,12 +505,6 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
     {
         var name = $"{pending.Selection!.Backend}/{pending.Selection.Connection}";
         var summary = $"{pending.Summary}\n{name} — {result}".Trim();
-        if (pending.Management)
-        {
-            await RenderAsync(http, Step.Updated, "Backend connections", "Access updated",
-                $"<section>{Summary(summary)}{Manage}</section>");
-            return;
-        }
         var next = pending with { Step = pending.Step + 1, Selection = null, Summary = summary };
         // Keep the text receipt for older replicas. Never infer approvals
         // from its wording if a previous step had no structured result.

@@ -277,6 +277,14 @@ opens. The expired row grants no access and starts no session or backend
 login. Existing sessions, grants and permissions stay unchanged. The
 callback remains consumed. Start a fresh sign-in.
 
+After a management removal commits, the portal can show a refreshed
+[dashboard](portal.md#screen-inventory). The original visit still governs
+the user, portal and expiry. Each grant read releases its lock independently.
+The portal dates new one-use forms from the refreshed view so the removal
+cutoff still blocks the old forms. A separate transaction stages the new
+forms and rechecks the original visit against logout and expiry after the
+last write. Failure discards the dashboard and leaves the removal intact.
+
 With a [shared callback origin](interactive.md#shared-backend-return),
 Connect stores the original login deadline in the protected handoff.
 It includes any shorter lifetime of the existing grant. Each later request

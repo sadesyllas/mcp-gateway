@@ -264,7 +264,7 @@ public sealed partial class OAuthTests
         await east.Locator("button[value=disconnect]").ClickAsync();
         await east.GetByText("accepted revocation", new() { Exact = false }).WaitForAsync();
         if (configured && advertised)
-            await Screen(east, "32-accepted", "Provider accepted revocation");
+            await DashboardResult(east, "32-accepted", "search/default", "Provider accepted revocation");
         Assert.Equal(Rotated, Assert.Single(oauth.Revoked));
         Assert.Equal(configured ? 0 : 1, oauth.Registrations);
         Assert.Equal(1L, await Sql("SELECT count(*) FROM backend_auth.named_grants"));

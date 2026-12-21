@@ -54,7 +54,7 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
     }
 
     private async Task AppendSessionsAsync(HttpContext http, PortalDefinition portal, InteractionStore.Pending pending,
-        StringBuilder body)
+        StringBuilder body, List<InteractionStore.Form>? forms)
     {
         var sessions = http.Request.Cookies.Keys.Select(key => Read(http, portal, key, pending.Caller!.Identity))
             .OfType<Session>().ToDictionary(session => session.Subject);
@@ -86,7 +86,7 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
             var client = Encode(group.Key);
             foreach (var item in group)
             {
-                var csrf = await interactions.IssueFormAsync(http, portal, "connections", pending with { Session = item.Session.Subject });
+                var csrf = await interactions.IssueFormAsync(http, portal, "connections", pending with { Session = item.Session.Subject }, forms);
                 var label = ++position == 1 ? "newest" : $"session {position}";
                 var state = item.SignedIn
                     ? $"""<strong><bdi>{client}</bdi></strong> <span class="badge">active</span>"""
@@ -106,7 +106,8 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
         }
     }
 
-    internal async Task ShowAsync(HttpContext http, PortalDefinition portal, InteractionStore.Pending pending)
+    private async Task<(Step Stage, string Body)> DashboardAsync(HttpContext http, PortalDefinition portal,
+        InteractionStore.Pending pending, List<InteractionStore.Form>? forms)
     {
         var user = pending.Caller!.Identity;
         var body = new StringBuilder();
@@ -114,7 +115,7 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
         if (degraded)
             body.Append("<p class=notice>This replica recently had trouble listing tools for this portal. Some tools may be missing. Try listing again.</p>");
         var sessions = new StringBuilder();
-        await AppendSessionsAsync(http, portal, pending, sessions);
+        await AppendSessionsAsync(http, portal, pending, sessions, forms);
         body.Append("<div class=overview><section><h2>Portal sessions</h2>");
         if (sessions.Length == 0)
             body.Append("<p>No active or pending sessions in this browser.</p>");
@@ -127,7 +128,7 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
         var clients = await requests.FindAsync(portal, user, http.RequestAborted);
         if (clients.Count > 0)
         {
-            var csrf = await interactions.IssueFormAsync(http, portal, "connections", pending);
+            var csrf = await interactions.IssueFormAsync(http, portal, "connections", pending, forms);
             body.Append($"""
                 <form method="post" action="/connections">
                 <input type="hidden" name="csrf" value="{csrf}">
@@ -145,11 +146,67 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
             body.Append("<p>No pending direct clients. List tools in your app, then refresh.</p>");
         body.Append("</section></div>");
         if (BackendWizard.Enabled(portal))
-            body.Append(await http.RequestServices.GetRequiredService<BackendWizard>().ManagementAsync(http, portal, pending));
+            body.Append(await http.RequestServices.GetRequiredService<BackendWizard>().ManagementAsync(http, portal, pending, forms));
         else
             body.Append("<section><h2>Backend connections</h2><p>No backends are connected.</p></section>");
         var stage = degraded ? Step.Recovery : clients.Count > 0 ? Step.Selection : Step.Dashboard;
-        await RenderAsync(http, stage, "Access overview", "Your connections", body.ToString(), form: true);
+        return (stage, body.ToString());
+    }
+
+    internal async Task ShowAsync(HttpContext http, PortalDefinition portal, InteractionStore.Pending pending)
+    {
+        var (stage, body) = await DashboardAsync(http, portal, pending, null);
+        await RenderAsync(http, stage, "Access overview", "Your connections", body, form: true);
+    }
+
+    // The change already committed. A failed refresh must not turn it into
+    // a failed action or reveal the previous user's dashboard.
+    internal async Task ResultAsync(HttpContext http, PortalDefinition portal, InteractionStore.Pending pending,
+        string result, bool global)
+    {
+        try
+        {
+            var updated = await RefreshAsync(http, portal, pending);
+            if (updated != null)
+            {
+                var notice = ConnectionView.Confirmation(portal, pending.Selection!, result, global);
+                await RenderAsync(http, updated.Value.Stage, "Access overview", "Your connections",
+                    notice + updated.Value.Body, form: true);
+                return;
+            }
+        }
+        catch (Exception ex) when (!http.Response.HasStarted && !http.RequestAborted.IsCancellationRequested &&
+            (OAuthStore.IsUnavailable(ex) || ex is InvalidDataException or CryptographicException or JsonException or InvalidOperationException))
+        {
+            // Only the standalone confirmation below is safe to show.
+        }
+        await RenderAsync(http, Step.Updated, "Backend connections", "Access updated",
+            $"<section>{Summary(result)}<p>Reopen Connections to check current access.</p>{Manage}</section>");
+    }
+
+    private async Task<(Step Stage, string Body)?> RefreshAsync(HttpContext http, PortalDefinition portal,
+        InteractionStore.Pending pending)
+    {
+        var wizard = http.RequestServices.GetRequiredService<BackendWizard>();
+        var ct = http.RequestAborted;
+        // The submitted selection was fenced by its own removal. The original
+        // management visit is still subject to the portal logout cutoff.
+        var visit = pending with { Selection = null };
+        if (!visit.Management || visit.Session != null || visit.Caller is not { OAuthClientId: null } caller ||
+            !wizard.Matches(http, portal, caller) || !PortalSession.MatchesBrowser(caller, portal, time.GetUtcNow()) ||
+            !PortalAccess.Evaluate(portal, caller).Allowed || !await interactions.CurrentAsync(portal, visit, ct))
+            return null;
+
+        // Date fresh confirmations from this read, never extend the visit.
+        var limit = visit.Started + OAuthProxy.InteractionLifetime;
+        var snapshot = visit with
+        {
+            Started = await interactions.NowAsync(ct),
+            Deadline = visit.Deadline < limit ? visit.Deadline : limit
+        };
+        var forms = new List<InteractionStore.Form>();
+        var dashboard = await DashboardAsync(http, portal, snapshot, forms);
+        return await interactions.PublishDashboardAsync(http, portal, visit, forms) ? dashboard : null;
     }
 
     internal async Task SubmitAsync(HttpContext http, PortalDefinition portal, IFormCollection form)

@@ -131,20 +131,53 @@ internal sealed partial class InteractionStore(OAuthStore store, IDataProtection
 
     // Bind each one-use POST to both the hidden value on that form and its own
     // secure browser cookie. Tabs may complete in any order, including across replicas.
-    internal async Task<string> IssueFormAsync(HttpContext http, PortalDefinition portal, string stage, Pending pending)
+    internal sealed class Form(string stage, Pending pending)
     {
-        var csrf = RandomValue();
-        var browser = RandomValue();
-        await SaveAsync(portal, stage, csrf + browser, pending, http.RequestAborted);
-        http.Response.Cookies.Append(FormCookie(stage, csrf), browser, new CookieOptions
+        internal string Csrf { get; } = RandomValue();
+        private string Browser { get; } = RandomValue();
+
+        internal Task SaveAsync(InteractionStore store, PortalDefinition portal, CancellationToken ct) =>
+            store.SaveAsync(portal, stage, Csrf + Browser, pending, ct);
+
+        internal void Publish(HttpContext http) =>
+            http.Response.Cookies.Append(FormCookie(stage, Csrf), Browser, new CookieOptions
+            {
+                Path = "/",
+                Secure = true,
+                HttpOnly = true,
+                SameSite = SameSiteMode.Strict,
+                Expires = pending.Deadline
+            });
+    }
+
+    internal async Task<string> IssueFormAsync(HttpContext http, PortalDefinition portal, string stage, Pending pending,
+        List<Form>? dashboard = null)
+    {
+        var form = new Form(stage, pending);
+        if (dashboard != null)
+            dashboard.Add(form);
+        else
         {
-            Path = "/",
-            Secure = true,
-            HttpOnly = true,
-            SameSite = SameSiteMode.Strict,
-            Expires = pending.Deadline
-        });
-        return csrf;
+            await form.SaveAsync(this, portal, http.RequestAborted);
+            form.Publish(http);
+        }
+        return form.Csrf;
+    }
+
+    // Each dashboard grant read releases its lock independently. Only the new
+    // forms share a transaction. Check the original visit after the last write
+    // so a logout or expiry during rendering leaves no usable form or cookie.
+    internal async Task<bool> PublishDashboardAsync(HttpContext http, PortalDefinition portal, Pending visit, List<Form> forms)
+    {
+        var ct = http.RequestAborted;
+        await using var tx = await store.Database.BeginTransactionAsync(ct);
+        foreach (var form in forms)
+            await form.SaveAsync(this, portal, ct);
+        if (!await CurrentAsync(portal, visit, ct) || !await TryCommitAsync(visit, ct))
+            return false;
+        foreach (var form in forms)
+            form.Publish(http);
+        return true;
     }
 
     internal async Task<Pending?> TakeFormAsync(HttpContext http, PortalDefinition portal, string stage,

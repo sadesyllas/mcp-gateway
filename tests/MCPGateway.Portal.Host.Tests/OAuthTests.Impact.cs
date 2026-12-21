@@ -59,6 +59,8 @@ public sealed partial class OAuthTests
         using var rejected = await RemoveFromPage(pair.A, old, action);
         Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
         Assert.Contains("Restart login", await rejected.Content.ReadAsStringAsync(Ct));
+        Assert.DoesNotContain("Your connections", await rejected.Content.ReadAsStringAsync(Ct));
+        Assert.DoesNotContain("<form", await rejected.Content.ReadAsStringAsync(Ct));
         Assert.Empty(pair.Provider.Revoked);
         Assert.True((await added.ReadAsync(Ct))!.Approved);
         Assert.True((await pair.Grant.ReadAsync(Ct))!.Approved);
@@ -70,15 +72,89 @@ public sealed partial class OAuthTests
             Assert.True(await west.ApproveAsync(generation, Ct));
         using var accepted = await RemoveFromPage(pair.B, fresh, action);
         Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        var html = await accepted.Content.ReadAsStringAsync(Ct);
+        Assert.Contains("Your connections", html);
+        var notice = html.Split("class=overview").First();
+        Assert.Contains(action == "remove-portal" ? "entra:" + Proxy : "west.example.org", notice);
+        using var replay = await RemoveFromPage(pair.A, fresh, action);
+        Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
+        Assert.DoesNotContain("<form", await replay.Content.ReadAsStringAsync(Ct));
         Assert.True((await work.ReadAsync(Ct))!.Approved);
         if (action == "remove-portal")
         {
+            Assert.DoesNotContain("west.example.org", notice);
+            Assert.Contains("west.example.org</strong><bdi>Approved", html);
             Assert.False((await direct.ReadAsync(Ct))!.Approved);
             Assert.False((await pair.Grant.ReadAsync(Ct))!.Approved);
             Assert.True((await west.ReadAsync(Ct))!.Approved);
+            // A new one-use form is bound to the dashboard's current scope.
+            Assert.NotEqual(Field(fresh.Html), Field(html));
+            using var next = await RemoveFromPage(pair.A, (fresh.Cookies + "; " + Cookies(accepted), html), "disconnect");
+            Assert.Equal(HttpStatusCode.OK, next.StatusCode);
+            Assert.Null(await west.ReadAsync(Ct));
         }
         else
             Assert.Null(await west.ReadAsync(Ct));
+    }
+
+    [Theory]
+    [InlineData("logout")]
+    [InlineData("expiry")]
+    [InlineData("unavailable")]
+    public async Task ImpactCompletedDisconnectWithholdsDashboardAfterRevocationWait(string change)
+    {
+        await using var pair = new RefreshPair(this);
+        pair.Provider.Revocation = RevokeEndpoint;
+        await pair.StartAsync();
+        var page = await ManageAsync(pair.A, pair.B, pair.Session);
+        pair.Provider.Revoke = async ct =>
+        {
+            Assert.Null(await pair.Grant.ReadAsync(ct));
+            if (change == "logout")
+            {
+                using var logout = await SignOut(pair.B, page);
+                Assert.Equal(HttpStatusCode.OK, logout.StatusCode);
+            }
+            else if (change == "expiry")
+                pair.Clock.Advance(601);
+            else
+                await Sql("""ALTER TABLE "Interactions" RENAME TO inaccessible""");
+            return new(HttpStatusCode.OK);
+        };
+        using var result = await RemoveFromPage(pair.A, page, "disconnect");
+        Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+        var html = await result.Content.ReadAsStringAsync(Ct);
+        Assert.Contains("Disconnected locally", html);
+        Assert.Contains("Provider accepted revocation", html);
+        foreach (var hidden in new[] { "Your connections", "search/default", "oauth:", "Portal sessions", "<form" })
+            Assert.DoesNotContain(hidden, html);
+        Assert.Empty(Cookies(result));
+        Assert.Null(await pair.Grant.ReadAsync(Ct));
+        Assert.Single(pair.Provider.Revoked);
+    }
+
+    [Fact]
+    public async Task ImpactExpiryAtDashboardPublicationRollsBackFormsOnly()
+    {
+        await using var pair = new RefreshPair(this);
+        await pair.StartAsync();
+        var page = await ManageAsync(pair.A, pair.B, pair.Session);
+        const string forms = """SELECT count(*) FROM "Interactions" WHERE "Payload" <> ''""";
+        var before = (long)(await Sql(forms))!;
+        await using var barrier = await BlockBrowserWrite(false);
+        var pending = RemoveFromPage(pair.A, page, "remove-portal");
+        await WaitForGrantLocksAsync(1);
+        Assert.False((await pair.Grant.ReadAsync(Ct))!.Approved);
+        pair.Clock.Advance(601);
+        await barrier.RollbackAsync(Ct);
+        using var response = await pending;
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var html = await response.Content.ReadAsStringAsync(Ct);
+        Assert.Contains("Access removed for all clients", html);
+        Assert.DoesNotContain("Your connections", html);
+        Assert.DoesNotContain("<form", html);
+        Assert.Empty(Cookies(response));
+        Assert.Equal(before - 1, await Sql(forms));
     }
 
     [Theory]
@@ -177,6 +253,11 @@ public sealed partial class OAuthTests
             Assert.Contains("oauth:" + Proxy + "</bdi><bdi>Sign-in pending for oauth:" + Proxy, replacement.Html);
             using var removed = await RemoveFromPage(a, replacement, "disconnect");
             Assert.Equal(HttpStatusCode.OK, removed.StatusCode);
+            var result = await removed.Content.ReadAsStringAsync(Ct);
+            Assert.Contains("west.example.org", result);
+            Assert.Contains("oauth:" + Proxy, result);
+            Assert.DoesNotContain("Sign-in pending", result);
+            Assert.False((await west.InspectAsync(Ct))!.LoginPending);
             Assert.Null(await west.ReadAsync(Ct));
         }
         Assert.Contains("Withdraw", receiver.Raw);

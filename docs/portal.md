@@ -34,21 +34,26 @@ session leaves backend connections in place.
 
 ## Screen inventory
 
-The numbers identify reproducible browser captures. Several paths render
-the same step. External provider prompts and the client's return page
-belong to those applications.
+The 35 numbered examples show variations of five designs. Each user
+sees only the steps and outcomes that apply to their visit. External
+provider prompts and the client's return page belong to those applications.
 
-| Route and action | Screen and interaction | Captures |
+| Design | Route and action | Captures |
 |---|---|---|
-| Open `/connections`, then complete Entra sign-in | Dashboard with sessions before and after redemption, or no sessions. Select a direct application with a radio control, then confirm to continue. | 04, 05, 08, 15, 27, 33 |
-| Inspect a named backend on the overview | Inspect the connection, account, requested and granted scopes, pending sign-in, approval and expiry details. A warning identifies a degraded catalog. Unavailable grants have no controls. | 08, 16, 17, 19–21, 24, 25, 34 |
-| Start at `/authorize`, return through `/signin-entra` or its configured suffix and, for shared returns, `/entra/resume`. Direct applications start by posting selection to `/connections`. | Review access for the verified client. Numbered steps alternate teal and violet link icons. Focus the primary action to trace the proposed access. Connect, reuse, keep, skip, withdraw or replace as offered. | 01, 02, 06, 09, 30 |
-| Submit `/connections/backend`, follow provider navigation when needed, then arrive at `/connections/complete/<receipt>` | Next step or final review. Shared backend returns pass through `/backend/resume`. A declined or failed attempt is included in the result. | 02, 03, 11, 23, 31, 35 |
-| Complete direct selection or the last direct backend step | Direct application receipt with a return arrow. List tools again in the client. | 07, 29 |
-| Review the proxy request with zero or more backends, then post `/finish` | A shield identifies the final review. Finish returns the authorization code to the registered client. Cancel follows the existing OAuth response. | 03, 11, 14, 23, 31, 35 |
-| Cancel a backend step or submit a management action to `/connections/backend` | Separate receipts for cancellation, local removal, accepted provider revocation or unavailable revocation. Completed changes remain. | 10, 12, 26, 28, 32 |
-| Sign out by posting to `/connections` | The exit icon and session receipt identify the completed sign-out. | 13 |
-| Encounter an expired or stale form or a failed return where recovery is rendered | Start again. The portal can link to Connections. The dedicated callback origin instructs the user to restart in the client. | 18, 22 |
+| Authorization wizard | Return from `/authorize` through `/signin-entra` or its configured suffix and, for shared returns, `/entra/resume`. A direct application starts by confirming selection at `/connections`. Review each backend and submit a choice to `/connections/backend`. | 01, 02, 06, 09, 30 |
+| Authorization summary | After the last choice or a provider return via `/connections/complete/<receipt>`, review proxy access and submit Finish or Cancel to `/finish`. Shared backend returns pass through `/backend/resume`. Includes both connections, partial success, zero backends, refusal and replacement. | 03, 11, 14, 23, 31, 35 |
+| Authorization summary | Complete direct review, or confirm selection on a portal without backend steps. List tools again in the client. | 07, 29 |
+| Connections dashboard | Open `/connections` and complete Entra sign-in. Check pending or active sessions, choose a direct application and compare named connections. Includes empty and signed-out states. | 04, 05, 08, 15, 27, 33 |
+| Connections dashboard | Check refresh, expiry, a pending sign-in, degraded listing or unavailable grant information. Inspect long account labels and enlarged text. | 16, 17, 19–21, 24, 25, 34 |
+| Action result on the connections dashboard | Submit removal or disconnect to `/connections/backend`. Review the confirmation and the refreshed cards. Provider revocation is unavailable on 10 and 26 and accepted on 32. Portal removal keeps the connection on 28. | 10, 26, 28, 32 |
+| Action result | A completed removal outlives the authorized dashboard visit (10b). Cancel login at `/connections/backend` (12) or sign out at `/connections` (13). These results stand alone. | 10b, 12, 13 |
+| Recovery | Restart after a stale form or failed return. The portal can link to Connections. The dedicated callback origin instructs the user to restart in the client. | 18, 22 |
+
+The dashboard confirmation stays below the page title and above the
+sessions and application choices. Read the named status and the clients
+in the confirmed scope. Compare the updated connection with other names.
+If only the [standalone result](interactive.md#connections-and-sign-out)
+is available, reopen Connections to check current access.
 
 Redirect-only setup, challenge, confirmation, provider and protocol
 responses remain redirects or status responses. The gateway adds no page
@@ -119,7 +124,10 @@ scope and the two separate Cloudflare connections. Exercise cancellation,
 relisting, sharing, stale forms, changed approvals, mixed results,
 revocation and sign-out across replicas.
 
-For a walkthrough, compare each pair against the table above. Use
+Compare all automated captures with the table above, including the
+standalone variant on 10. For individual discussion, use 01–11, 18 and
+30. After feedback, try each journey end to end on desktop and mobile,
+including informational states reached with separate scenario controls. Use
 synthetic fixtures only. On 01 and 02 compare the primary control with
 Skip. On 05 select a direct application. On 06 and 09 expand **Manage
 connection** and compare the affected clients with the overview on 08.

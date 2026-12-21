@@ -90,10 +90,39 @@ internal static class ConnectionView
             """;
     }
 
+    private static IEnumerable<string> Clients(ConnectionStatus.Access entry) =>
+        entry.Approvals.Keys.Union(entry.PendingClients, StringComparer.Ordinal);
+
     private static string Affected(ConnectionStatus.Access? entry)
     {
-        var count = entry == null ? 0 : entry.Approvals.Keys.Union(entry.PendingClients, StringComparer.Ordinal).Count();
+        var count = entry == null ? 0 : Clients(entry).Count();
         return count == 1 ? "one client" : $"{count} clients";
+    }
+
+    internal static string Confirmation(PortalDefinition portal, BackendWizard.Selection selection, string result, bool global)
+    {
+        // The confirmed scope is an upper bound. An approval or attempt may
+        // already have ended between opening the form and submitting it.
+        var reviewed = string.Concat(selection.Displayed
+            .Where(p => (global || p.Authority == portal.Origin.Authority) && (p.Approvals.Count != 0 || p.Pending))
+            .Select(p =>
+            {
+                var clients = Clients(p).Order(StringComparer.Ordinal).Select(id => $"<bdi>{Encode(id)}</bdi>");
+                return $"<li><strong>{Encode(p.Authority)}</strong> · {string.Join(", ", clients)}</li>";
+            }));
+        var scope = reviewed.Length == 0 ? "" : $"""
+            <div class="reviewed"><strong>Clients in the confirmed scope</strong><ul>{reviewed}</ul></div>
+            """;
+        var impact = global
+            ? "Approvals and pending sign-ins ended on every portal. Other named connections are unchanged."
+            : "Pending sign-ins here were cancelled. The saved connection and access on other portals are unchanged.";
+        return $"""
+            <div class="confirmation" role="status" aria-labelledby="outcome">
+            <h2 id="outcome"><bdi>{Encode(selection.Backend)}/{Encode(selection.Connection)}</bdi> · Access updated</h2>
+            <p>{Encode(result)} {impact}</p>
+            {scope}
+            </div>
+            """;
     }
 
     private static string Impact(ConnectionStatus status)

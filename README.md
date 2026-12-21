@@ -22,6 +22,9 @@ across portals or end one portal session. Review the approved clients and
 pending sign-ins listed for each portal. If another client gains access or
 starts signing in before removal or replacement finishes, reopen the page to
 confirm the updated impact. Each tab has independent one-use forms.
+After a removal on **Your connections**, read the confirmation above
+the updated dashboard. If the visit has expired, the result appears
+alone. Reopen Connections to check current access.
 [Keep and Finish](docs/grant-storage.md#concurrent-browser-actions) can
 proceed while a different named connection is waiting. Keep checks existing
 consent and cannot restore withdrawn access. If a backend action expires

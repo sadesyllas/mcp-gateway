@@ -50,6 +50,23 @@ public sealed partial class OAuthTests
         return response!;
     }
 
+    private static async Task DashboardResult(IPage page, string state, string name, string outcome, bool retained = false)
+    {
+        await Screen(page, state, outcome);
+        Assert.Equal("Your connections", await page.InnerTextAsync("h1"));
+        var notice = page.GetByRole(AriaRole.Status, new() { Name = name + " · Access updated", Exact = true });
+        Assert.True(await notice.IsVisibleAsync());
+        var confirmation = await notice.InnerTextAsync();
+        Assert.Contains(outcome, confirmation);
+        Assert.Contains(retained ? "on this portal" : "on every portal", confirmation);
+        Assert.Contains("oauth:cli", confirmation);
+        Assert.Contains(Host, confirmation);
+        var card = page.Locator("section.connection").Filter(new() { HasText = name });
+        Assert.Equal(retained ? "Connected." : "Disconnected.", await card.Locator(".badge").InnerTextAsync());
+        Assert.Equal(retained, await card.Locator("button[value=disconnect]").IsVisibleAsync());
+        Assert.Equal(0, await card.Locator(".impact").CountAsync());
+    }
+
     // Sample the computed pixels' inputs during a real interaction, then
     // require a return to the resting state without moving focus away.
     private static async Task Feedback(ILocator target, string property, Func<Task> interact)
@@ -229,7 +246,9 @@ public sealed partial class OAuthTests
         var disconnect = page.GetByRole(AriaRole.Button, new() { Name = "Disconnect all clients from cloudflare/work globally" });
         await Feedback(page.Locator(".danger strong").Last, "backgroundColor", () => disconnect.HoverAsync());
         await disconnect.ClickAsync();
-        await Screen(page, "10-disconnect", "Provider revocation unavailable");
+        await DashboardResult(page, "10-disconnect", "cloudflare/work", "Provider revocation unavailable");
+        Assert.Equal("Approved · oauth:cli", await page.Locator(".impact li bdi").InnerTextAsync());
+        Assert.DoesNotContain("cloudflare/default", await page.InnerTextAsync(".confirmation"));
         Assert.Equal(2, (await WireBackend.SendAsync(b, reference))["result"]!["tools"]!.AsArray().Count);
         await OpenReview(page);
         await page.Locator("button[value=keep]").ClickAsync();
@@ -248,7 +267,7 @@ public sealed partial class OAuthTests
         await page.GotoAsync(Origin + "connections");
         await Screen(page, "27-retained", "No active or pending sessions");
         await page.GetByRole(AriaRole.Button, new() { Name = "Remove portal access for cloudflare/default" }).ClickAsync();
-        await Screen(page, "28-remove", "Access removed for all clients");
+        await DashboardResult(page, "28-remove", "cloudflare/default", "Access removed for all clients", retained: true);
         Assert.Contains(assets, asset => asset.Url == Origin + "art/portal.css");
         foreach (var asset in assets)
         {
@@ -320,6 +339,31 @@ public sealed partial class OAuthTests
             await page.GetByRole(AriaRole.Button, new() { Name = "Confirm selection" }).ClickAsync();
             await Screen(page, "29-direct-empty", "Selection confirmed");
         }
+    }
+
+    [Fact]
+    public async Task PortalArtKeepsOnlyTheCompletedResultWhenManagementExpires()
+    {
+        await using var pair = new RefreshPair(this);
+        pair.Provider.Revocation = RevokeEndpoint;
+        await pair.StartAsync();
+        pair.Provider.Revoke = _ =>
+        {
+            pair.Clock.Advance(601);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        };
+        await using var ingress = await AlternatingIngress(pair.A, pair.B);
+        await using var endpoints = await BrowserEndpoints(pair.Provider);
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await Browser(playwright, ingress, endpoints);
+        var page = await browser.NewPageAsync(new() { IgnoreHTTPSErrors = true });
+        await page.GotoAsync(Origin + "connections");
+        await page.Locator("button[value=disconnect]").ClickAsync();
+        await Screen(page, "10b-private", "Provider revocation unavailable");
+        Assert.Equal("Access updated", await page.InnerTextAsync("h1"));
+        Assert.DoesNotContain("search/default", await page.InnerTextAsync("main"));
+        Assert.Equal(0, await page.Locator("form").CountAsync());
+        Assert.Single(pair.Provider.Revoked);
     }
 
     [Fact]
@@ -480,6 +524,7 @@ public sealed partial class OAuthTests
         Assert.True(await page.Locator("details dl").IsVisibleAsync());
         Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
         await page.Locator("button[value=disconnect]").ClickAsync();
-        await Screen(page, "26-revocation", "Provider revocation unavailable");
+        await DashboardResult(page, "26-revocation", "search/default", "Provider revocation unavailable");
+        Assert.DoesNotContain(label, await page.InnerTextAsync("main"));
     }
 }
