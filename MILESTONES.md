@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15 — Animated portal controls and interaction feedback.
-- **Next action:** Show the updated Finish diagram on 03 and continue discussing the [remaining screens](docs/portal.md#screen-inventory) with the user.
+- **Next action:** Discuss the condensed overview on 04 and continue the [screen walkthrough](docs/portal.md#screen-inventory) with the user.
 - **Blocker:** Complete the user walkthrough and rerun checks before Tested or independent review.
-- **Verification:** Focused browser and gallery checks passed. Unfiltered and packaged HTTPS reruns pending after feedback.
+- **Verification:** 26 focused checks, 9 preview checks and gallery validation passed. Unfiltered and packaged HTTPS reruns pending after feedback.
 
 ## Tracking
 
