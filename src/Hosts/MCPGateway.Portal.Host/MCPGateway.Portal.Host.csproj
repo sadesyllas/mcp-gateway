@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <ItemGroup>
-    <EmbeddedResource Include="Assets/*" LogicalName="Assets/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Assets/portal.css;Assets/mark.svg" LogicalName="Assets/%(Filename)%(Extension)" />
     <InternalsVisibleTo Include="MCPGateway.Portal.Host.Tests" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" />
     <ProjectReference Include="../../Libraries/MCPGateway.Gateway/MCPGateway.Gateway.csproj" />

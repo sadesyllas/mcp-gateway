@@ -1,45 +1,33 @@
 * { box-sizing: border-box }
 :root {
     font: 100%/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Liberation Sans", sans-serif;
-    color: #233f54;
-    background: #f3f6f7;
-    --ink: #122f47;
-    --accent: #006963;
-    --rule: #d7e2e7;
-    --muted: #4a6374;
-    --pad: clamp(1rem, 3vw, 2rem);
+    color: #30425d;
+    background: #f5f7fb;
+    --ink: #172749;
+    --accent: #254cba;
+    --rule: #dbe1ec;
+    --muted: #52617a;
+    --pad: clamp(1rem, 3vw, 1.65rem);
 }
-body { margin: auto; max-width: 62rem; padding: 0 var(--pad) 4rem; overflow-wrap: anywhere }
-body.harbor, body.inlet { max-width: 69rem }
+body { margin: auto; max-width: 54rem; padding: 0 var(--pad) 4rem; overflow-wrap: anywhere }
+body:has(.overview) { max-width: 69rem }
 header, header span, .session, .actions, .identity, label { display: flex; align-items: center; gap: .75rem }
 header, .session { justify-content: space-between; flex-wrap: wrap }
-header { padding: 1.4rem 0; color: var(--muted); font-size: .92rem }
+header { padding: 1.15rem 0; border-bottom: 1px solid var(--rule); color: var(--muted); font-size: .92rem }
 header span { color: var(--ink); font-size: 1.18rem; font-weight: 750; letter-spacing: -.035em }
 header bdi { color: var(--ink); font-weight: 600; margin-left: .35rem }
-.hero {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 40%;
-    align-items: center;
-    border-radius: 1.35rem;
-    overflow: hidden;
-    color: var(--ink);
-    background: var(--sky, #b6eee4);
-}
-.inlet { --sky: #ffe0a6 }
-.channel { --sky: #a4ddff }
-.crossing { --sky: #d8d2ff }
-.voyage { --sky: #b1ead4 }
-.arrival { --sky: #ffe1a0 }
-.sunset { --sky: #ffb59c }
-.mist { --sky: #c9d6ec }
-.dusk { --sky: #b8b2ec }
-.hero > :first-child { padding: var(--pad); z-index: 1 }
-.scene { position: relative; align-self: end; pointer-events: none; mask-image: linear-gradient(90deg, transparent, black 18%) }
-.scene img, canvas { width: 100%; height: auto; vertical-align: middle }
-canvas { position: absolute; inset: 0 }
-.eyebrow { font-size: .82rem; font-weight: 720; letter-spacing: .085em; text-transform: uppercase; margin: 0 0 .6rem }
+/* Each step pairs an explicit title and icon with its own accent. */
+body { --tint: #eaf0ff }
+.selection { --accent: #874704; --tint: #fff1d7 }
+.consent, .direct { --accent: #006963; --tint: #e2f5f2 }
+.additional, .logout { --accent: #653aaa; --tint: #f1eafd }
+.updated { --accent: #185289; --tint: #e2f1ff }
+.cancelled, .recovery { --accent: #9c381c; --tint: #ffece1 }
+.heading { display: flex; gap: 1rem; align-items: center; margin: 1.8rem 0 1.1rem }
+.heading svg { flex: none; box-sizing: content-box; padding: .8rem; border-radius: 1rem; color: var(--accent); background: var(--tint) }
+.eyebrow { font-size: .79rem; font-weight: 720; letter-spacing: .085em; text-transform: uppercase; margin: 0 0 .2rem; color: var(--accent) }
 h1, h2, h3 { margin: 0; line-height: 1.15; color: var(--ink); text-wrap: balance }
-h1 { font-size: clamp(2rem,4vw,3rem); letter-spacing: -.05em }
+h1 { font-size: clamp(1.85rem,4vw,2.4rem); letter-spacing: -.035em }
 h2 { font-size: 1.55rem; letter-spacing: -.025em }
 h3 { font-size: 1.14rem }
 p { margin: .65rem 0 1rem }
@@ -49,8 +37,8 @@ section {
     background: white;
     padding: var(--pad);
     border: 1px solid var(--rule);
-    border-radius: 1.2rem;
-    box-shadow: 0 3px 6px #14334b06;
+    border-radius: 1rem;
+    box-shadow: 0 5px 16px #13254d06;
 }
 .overview { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 1rem }
 .overview section { margin: 0; border-top: 4px solid #4076b3 }
@@ -60,13 +48,14 @@ section {
 .session p, small { color: var(--muted); font-size: .92rem }
 .session p { margin-top: .25rem }
 .division { margin: 2rem 0 .75rem }
-.connection { border-left: 5px solid var(--accent) }
+.connection { border-left: 4px solid var(--accent) }
 .connection:nth-of-type(even) { border-left-color: #7354a1 }
-.client { margin: 1.5rem .3rem -.2rem; font-size: 1.1rem }
+.client { margin: 0 0 -.3rem; color: var(--muted) }
 .client bdi { font-weight: 650; color: var(--ink) }
 .identity { margin-top: .6rem; flex-wrap: wrap; gap: .5rem 1rem; color: var(--muted) }
 code { font: .95em/1.5 ui-monospace, monospace; color: #173c58; background: #eff4f7; border-radius: .32rem; padding: .12em .26em }
 .badge { display: inline-block; font-size: .9rem; font-weight: 620; background: #e6f4f3; color: #155950; padding: .25rem .6rem; border-radius: .6rem }
+.inactive { color: #48566c; background: #edf0f6 }
 dl { margin: 0 0 1rem; border-block: 1px solid var(--rule); padding: .65rem 0 }
 dl div { display: grid; grid-template-columns: 10rem minmax(0,1fr); gap: .2rem; padding: .22rem 0 }
 dt { color: var(--muted) }
@@ -77,7 +66,13 @@ dd { margin: 0 }
 .impact li { padding: .75rem 0; border-top: 1px solid #d5dfe9 }
 .impact li strong { display: block; margin-bottom: .35rem }
 .impact li bdi { display: block }
-.decision, .summary { background: #e6f4f1 }
+.flow { display: flex; align-items: center; gap: .75rem; font-size: 1.06rem }
+.flow bdi { min-width: 0 }
+.flow svg { flex: none; color: var(--accent) }
+.pulse { opacity: 1; stroke: #172749; stroke-dasharray: 10 80; stroke-dashoffset: 14 }
+.decision, .summary { background: var(--tint) }
+.decision { margin-bottom: 1rem }
+.decision p { margin: .55rem 0 .8rem }
 .summary { white-space: pre-line; line-height: 1.8; margin-bottom: 1.25rem }
 section > .summary:first-child { margin-top: 0 }
 .notice { color: #72400a; background: #ffedd0 }
@@ -87,10 +82,10 @@ section > .summary:first-child { margin-top: 0 }
 .effect strong { color: var(--ink) }
 .danger strong { color: #8f2329 }
 .actions { flex-wrap: wrap }
-button, .button, label { font: inherit; font-weight: 640; border: 1px solid #8099a7; padding: .7rem 1rem; border-radius: .75rem; background: white; color: var(--ink); cursor: pointer; min-height: 46px; max-width: 100%; overflow-wrap: anywhere }
+button, .button, label { font: inherit; font-weight: 640; border: 1px solid #748599; padding: .7rem 1rem; border-radius: .75rem; background: white; color: var(--ink); cursor: pointer; min-height: 46px; max-width: 100%; overflow-wrap: anywhere }
 button:hover, label:hover { background: #eff4f8 }
 .actions button:first-child, button[type=submit], .button { background: var(--accent); color: white; border-color: var(--accent) }
-.actions button:first-child:hover, button[type=submit]:hover, .button:hover { background: #004b47 }
+.actions button:first-child:hover, button[type=submit]:hover, .button:hover { background: color-mix(in srgb, var(--accent) 84%, black) }
 .danger button { border-color: #bd6867; color: #971e27; background: #fff6f5 }
 .danger button:hover { background: #ffe5e1 }
 a { color: #095da3; text-underline-offset: .15em }
@@ -103,20 +98,47 @@ input { accent-color: var(--accent); height: 20px; width: 20px; flex: none; marg
 @media (max-width: 48rem) {
     .overview, .effect { grid-template-columns: minmax(0,1fr) }
     .effect { gap: .85rem }
-    .hero { grid-template-columns: 1fr }
-    .scene { width: 100%; max-width: 23rem; margin: -1rem 0 0 auto }
-    .hero > :first-child { padding-bottom: 1.3rem }
+    .flow { flex-direction: column; align-items: start; gap: .25rem }
+    .flow svg { transform: rotate(90deg); height: 2.8rem; width: 2.8rem }
 }
 @media (max-width: 35rem) {
     header { gap: .5rem; padding-block: 1rem }
     dl div { grid-template-columns: minmax(0,1fr); padding: .36rem 0 }
     dt { font-size: .9rem }
-    .scene { mask-image: none; max-width: none }
+    .heading { gap: .65rem; margin-top: 1.25rem }
+    .heading svg { width: 1.5rem; height: 1.5rem; padding: .6rem }
+    .eyebrow { font-size: .74rem; letter-spacing: .05em }
     .actions > *, .session button { width: 100% }
     .impact, .decision, .summary, .notice { padding: .9rem }
 }
-@media (prefers-reduced-motion: reduce) { canvas { display: none } }
+
 
 @media (min-width: 48.01rem) {
     .division { font-size: 1.7rem }
 }
+
+label:has(input:checked) { border-color: var(--accent); background: var(--tint) }
+.danger { --accent: #971e27; --tint: #ffe5e1 }
+.effect:has(button:is(:hover, :focus-visible, :active)) strong { color: var(--accent) }
+
+/* Navigation and submission never wait for these one-shot cues. A positive
+   choice traces the proposed route. Skip and Cancel never light that link. */
+@media (prefers-reduced-motion: no-preference) {
+    :is(button, .button, label):is(:hover, :focus-visible, :active), label:focus-within, label:has(input:checked) {
+        animation: highlight .42s ease-out;
+    }
+    :is(button, .button, label):active { transform: scale(.98) }
+    .decision:has(.actions button:first-child:is(:hover, :focus-visible, :active)) .pulse {
+        animation: trace .62s ease-in-out;
+    }
+    .effect:has(button:is(:hover, :focus-visible, :active)) strong {
+        animation: scope .62s ease-out;
+    }
+    a:not(.button):is(:hover, :focus-visible, :active) { animation: underline .4s ease-out }
+}
+@keyframes trace { to { stroke-dashoffset: -68 } }
+@keyframes highlight {
+    30% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 23%, transparent) }
+}
+@keyframes scope { 35% { background-color: var(--tint); box-shadow: 0 0 0 4px var(--tint) } }
+@keyframes underline { 50% { text-underline-offset: .32em } }

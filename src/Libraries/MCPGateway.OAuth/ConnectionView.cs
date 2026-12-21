@@ -5,7 +5,7 @@ using static MCPGateway.OAuth.PortalPage;
 namespace MCPGateway.OAuth;
 
 // Build the visible impact from the same snapshot bound into the one-use form.
-// Neither the browser nor the illustration supplies a backend or a client.
+// Neither the browser nor the feedback controls supply a backend or a client.
 internal static class ConnectionView
 {
     internal static string Heading(BackendDefinition backend)
@@ -52,7 +52,7 @@ internal static class ConnectionView
         var pending = status.LoginPending ? "<p class=notice>A connection attempt is pending.</p>" : "";
         return $"""
             {Heading(backend)}
-            <p class="badge">{Describe(status, now)}</p>
+            <p class="badge {(current == null || current.RefreshPending ? "inactive" : "available")}">{Describe(status, now)}</p>
             {pending}
             <dl>
             <div><dt>Tools</dt><dd>{ToolAccess(backend)}. Availability also depends on the provider account.</dd></div>
@@ -96,7 +96,7 @@ internal static class ConnectionView
             """;
     }
 
-    private static string Consent(InteractionStore.Pending pending, GrantSnapshot? current)
+    private static string Consent(InteractionStore.Pending pending, BackendDefinition backend, GrantSnapshot? current)
     {
         var approve = current == null ? """<button name="action" value="connect">Allow and connect</button>""" :
             current.Approved ? """<button name="action" value="keep">Keep this client's access</button>""" :
@@ -107,7 +107,12 @@ internal static class ConnectionView
             "This connection is saved. This client still needs your approval to use the permitted tools.";
         return $"""
             <div class="decision">
-            <h3><bdi>{Client(pending)}</bdi></h3>
+            <h3 class="flow"><bdi>{Client(pending)}</bdi>
+            <svg aria-hidden="true" width="72" height="18" viewBox="0 0 72 18" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="5" cy="9" r="4"/><path d="M9 9H69M62 2l7 7-7 7"/>
+            <path class="pulse" d="M9 9H68" stroke-width="6" opacity="0" stroke-linecap="round"/>
+            </svg>
+            <bdi>{Key(backend)}</bdi></h3>
             <p>Only allow a client you recognize. {effect}</p>
             <div class="actions">{approve}{skip}</div>
             </div>
@@ -117,7 +122,7 @@ internal static class ConnectionView
     internal static string Actions(PortalDefinition portal, BackendDefinition backend, InteractionStore.Pending pending, ConnectionStatus status)
     {
         var current = status.Grant;
-        var choices = pending.Management ? "" : Consent(pending, current);
+        var choices = pending.Management ? "" : Consent(pending, backend, current);
         if (!pending.Management && current?.Approved == true)
             choices += $"""
                 <div class="effect">

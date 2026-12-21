@@ -13,7 +13,7 @@ namespace MCPGateway.Portal.Host.Tests;
 public sealed partial class OAuthTests
 {
     [Fact]
-    public async Task PortalArtLoadsLocalRuntimeAndFinishesAcrossSharedReturn()
+    public async Task PortalArtLoadsLocalControlsAndFinishesAcrossSharedReturn()
     {
         SharedLogin();
         await using var left = await StartAsync(graph, provider);
@@ -22,7 +22,7 @@ public sealed partial class OAuthTests
         {
             await using var right = await StartAsync(graph, provider);
             using var b = Http(right);
-            await CheckRuntimeAsync(a, b);
+            await CheckControlsAsync(a, b);
             return;
         }
 
@@ -52,10 +52,10 @@ public sealed partial class OAuthTests
             ServerCertificateCustomValidationCallback = (_, peer, _, _) => peer?.Thumbprint == cert.Thumbprint
         })
         { BaseAddress = origin };
-        await CheckRuntimeAsync(a, packaged);
+        await CheckControlsAsync(a, packaged);
     }
 
-    private async Task CheckRuntimeAsync(HttpClient fixture, HttpClient peer)
+    private async Task CheckControlsAsync(HttpClient fixture, HttpClient peer)
     {
         await using var ingress = await AlternatingIngress(fixture, peer, splitAtResume: true);
         await using var endpoints = await BrowserEndpoints();
@@ -68,33 +68,20 @@ public sealed partial class OAuthTests
         page.Request += (_, request) => { if (!request.IsNavigationRequest) assets.Add(request); };
         page.Console += (_, message) => diagnostics.Add(message.Text);
         page.PageError += (_, error) => diagnostics.Add(error);
-        await OpenReview(page);
+        var response = await OpenReview(page);
         Assert.StartsWith(Origin + "entra/resume?handoff=", page.Url);
-        var exported = typeof(Program).Assembly.GetManifestResourceInfo("Assets/harbor.riv") != null;
-        Assert.Equal(exported ? 1 : 0, await page.Locator("script[src='/art/scene.js']").CountAsync());
-        if (!exported)
+        Assert.Equal("default-src 'none'; frame-ancestors 'none'; base-uri 'none'; img-src 'self'; style-src 'self'",
+            await response.HeaderValueAsync("content-security-policy"));
+        Assert.Equal(0, await page.Locator("script, canvas, video").CountAsync());
+        Assert.True(await page.Locator("header img").EvaluateAsync<bool>("el => el.naturalWidth > 0"));
+        var finish = page.Locator("button[value=finish]");
+        await Feedback(finish, "boxShadow", () => finish.HoverAsync());
+        foreach (var obsolete in new[] { "scene.js", "rive.js", "rive.wasm", "harbor.riv", "voyage.svg" })
         {
-            // Validate packaged JS and WASM independently while export is pending.
-            await page.AddScriptTagAsync(new() { Url = "/art/rive.js" });
-            Assert.True(await page.EvaluateAsync<bool>("""
-                async () => {
-                    const loader = rive.RuntimeLoader;
-                    loader.setWasmUrl("/art/rive.wasm");
-                    loader.setWasmFallbackUrl(null);
-                    loader.setWasmThreadsUrl(null);
-                    loader.setWasmBinary(await (await fetch("/art/rive.wasm")).arrayBuffer());
-                    return typeof (await loader.awaitInstance()).load === "function";
-                }
-                """));
-        }
-        else
-        {
-            var canvas = page.Locator("canvas");
-            await canvas.WaitForAsync();
-            var frame = await canvas.EvaluateAsync<string>("el => el.toDataURL()");
-            await page.WaitForFunctionAsync("frame => document.querySelector('canvas').toDataURL() !== frame", frame);
-            await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
-            await canvas.WaitForAsync(new() { State = WaitForSelectorState.Hidden });
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/art/" + obsolete);
+            request.Headers.Host = Host;
+            using var missing = await peer.SendAsync(request, Ct);
+            Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
         }
         await page.Locator("button[value=finish]").ClickAsync();
         await page.WaitForURLAsync(WebRedirect + "?*");
@@ -104,7 +91,7 @@ public sealed partial class OAuthTests
         await page.Locator("button[name=logout]").ClickAsync();
         Assert.Contains("Signed out", await page.InnerTextAsync("main"));
         await List(fixture, reference, HttpStatusCode.Unauthorized);
-        foreach (var file in new[] { "portal.css", "voyage.svg", "rive.js", "rive.wasm" })
+        foreach (var file in new[] { "portal.css", "mark.svg" })
             Assert.Contains(assets, asset => asset.Url == Origin + "art/" + file);
         foreach (var asset in assets)
         {

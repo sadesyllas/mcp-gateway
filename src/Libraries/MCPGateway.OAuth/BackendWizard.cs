@@ -158,10 +158,10 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
             return;
         }
         var backend = Steps(portal).ElementAt(pending.Step);
-        var scene = pending.Step % 2 == 0 ? "channel" : "crossing";
+        var stage = pending.Step % 2 == 0 ? Step.Consent : Step.Additional;
         var step = pending.Direct == null ? "Portal client" : "Direct application";
-        var title = $"Review <bdi>{Client(pending)}</bdi>";
-        await RenderAsync(http, scene, $"{step} · Connection {pending.Step + 1} of {Steps(portal).Count()}",
+        var title = $"Requested by <bdi>{Client(pending)}</bdi>";
+        await RenderAsync(http, stage, $"{step} · Connection {pending.Step + 1} of {Steps(portal).Count()}",
             "Review access", $"<p class=client>{title}</p>" + Summary(pending.Summary) +
             await ControlsAsync(http, portal, backend, pending), status, form: true);
     }
@@ -199,7 +199,7 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
             return;
         if (action == "cancel")
         {
-            await RenderAsync(http, "sunset", "Access request", "Login cancelled",
+            await RenderAsync(http, Step.Cancelled, "Access request", "Login cancelled",
                 $"<section><p>Return to your client. Completed changes stay in place.</p>{Summary(pending.Summary)}{Manage}</section>");
             return;
         }
@@ -489,7 +489,7 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
         var summary = $"{pending.Summary}\n{pending.Selection!.Backend}/{pending.Selection.Connection} — {result}".Trim();
         if (pending.Management)
         {
-            await RenderAsync(http, "sunset", "Backend connections", "Access updated",
+            await RenderAsync(http, Step.Updated, "Backend connections", "Access updated",
                 $"<section>{Summary(summary)}{Manage}</section>");
             return;
         }
@@ -499,7 +499,7 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
         else if (pending.Direct == null)
             await EntraSignIn.FinishPageAsync(http, portal, next, summary + " List tools again after finishing.", status);
         else
-            await RenderAsync(http, "arrival", "Direct application", "Review complete",
+            await RenderAsync(http, Step.Direct, "Direct application", "Review complete",
                 $"<section><h2>{Client(pending)}</h2>{Summary(summary)}<p>List tools again in your client.</p>{Manage}</section>", status);
     }
 }

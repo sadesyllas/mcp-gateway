@@ -143,8 +143,8 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
             body.Append(await http.RequestServices.GetRequiredService<BackendWizard>().ManagementAsync(http, portal, pending));
         else
             body.Append("<section><h2>Backend connections</h2><p>No backends are connected.</p></section>");
-        var scene = degraded ? "mist" : clients.Count > 0 ? "inlet" : "harbor";
-        await RenderAsync(http, scene, "Access overview", "Your connections", body.ToString(), form: true);
+        var stage = degraded ? Step.Recovery : clients.Count > 0 ? Step.Selection : Step.Dashboard;
+        await RenderAsync(http, stage, "Access overview", "Your connections", body.ToString(), form: true);
     }
 
     internal async Task SubmitAsync(HttpContext http, PortalDefinition portal, IFormCollection form)
@@ -204,7 +204,7 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
             return;
         }
         var logoutComplete = pending.Session != null;
-        await RenderAsync(http, logoutComplete ? "dusk" : "arrival",
+        await RenderAsync(http, logoutComplete ? Step.Logout : Step.Direct,
             logoutComplete ? "Portal session" : "Direct application",
             logoutComplete ? "Session ended" : "Selection confirmed", $"<section>{Summary(summary)}{Manage}</section>");
     }

@@ -141,7 +141,6 @@ public static class Program
         var graph = Load(builder, out var failure, out var credentials);
         if (graph is not null)
         {
-            PortalAssets.Register(builder.Services);
             builder.Services.AddSingleton(graph);
             builder.Services.AddSingleton<Admission>();
             if (credentials != null)

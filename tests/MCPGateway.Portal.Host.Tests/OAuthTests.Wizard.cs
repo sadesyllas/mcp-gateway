@@ -138,7 +138,7 @@ public sealed partial class OAuthTests
             await tab.GotoAsync(QueryHelpers.AddQueryString(origin + "authorize", parameters));
             foreach (var (backend, action) in new[] { "alpha", "middle", "beta" }.Zip(actions))
             {
-                await tab.GetByRole(AriaRole.Heading, new() { Name = backend }).WaitForAsync();
+                await tab.GetByRole(AriaRole.Heading, new() { Level = 2, Name = backend }).WaitForAsync();
                 Assert.DoesNotContain("seeded-", await tab.ContentAsync());
                 if (backend == "alpha")
                 {

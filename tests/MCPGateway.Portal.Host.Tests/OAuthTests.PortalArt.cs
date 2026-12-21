@@ -30,17 +30,42 @@ public sealed partial class OAuthTests
                     el.offsetHeight >= 44 && el.innerText.trim() && el.scrollWidth <= el.clientWidth + 1)
                 """), state + " at " + width);
             if (width != 320 && Environment.GetEnvironmentVariable("MCPGATEWAY_CAPTURES") is { } folder)
-                await page.ScreenshotAsync(new() { FullPage = true, Path = Path.Combine(folder, $"{state}-{width}.png") });
+            {
+                // Capture at document height. Tiled captures on some Chromium
+                // builds can repeat the first viewport below the fold.
+                var height = await page.EvaluateAsync<int>("document.documentElement.scrollHeight");
+                await page.SetViewportSizeAsync(width, height);
+                await page.ScreenshotAsync(new() { Path = Path.Combine(folder, $"{state}-{width}.png") });
+            }
         }
         await page.SetViewportSizeAsync(1280, 844);
     }
 
-    private static async Task OpenReview(IPage page)
+    private static async Task<IResponse> OpenReview(IPage page)
     {
         var parameters = Request();
         parameters["redirect_uri"] = WebRedirect;
-        await page.GotoAsync(QueryHelpers.AddQueryString(Origin + "authorize", parameters));
+        var response = await page.GotoAsync(QueryHelpers.AddQueryString(Origin + "authorize", parameters));
         await page.Locator("main").WaitForAsync();
+        return response!;
+    }
+
+    // Sample the computed pixels' inputs during a real interaction, then
+    // require a return to the resting state without moving focus away.
+    private static async Task Feedback(ILocator target, string property, Func<Task> interact)
+    {
+        Task<string> Value() => target.EvaluateAsync<string>("(el, key) => getComputedStyle(el)[key]", property);
+        var before = await Value();
+        await interact();
+        var during = await target.EvaluateAsync<string>("""
+            async (el, key) => {
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                return getComputedStyle(el)[key];
+            }
+            """, property);
+        Assert.NotEqual(before, during);
+        await target.Page.WaitForFunctionAsync("() => document.getAnimations().length === 0", null, new() { Timeout = 2000 });
+        Assert.Equal(before, await Value());
     }
 
     [Fact]
@@ -80,12 +105,22 @@ public sealed partial class OAuthTests
         });
         await OpenReview(page);
         await Screen(page, "01-connect", "cloudflare/default");
-        await page.Keyboard.PressAsync("Tab");
+        var pulse = page.Locator(".pulse");
+        Assert.Empty(await page.EvaluateAsync<string[]>("document.getAnimations().map(a => a.animationName)"));
+        await Feedback(pulse, "strokeDashoffset", () => page.Keyboard.PressAsync("Tab"));
         Assert.True(await page.Locator("button[value=connect]").EvaluateAsync<bool>(
             "el => el.matches(':focus-visible') && parseInt(getComputedStyle(el).outlineWidth) >= 3"));
         await page.Keyboard.PressAsync("Enter");
         await page.GetByText("Connection work").WaitForAsync();
         await Screen(page, "02-work", "office__");
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
+        await page.Locator("button[value=connect]").HoverAsync();
+        Assert.Equal(0, await page.EvaluateAsync<int>("document.getAnimations().length"));
+        await page.Mouse.MoveAsync(0, 0);
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
+        await Feedback(pulse, "strokeDashoffset", () => page.Locator("button[value=connect]").HoverAsync());
+        await page.Locator("button[value=skip]").HoverAsync();
+        Assert.Equal("none", await pulse.EvaluateAsync<string>("el => getComputedStyle(el).animationName"));
         await page.Locator("button[value=connect]").ClickAsync();
         await Screen(page, "03-summary", "cloudflare/work");
         await page.Locator("button[value=finish]").ClickAsync();
@@ -130,7 +165,9 @@ public sealed partial class OAuthTests
         await page.Locator("button[value=skip]").ClickAsync();
         Assert.Empty((await WireBackend.SendAsync(a, direct))["result"]!["tools"]!.AsArray());
         await page.GotoAsync(Origin + "connections");
-        await page.GetByRole(AriaRole.Button, new() { Name = "Disconnect all clients from cloudflare/work globally" }).ClickAsync();
+        var disconnect = page.GetByRole(AriaRole.Button, new() { Name = "Disconnect all clients from cloudflare/work globally" });
+        await Feedback(page.Locator(".danger strong").Last, "backgroundColor", () => disconnect.HoverAsync());
+        await disconnect.ClickAsync();
         await Screen(page, "10-disconnect", "Provider revocation unavailable");
         Assert.Equal(2, (await WireBackend.SendAsync(b, reference))["result"]!["tools"]!.AsArray().Count);
         await OpenReview(page);
@@ -152,7 +189,7 @@ public sealed partial class OAuthTests
         Assert.Contains(assets, asset => asset.Url == Origin + "art/portal.css");
         foreach (var asset in assets)
         {
-            Assert.Matches("^" + System.Text.RegularExpressions.Regex.Escape(Origin) + "art/[a-z]+[.](css|svg|js|wasm|riv)$", asset.Url);
+            Assert.Contains(asset.Url, new[] { Origin + "art/portal.css", Origin + "art/mark.svg" });
             Assert.True(await asset.HeaderValueAsync("referer") is null or "https://" + Host + "/");
         }
         Assert.DoesNotContain(diagnostics, text => text.Contains("seeded-") || text.Contains("handoff=") ||
@@ -163,8 +200,8 @@ public sealed partial class OAuthTests
     [InlineData("no-script")]
     [InlineData("reduced")]
     [InlineData("missing")]
-    [InlineData("initialization")]
-    public async Task PortalArtPreservesZeroBackendFlowWithoutAnimation(string mode)
+    [InlineData("touch")]
+    public async Task PortalArtPreservesZeroBackendFlow(string mode)
     {
         await using var ingress = await AlternatingIngress(first, second);
         await using var endpoints = await BrowserEndpoints();
@@ -174,45 +211,41 @@ public sealed partial class OAuthTests
         {
             IgnoreHTTPSErrors = true,
             JavaScriptEnabled = mode != "no-script",
+            HasTouch = mode == "touch",
             ReducedMotion = mode == "reduced" ? ReducedMotion.Reduce : ReducedMotion.NoPreference
         });
         page.SetDefaultTimeout(10000);
         if (mode == "missing")
             await page.RouteAsync("**/art/*", route => route.AbortAsync());
-        if (mode == "initialization")
-        {
-            await page.RouteAsync("**/art/harbor.riv", route => route.FulfillAsync(new() { Body = "invalid" }));
-            await page.RouteAsync("**/art/rive.js", route => route.FulfillAsync(new()
-            {
-                ContentType = "text/javascript",
-                Body = "window.rive = {RuntimeLoader:{ setWasmUrl(){window.initializationFailed=true;throw Error()} }};"
-            }));
-        }
         if (mode == "reduced")
         {
             await page.GotoAsync(Origin + "connections");
             await Screen(page, "33-empty", "No pending direct clients");
         }
         await OpenReview(page);
-        if (mode == "initialization")
-        {
-            // Exercise the real enhancement even when the export is absent.
-            if (await page.Locator("script").CountAsync() == 0)
-                await page.AddScriptTagAsync(new() { Url = "/art/scene.js" });
-            await page.WaitForFunctionAsync("() => !!window.initializationFailed");
-        }
         if (mode == "reduced")
             await Screen(page, "14-zero", "No backends will be connected");
-        Assert.False(await page.Locator("canvas").IsVisibleAsync());
+        Assert.Equal(0, await page.Locator("script, canvas, video").CountAsync());
+        if (mode == "reduced")
+        {
+            await page.Locator("button[value=finish]").HoverAsync();
+            Assert.Equal(0, await page.EvaluateAsync<int>("document.getAnimations().length"));
+        }
         await page.GetByRole(AriaRole.Button, new() { Name = "Finish" }).ClickAsync();
         await page.WaitForURLAsync(WebRedirect + "?*");
         var code = QueryHelpers.ParseQuery(new Uri(page.Url).Query)["code"].ToString();
         await Redeem(second, code, Client, WebRedirect);
-        if (mode == "reduced")
+        if (mode is "reduced" or "touch")
             await List(first, provider.AccessToken!, HttpStatusCode.OK);
         await page.GotoAsync(Origin + "connections");
         if (mode == "reduced")
             await Screen(page, "15-empty", "No backends are connected");
+        if (mode == "touch")
+        {
+            var label = page.Locator("label");
+            await Feedback(label, "boxShadow", () => label.TapAsync());
+            Assert.True(await page.GetByRole(AriaRole.Radio, new() { Name = Proxy }).IsCheckedAsync());
+        }
         await page.Locator("button[name=logout]").ClickAsync();
         Assert.Contains("Signed out", await page.InnerTextAsync("main"));
         if (mode == "reduced")
@@ -318,11 +351,18 @@ public sealed partial class OAuthTests
             ContentType = "text/html",
             Headers = new Dictionary<string, string> { ["Content-Security-Policy"] = policy }
         }));
+        var callbackAssets = new ConcurrentBag<string>();
+        void Observe(object? sender, IRequest request)
+        {
+            if (!request.IsNavigationRequest)
+                callbackAssets.Add(request.Url);
+        }
+        page.Request += Observe;
         await page.GotoAsync(SharedBackend);
         await Screen(page, "22-shared", "Start again");
-        Assert.Equal("return", await page.EvaluateAsync<string>("getComputedStyle(document.querySelector('#boat')).animationName"));
-        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
-        Assert.Equal("none", await page.EvaluateAsync<string>("getComputedStyle(document.querySelector('#boat')).animationName"));
+        Assert.Equal(0, await page.EvaluateAsync<int>("document.getAnimations().length"));
+        page.Request -= Observe;
+        Assert.Empty(callbackAssets);
         oauth.Deny = true;
         await OpenReview(page);
         await page.Locator("button[value=connect]").ClickAsync();

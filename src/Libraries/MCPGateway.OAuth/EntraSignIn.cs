@@ -175,7 +175,7 @@ internal static class EntraSignIn
         http.Response.StatusCode = status;
         var csrf = await http.RequestServices.GetRequiredService<InteractionStore>()
             .IssueFormAsync(http, portal, "wizard", pending);
-        await PortalPage.RenderAsync(http, "voyage", "Final review", "Authorize MCPGateway", $"""
+        await PortalPage.RenderAsync(http, PortalPage.Step.Authorization, "Final review", "Authorize MCPGateway", $"""
             <section>
             <h2>Allow <bdi>{HtmlEncoder.Default.Encode(pending.ClientId!)}</bdi> to access this portal?</h2>
             <p>Finish gives this client a portal session with <code>{OAuthProxy.Scope}</code> access.
