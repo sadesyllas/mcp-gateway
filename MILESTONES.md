@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15a — Cloudflare portal and MCPGateway local names.
-- **Next action:** Use `spec-exec` to begin the [M15a naming migration](#m15a--cloudflare-portal-and-mcpgateway-local-names).
-- **Blocker:** None.
-- **Verification:** M15 passed independent review at `4dcf9a0`. Release build, format, 127 targeted tests and all 39 desktop and mobile [examples](docs/portal.md#repeat-the-browser-checks) passed. Confirmed the 580-test run, packaged HTTPS and user walkthrough approval.
+- **Next action:** Implement the local cutover, cookie compatibility and walkthrough, then verify both installation paths.
+- **Blocker:** Supervised sign-in on the new origins requires operator setup.
+- **Verification:** M15 reviewed at `93a95ff`. M15a checks pending.
 
 ## Tracking
 
