@@ -1,6 +1,6 @@
 using System.Collections.Immutable;
 using System.Security.Cryptography;
-using System.Text.Encodings.Web;
+using static MCPGateway.OAuth.PortalPage;
 using System.Text.Json;
 using MCPGateway.Backends;
 using MCPGateway.Configuration;
@@ -109,29 +109,10 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
     internal static void ClearPrincipal(HttpContext http, Pending pending) =>
         http.Response.Cookies.Delete(PrincipalCookie, Cookie(pending.Deadline));
 
-    private static string Describe(ConnectionStatus status, DateTimeOffset now)
-    {
-        if (status.Grant is not { } current)
-            return status.Expired ? "Expired. Needs sign-in." : "Disconnected.";
-        if (current.RefreshPending)
-            return "Temporarily unverifiable. A refresh is pending.";
-        return current.AccessExpiresAt <= now ? "Access token expired. Refreshes on next use." : "Connected.";
-    }
-
-    private static string Encode(string text) => HtmlEncoder.Default.Encode(text);
-
-    private static string ToolAccess(BackendDefinition backend)
-    {
-        var names = string.Join(", ", backend.PolicyNames().Select(name => $"<code>{Encode(name)}</code>"));
-        if (backend.Options.AllowAll)
-            return "All current and future tools" + (names.Length == 0 ? "" : " except " + names);
-        return names.Length == 0 ? "No tools" : "Only " + names;
-    }
-
     // Management visits can inspect or remove a shared grant, never authorize a client.
     internal async Task<string> ManagementAsync(HttpContext http, PortalDefinition portal, Pending pending)
     {
-        var body = new System.Text.StringBuilder("<h2>Backend connections</h2>");
+        var body = new System.Text.StringBuilder("<h2 class=division>Backend connections</h2>");
         foreach (var backend in Steps(portal))
             body.Append(await ControlsAsync(http, portal, backend, pending));
         return body.ToString();
@@ -139,12 +120,6 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
 
     private async Task<string> ControlsAsync(HttpContext http, PortalDefinition portal, BackendDefinition backend, Pending pending)
     {
-        var heading = $"""
-            <h2>{Encode(backend.Id)} · {Encode(backend.Code)}</h2>
-            <p>Connection <code>{Encode(backend.Connection)}</code>. Different names can use the same provider account.</p>
-            <p>Portal <code>{Encode(portal.Origin.Authority)}</code>. Tool prefix <code>{Encode(backend.Code)}__</code>.</p>
-            <p>{ToolAccess(backend)}. Availability also depends on the provider account.</p>
-            """;
         var grant = Open(portal, backend, pending) ?? throw new InvalidDataException();
         ConnectionStatus status;
         try
@@ -154,66 +129,14 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
         catch (GrantStoreException)
         {
             if (pending.Management)
-                return heading + "<p>Temporarily unverifiable. Try again later.</p>";
+                return ConnectionView.Heading(backend) + "<p class=notice>Temporarily unverifiable. Try again later.</p></section>";
             throw;
         }
         var current = status.Grant;
-        var details = heading + $"<p>{Describe(status, time.GetUtcNow())}</p>";
-        if (current != null)
-            details += $"""
-                <p>Connection from {current.AuthorizedAt:u}. Provider account {Encode(current.Account ?? "not reported")}.
-                Granted scopes <code>{Encode(string.Join(' ', current.Scopes))}</code>.</p>
-                """;
-        if (status.LoginPending)
-            details += "<p>A connection attempt is pending.</p>";
-        details += "<p>This connection is shared by name across portals. Each client needs approval on each portal.</p>";
-        foreach (var access in status.Portals)
-        {
-            if (access.Approvals.Count == 0 && !access.Pending && access.Authority != portal.Origin.Authority)
-                continue;
-            var clients = access.Approvals.Count == 0 ? "no approved clients" : string.Join(", ", access.Approvals.Keys.Order(StringComparer.Ordinal).Select(Encode));
-            var pendingClients = access.Pending ? $" Sign-in pending for {string.Join(", ", access.PendingClients.Select(Encode))}." : "";
-            details += $"<p>{Encode(access.Authority)} — {clients}.{pendingClients}</p>";
-        }
-        var choices = "";
-        if (!pending.Management)
-        {
-            var auth = (BackendAuthentication.OAuth)backend.Auth;
-            var client = pending.ClientId is { } id ? $"OAuth client {id}" : $"Entra application {pending.Direct!.EntraApplicationId:D}";
-            details += $"""
-                <p>Only allow <strong>{Encode(client)}</strong> if you recognize it.</p>
-                <p>Connecting lets this client use permitted tools on {Encode(backend.Endpoint.AbsoluteUri)}.
-                Sign in at {Encode(auth.Issuer.OriginalString)} with the account you want to use.
-                Requested scopes <code>{Encode(string.Join(' ', auth.Scopes))}</code>.</p>
-                """;
-            if (current != null)
-            {
-                details += "<p>Reconnecting cancels pending sign-ins and replaces access across every portal. Only this client here will be approved.</p>";
-                choices = current.Approved ? """
-                    <p>Removing access also cancels this client's pending sign-ins for this connection.</p>
-                    <button name="action" value="keep">Keep this client's access</button>
-                    <button name="action" value="withdraw">Remove access for this client across all its sessions</button>
-                    """ : """<button name="action" value="approve">Allow this client to use the existing connection</button>""";
-            }
-            choices += $"""<button name="action" value="connect">{(current == null ? "Allow and connect" : "Allow and replace (reconnect)")}</button>""";
-            if (current?.Approved != true)
-                choices += """<button name="action" value="skip">Skip</button>""";
-            choices += """<button name="action" value="cancel">Cancel login</button>""";
-        }
-        if (current != null || status.LoginPending)
-        {
-            details += """
-                <p>Removing portal access cancels approvals and pending attempts for all clients here. Other portals keep access.</p>
-                <p>Disconnect deletes this connection, approvals and pending attempts for every client on every portal.
-                We will try to revoke provider access. This does not sign you out of the provider.</p>
-                """;
-            choices += $"""
-                <button name="action" value="remove-portal">Remove portal access for {Encode(backend.Id)}/{Encode(backend.Connection)}</button>
-                <button name="action" value="disconnect">Disconnect all clients from {Encode(backend.Id)}/{Encode(backend.Connection)} globally</button>
-                """;
-        }
+        var details = ConnectionView.Details(backend, status, time.GetUtcNow());
+        var choices = ConnectionView.Actions(portal, backend, pending, status);
         if (choices.Length == 0)
-            return details;
+            return details + "</section>";
         var csrf = await interactions.IssueFormAsync(http, portal, "backend", pending with
         {
             Selection = new(backend.Id, backend.Connection, Binding(backend), current?.Generation, current?.Approval, status.Portals, current?.Version)
@@ -223,7 +146,7 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
             <form method="post" action="/connections/backend">
             <input type="hidden" name="csrf" value="{csrf}">
             {choices}
-            </form>
+            </form></section>
             """;
     }
 
@@ -235,8 +158,12 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
             return;
         }
         var backend = Steps(portal).ElementAt(pending.Step);
-        await ConnectionsPage.PageAsync(http, $"<p>{Encode(pending.Summary)}</p>" +
-            await ControlsAsync(http, portal, backend, pending), status);
+        var scene = pending.Step % 2 == 0 ? "channel" : "crossing";
+        var step = pending.Direct == null ? "Portal client" : "Direct application";
+        var title = $"Review <bdi>{Client(pending)}</bdi>";
+        await RenderAsync(http, scene, $"{step} · Connection {pending.Step + 1} of {Steps(portal).Count()}",
+            "Review access", $"<p class=client>{title}</p>" + Summary(pending.Summary) +
+            await ControlsAsync(http, portal, backend, pending), status, form: true);
     }
 
     private static bool ProviderFailure(Exception ex, CancellationToken ct) =>
@@ -256,7 +183,7 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
         // A failed precondition can be detected inside a transaction. Render recovery
         // after rollback, leaving deliberate provider error pages and redirects intact.
         if (!http.Response.HasStarted && http.Response.StatusCode == StatusCodes.Status400BadRequest)
-            await ConnectionsPage.RestartAsync(http);
+            await PortalPage.RestartAsync(http);
     }
 
     private async Task ChooseAsync(HttpContext http, PortalDefinition portal, IFormCollection form)
@@ -272,7 +199,8 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
             return;
         if (action == "cancel")
         {
-            await ConnectionsPage.PageAsync(http, "<p>Login cancelled. Return to your client.</p>");
+            await RenderAsync(http, "sunset", "Access request", "Login cancelled",
+                $"<section><p>Return to your client. Completed changes stay in place.</p>{Summary(pending.Summary)}{Manage}</section>");
             return;
         }
         if (action == "skip" && !selection.Approved)
@@ -413,7 +341,7 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
             // The same-origin path can still be staging a login. Let HandleAsync
             // render the failure after rollback, with no locks held during output.
             if (database.Database.CurrentTransaction == null)
-                await ConnectionsPage.RestartAsync(http);
+                await PortalPage.RestartAsync(http);
             return;
         }
 
@@ -558,10 +486,11 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
 
     private async Task AdvanceAsync(HttpContext http, PortalDefinition portal, Pending pending, string result, int status = 200)
     {
-        var summary = $"{pending.Summary} {pending.Selection!.Backend}/{pending.Selection.Connection} — {result}".Trim();
+        var summary = $"{pending.Summary}\n{pending.Selection!.Backend}/{pending.Selection.Connection} — {result}".Trim();
         if (pending.Management)
         {
-            await ConnectionsPage.PageAsync(http, $"<p>{Encode(summary)}</p><a href='/connections'>Manage connections</a>");
+            await RenderAsync(http, "sunset", "Backend connections", "Access updated",
+                $"<section>{Summary(summary)}{Manage}</section>");
             return;
         }
         var next = pending with { Step = pending.Step + 1, Selection = null, Summary = summary };
@@ -570,6 +499,7 @@ internal sealed class BackendWizard(InteractionStore interactions, BackendOAuth 
         else if (pending.Direct == null)
             await EntraSignIn.FinishPageAsync(http, portal, next, summary + " List tools again after finishing.", status);
         else
-            await ConnectionsPage.PageAsync(http, $"<p>{Encode(summary)} List tools again in your client.</p>", status);
+            await RenderAsync(http, "arrival", "Direct application", "Review complete",
+                $"<section><h2>{Client(pending)}</h2>{Summary(summary)}<p>List tools again in your client.</p>{Manage}</section>", status);
     }
 }

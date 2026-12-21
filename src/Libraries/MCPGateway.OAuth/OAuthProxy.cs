@@ -128,7 +128,7 @@ public static class OAuthProxy
                         {
                             await tx.RollbackAsync(http.RequestAborted);
                             context.HandleRequest();
-                            await ConnectionsPage.RestartAsync(http);
+                            await PortalPage.RestartAsync(http);
                             return;
                         }
                         await tx.CommitAsync(http.RequestAborted);

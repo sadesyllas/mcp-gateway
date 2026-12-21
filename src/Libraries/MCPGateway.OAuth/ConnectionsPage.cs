@@ -1,7 +1,7 @@
 using MCPGateway.Observability;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Encodings.Web;
+using static MCPGateway.OAuth.PortalPage;
 using System.Text.Json;
 using MCPGateway.Configuration;
 using MCPGateway.Core;
@@ -90,7 +90,11 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
                 body.Append($"""
                     <form method="post" action="/connections">
                     <input type="hidden" name="csrf" value="{csrf}">
-                    <button name="logout" value="yes">Sign out {HtmlEncoder.Default.Encode(group.Key)} — {label}, {item.Started:u}, {item.State}</button>
+                    <div class="session">
+                    <div><strong><bdi>{Encode(group.Key)}</bdi></strong> <span class="badge">{item.State}</span>
+                    <p>{label} · {item.Started:u}</p></div>
+                    <button name="logout" value="yes" aria-label="Sign out {Encode(group.Key)} — {label}, {item.Started:u}, {item.State}">Sign out</button>
+                    </div>
                     </form>
                     """);
             }
@@ -100,11 +104,21 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
     internal async Task ShowAsync(HttpContext http, PortalDefinition portal, InteractionStore.Pending pending)
     {
         var user = pending.Caller!.Identity;
-        var body = new StringBuilder(BackendWizard.Enabled(portal)
-            ? "<p>Select a pending client to review backend access.</p>" : "<p>No backends are connected.</p>");
-        if (health.IsDegraded(portal))
-            body.Append("<p>This replica recently had trouble listing tools for this portal. Some tools may be missing. Try listing again.</p>");
-        await AppendSessionsAsync(http, portal, pending, body);
+        var body = new StringBuilder();
+        var degraded = health.IsDegraded(portal);
+        if (degraded)
+            body.Append("<p class=notice>This replica recently had trouble listing tools for this portal. Some tools may be missing. Try listing again.</p>");
+        var sessions = new StringBuilder();
+        await AppendSessionsAsync(http, portal, pending, sessions);
+        body.Append("<div class=overview><section><h2>Portal sessions</h2>");
+        if (sessions.Length == 0)
+            body.Append("<p>No active or pending sessions in this browser.</p>");
+        else
+            body.Append("""
+                <p>Signing out ends just that session and cancels your pending requests on this portal.
+                Other sessions and backend connections stay in place.</p>
+                """).Append(sessions);
+        body.Append("</section><section><h2>Direct applications</h2>");
         var clients = await requests.FindAsync(portal, user, http.RequestAborted);
         if (clients.Count > 0)
         {
@@ -112,20 +126,25 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
             body.Append($"""
                 <form method="post" action="/connections">
                 <input type="hidden" name="csrf" value="{csrf}">
-                <fieldset><legend>Select a direct Entra application you recognize</legend>
+                <fieldset><legend>Select a direct Entra application you recognize.
+                You’ll review access separately for each connection.</legend>
                 """);
             foreach (var client in clients)
                 body.Append($"""
                     <label><input type="radio" name="client" value="{client.Handle}" required>
-                    {client.Caller.EntraApplicationId:D}</label>
+                    <bdi>{client.Caller.EntraApplicationId:D}</bdi></label>
                     """);
             body.Append("</fieldset><button type=\"submit\">Confirm selection</button></form>");
         }
         else
             body.Append("<p>No pending direct clients. List tools in your client and revisit this page.</p>");
+        body.Append("</section></div>");
         if (BackendWizard.Enabled(portal))
             body.Append(await http.RequestServices.GetRequiredService<BackendWizard>().ManagementAsync(http, portal, pending));
-        await PageAsync(http, body.ToString());
+        else
+            body.Append("<section><h2>Backend connections</h2><p>No backends are connected.</p></section>");
+        var scene = degraded ? "mist" : clients.Count > 0 ? "inlet" : "harbor";
+        await RenderAsync(http, scene, "Access overview", "Your connections", body.ToString(), form: true);
     }
 
     internal async Task SubmitAsync(HttpContext http, PortalDefinition portal, IFormCollection form)
@@ -184,23 +203,9 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
             await http.RequestServices.GetRequiredService<BackendWizard>().ShowAsync(http, portal, pending);
             return;
         }
-        await PageAsync(http, $"<p>{summary}</p><a href=\"/connections\">Manage connections</a>");
-    }
-
-    internal static Task RestartAsync(HttpContext http) =>
-        PageAsync(http, "<p>This request is no longer available. Restart login in your client or visit " +
-            "<a href='/connections'>Connections</a>. Completed connections are retained.</p>", 400, hasForm: false);
-
-    internal static Task PageAsync(HttpContext http, string body, int status = 200, bool hasForm = true)
-    {
-        http.Response.StatusCode = status;
-        http.Response.ContentType = "text/html; charset=utf-8";
-        return http.Response.WriteAsync($"""
-            <!doctype html>
-            <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-            <meta name="referrer" content="{(hasForm ? "strict-origin" : "no-referrer")}">
-            <title>MCPGateway connections</title>
-            <main><h1>MCPGateway connections</h1>{body}</main></html>
-            """, http.RequestAborted);
+        var logoutComplete = pending.Session != null;
+        await RenderAsync(http, logoutComplete ? "dusk" : "arrival",
+            logoutComplete ? "Portal session" : "Direct application",
+            logoutComplete ? "Session ended" : "Selection confirmed", $"<section>{Summary(summary)}{Manage}</section>");
     }
 }

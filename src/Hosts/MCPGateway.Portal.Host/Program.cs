@@ -141,6 +141,7 @@ public static class Program
         var graph = Load(builder, out var failure, out var credentials);
         if (graph is not null)
         {
+            PortalAssets.Register(builder.Services);
             builder.Services.AddSingleton(graph);
             builder.Services.AddSingleton<Admission>();
             if (credentials != null)
@@ -219,6 +220,7 @@ public static class Program
         {
             var admission = app.Services.GetRequiredService<Admission>();
             app.Use(admission.AdmitAsync);
+            PortalAssets.Map(app);
             app.UsePortalAuthentication();
             app.UseAuthorization();
             app.Use(admission.AuthorizedAsync);

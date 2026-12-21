@@ -64,7 +64,7 @@ public sealed partial class OAuthTests
         Assert.True((await pair.Grant.ReadAsync(Ct))!.Approved);
 
         var fresh = await ManageAsync(pair.B, pair.A);
-        Assert.Contains(action == "remove-portal" ? "entra:" + Proxy : "west.example.org — oauth:" + Client, fresh.Html);
+        Assert.Contains(action == "remove-portal" ? "entra:" + Proxy : "west.example.org</strong><bdi>Approved · oauth:" + Client, fresh.Html);
         await Replace(work);
         if (action == "remove-portal")
             Assert.True(await west.ApproveAsync(generation, Ct));
@@ -147,8 +147,8 @@ public sealed partial class OAuthTests
             using var consent = await Send(b, tab.Path, tab.Cookies);
             foreach (var html in new[] { page.Html, await consent.Content.ReadAsStringAsync(Ct) })
             {
-                Assert.Contains(Host + " — no approved clients. Sign-in pending for entra:" + Proxy, html);
-                Assert.Contains("west.example.org — no approved clients. Sign-in pending for oauth:" + Proxy, html);
+                Assert.Contains(Host + "</strong><bdi>No approved clients</bdi><bdi>Sign-in pending for entra:" + Proxy, html);
+                Assert.Contains("west.example.org</strong><bdi>No approved clients</bdi><bdi>Sign-in pending for oauth:" + Proxy, html);
                 Assert.DoesNotContain("seeded-", html);
             }
             Assert.Equal(false, await Sql($"""
@@ -165,7 +165,7 @@ public sealed partial class OAuthTests
             await Replace(west);
             var replaced = (await ManageAsync(a, b)).Html;
             Assert.DoesNotContain("Sign-in pending", replaced);
-            Assert.Contains("west.example.org — oauth:" + Proxy, replaced);
+            Assert.Contains("west.example.org</strong><bdi>Approved · oauth:" + Proxy, replaced);
 
             var stale = await ManageAsync(a, b);
             Assert.NotNull(await west.BeginAsync("west", "seeded-replace", Ct));
@@ -174,7 +174,7 @@ public sealed partial class OAuthTests
             using var portalOnly = await RemoveFromPage(a, await ManageAsync(b, a), "remove-portal");
             Assert.Equal(HttpStatusCode.OK, portalOnly.StatusCode);
             var replacement = await ManageAsync(b, a);
-            Assert.Contains("oauth:" + Proxy + ". Sign-in pending for oauth:" + Proxy, replacement.Html);
+            Assert.Contains("oauth:" + Proxy + "</bdi><bdi>Sign-in pending for oauth:" + Proxy, replacement.Html);
             using var removed = await RemoveFromPage(a, replacement, "disconnect");
             Assert.Equal(HttpStatusCode.OK, removed.StatusCode);
             Assert.Null(await west.ReadAsync(Ct));

@@ -1,0 +1,165 @@
+using MCPGateway.Configuration;
+using MCPGateway.Core;
+using static MCPGateway.OAuth.PortalPage;
+
+namespace MCPGateway.OAuth;
+
+// Build the visible impact from the same snapshot bound into the one-use form.
+// Neither the browser nor the illustration supplies a backend or a client.
+internal static class ConnectionView
+{
+    internal static string Heading(BackendDefinition backend)
+    {
+        var name = backend.Id == "cloudflare" ? "Cloudflare" : Encode(backend.Id);
+        return $"""
+            <section class="connection">
+            <h2>{name} · {Encode(backend.Connection)}</h2>
+            <div class="identity"><code>{Key(backend)}</code>
+            <span>Connection <code>{Encode(backend.Connection)}</code></span>
+            <span>Tool prefix <code>{Encode(backend.Code)}__</code></span></div>
+            """;
+    }
+
+    private static string Key(BackendDefinition backend) => $"{Encode(backend.Id)}/{Encode(backend.Connection)}";
+
+    private static string Describe(ConnectionStatus status, DateTimeOffset now)
+    {
+        if (status.Grant is not { } current)
+            return status.Expired ? "Expired. Needs sign-in." : "Disconnected.";
+        if (current.RefreshPending)
+            return "Temporarily unverifiable. A refresh is pending.";
+        return current.AccessExpiresAt <= now ? "Access token expired. Refreshes on next use." : "Connected.";
+    }
+
+    private static string ToolAccess(BackendDefinition backend)
+    {
+        var names = string.Join(", ", backend.PolicyNames().Select(name => $"<code>{Encode(name)}</code>"));
+        if (backend.Options.AllowAll)
+            return "All current and future tools" + (names.Length == 0 ? "" : " except " + names);
+        return names.Length == 0 ? "No tools" : "Only " + names;
+    }
+
+    internal static string Details(BackendDefinition backend, ConnectionStatus status, DateTimeOffset now)
+    {
+        var auth = (BackendAuthentication.OAuth)backend.Auth;
+        var current = status.Grant;
+        var account = current?.Account == null ? "Unknown. The provider hasn’t reported an account." : Encode(current.Account);
+        var granted = current == null ? "" : $"""
+            <div><dt>Provider account</dt><dd><bdi>{account}</bdi></dd></div>
+            <div><dt>Granted scopes</dt><dd><code>{Encode(string.Join(' ', current.Scopes))}</code></dd></div>
+            <div><dt>Connected since</dt><dd>{current.AuthorizedAt:u}</dd></div>
+            """;
+        var pending = status.LoginPending ? "<p class=notice>A connection attempt is pending.</p>" : "";
+        return $"""
+            {Heading(backend)}
+            <p class="badge">{Describe(status, now)}</p>
+            {pending}
+            <dl>
+            <div><dt>Tools</dt><dd>{ToolAccess(backend)}. Availability also depends on the provider account.</dd></div>
+            <div><dt>Destination</dt><dd><bdi>{Encode(backend.Endpoint.AbsoluteUri)}</bdi></dd></div>
+            <div><dt>Sign-in issuer</dt><dd><bdi>{Encode(auth.Issuer.OriginalString)}</bdi></dd></div>
+            <div><dt>Requested scopes</dt><dd><code>{Encode(string.Join(' ', auth.Scopes))}</code></dd></div>
+            {granted}
+            </dl>
+            <p>This connection is shared by name across portals. Each client needs approval on each portal.
+            Different names can use the same provider account.</p>
+            """;
+    }
+
+    private static string Affected(ConnectionStatus.Access? entry)
+    {
+        var count = entry == null ? 0 : entry.Approvals.Keys.Union(entry.PendingClients, StringComparer.Ordinal).Count();
+        return count == 1 ? "one client" : $"{count} clients";
+    }
+
+    private static string Impact(ConnectionStatus status)
+    {
+        var portals = status.Portals.Where(p => p.Approvals.Count != 0 || p.Pending).ToArray();
+        if (portals.Length == 0)
+            return "<p>No approved clients or pending sign-ins on any portal.</p>";
+
+        var groups = portals.Select(p =>
+        {
+            var clients = p.Approvals.Count == 0 ? "<bdi>No approved clients</bdi>" :
+                string.Concat(p.Approvals.Keys.Order(StringComparer.Ordinal).Select(id => $"<bdi>Approved · {Encode(id)}</bdi>"));
+            var pending = string.Concat(p.PendingClients.Select(id => $"<bdi>Sign-in pending for {Encode(id)}.</bdi>"));
+            return $"<li><strong>{Encode(p.Authority)}</strong>{clients}{pending}</li>";
+        });
+        return $"""
+            <div class="impact">
+            <h3>Access across portals</h3>
+            <p>Portals with activity <strong>{portals.Length}</strong> · Client approvals <strong>{portals.Sum(p => p.Approvals.Count)}</strong>
+            · Clients with pending sign-ins <strong>{portals.Sum(p => p.PendingClients.Length)}</strong></p>
+            <ul>{string.Concat(groups)}</ul>
+            <small>oauth = portal client · entra = direct application</small>
+            </div>
+            """;
+    }
+
+    private static string Consent(InteractionStore.Pending pending, GrantSnapshot? current)
+    {
+        var approve = current == null ? """<button name="action" value="connect">Allow and connect</button>""" :
+            current.Approved ? """<button name="action" value="keep">Keep this client's access</button>""" :
+            """<button name="action" value="approve">Allow this client to use the existing connection</button>""";
+        var skip = current?.Approved == true ? "" : """<button name="action" value="skip">Skip</button>""";
+        var effect = current == null ? "Allow and connect opens provider sign-in. Choose the account you want to use." :
+            current.Approved ? "Already approved. Keep lets this client continue using the permitted tools." :
+            "This connection is saved. This client still needs your approval to use the permitted tools.";
+        return $"""
+            <div class="decision">
+            <h3><bdi>{Client(pending)}</bdi></h3>
+            <p>Only allow a client you recognize. {effect}</p>
+            <div class="actions">{approve}{skip}</div>
+            </div>
+            """;
+    }
+
+    internal static string Actions(PortalDefinition portal, BackendDefinition backend, InteractionStore.Pending pending, ConnectionStatus status)
+    {
+        var current = status.Grant;
+        var choices = pending.Management ? "" : Consent(pending, current);
+        if (!pending.Management && current?.Approved == true)
+            choices += $"""
+                <div class="effect">
+                <p><strong>This client only</strong> · Remove access for <bdi>{Client(pending)}</bdi> on this portal.
+                This cancels its pending sign-ins for this connection. Other clients keep access.</p>
+                <button name="action" value="withdraw">Remove access for this client across all its sessions</button>
+                </div>
+                """;
+        if (current != null || status.LoginPending)
+        {
+            var local = status.Portals.SingleOrDefault(p => p.Authority == portal.Origin.Authority);
+            choices += Impact(status);
+            if (!pending.Management && current != null)
+                choices += $"""
+                    <div class="effect">
+                    <p><strong>Replace everywhere</strong> · A successful sign-in replaces <code>{Key(backend)}</code>
+                    across every portal. All existing approvals and pending sign-ins end.
+                    Only <bdi>{Client(pending)}</bdi> on this portal gets access.</p>
+                    <button name="action" value="connect">Allow and replace (reconnect)</button>
+                    </div>
+                    """;
+            choices += $"""
+                <div class="effect">
+                <p><strong>This portal only</strong> · Remove approvals and cancel pending sign-ins on
+                <bdi>{Encode(portal.Origin.Authority)}</bdi> for {Affected(local)}.
+                Keep the connection and other portals’ access.</p>
+                <button name="action" value="remove-portal">Remove portal access for {Key(backend)}</button>
+                </div>
+                <div class="effect danger">
+                <p><strong>Every portal</strong> · Delete this connection, all approvals and all pending attempts above.
+                We will try to revoke provider access. This does not sign you out of the provider.</p>
+                <button name="action" value="disconnect">Disconnect all clients from {Key(backend)} globally</button>
+                </div>
+                """;
+        }
+        if (!pending.Management)
+            choices += """
+                <div class="effect">
+                <p>Cancelling ends this request. Completed changes stay in place.</p>
+                <button name="action" value="cancel">Cancel login</button>
+                </div>
+                """;
+        return choices;
+    }
+}

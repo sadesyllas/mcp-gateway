@@ -164,8 +164,8 @@ public sealed partial class OAuthTests
         prompt = false;
         await page.GotoAsync(West + "connections");
         var impact = await page.InnerTextAsync("main");
-        Assert.Contains(Host + " — oauth:" + Client, impact);
-        Assert.Contains("west.example.org — oauth:" + Client, impact);
+        Assert.Contains(Host + "\nApproved · oauth:" + Client, impact);
+        Assert.Contains("west.example.org\nApproved · oauth:" + Client, impact);
         await page.GetByRole(AriaRole.Button, new() { Name = "Remove portal access for search/default" }).ClickAsync();
         await Tools(west, western, "office__read");
         await Bearer(a, eastern, "find__read", NextBearer);

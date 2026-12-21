@@ -175,24 +175,20 @@ internal static class EntraSignIn
         http.Response.StatusCode = status;
         var csrf = await http.RequestServices.GetRequiredService<InteractionStore>()
             .IssueFormAsync(http, portal, "wizard", pending);
-        // A no-referrer document posts Origin: null. Keep the same-origin form verifiable
-        // without ever sending the callback path, authorization code or state as a referrer.
-        http.Response.ContentType = "text/html; charset=utf-8";
-        await http.Response.WriteAsync($"""
-            <!doctype html>
-            <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-            <meta name="referrer" content="strict-origin">
-            <title>Authorize MCPGateway</title>
-            <main><h1>Authorize MCPGateway</h1>
-            <p>Allow <strong>{HtmlEncoder.Default.Encode(pending.ClientId!)}</strong> to access this portal?</p>
-            <p>{HtmlEncoder.Default.Encode(summary)} Return to your client after finishing.</p>
+        await PortalPage.RenderAsync(http, "voyage", "Final review", "Authorize MCPGateway", $"""
+            <section>
+            <h2>Allow <bdi>{HtmlEncoder.Default.Encode(pending.ClientId!)}</bdi> to access this portal?</h2>
+            <p>Finish gives this client a portal session with <code>{OAuthProxy.Scope}</code> access.
+            Return to your client after finishing.</p>
+            {PortalPage.Summary(summary)}
             <p>If your client stopped waiting, cancel and restart login in the client.
-            You can manage this session later at <a href="/connections">Connections</a>.</p>
+            Cancelling keeps changes you’ve already made. You can manage this session later at <a href="/connections">Connections</a>.</p>
             <form method="post" action="/finish">
             <input type="hidden" name="csrf" value="{csrf}">
+            <div class="actions">
             <button name="action" value="finish">Finish</button>
             <button name="action" value="cancel">Cancel</button>
-            </form></main></html>
-            """, http.RequestAborted);
+            </div></form></section>
+            """, status, form: true);
     }
 }

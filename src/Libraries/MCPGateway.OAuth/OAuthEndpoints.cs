@@ -135,7 +135,7 @@ public static class OAuthEndpoints
                 if (request.Headers.ContainsKey("Authorization") || !await ValidRequestAsync(http, portal))
                 {
                     if (path == "/finish")
-                        await ConnectionsPage.RestartAsync(http);
+                        await PortalPage.RestartAsync(http);
                     else
                         await ErrorAsync(http, "invalid_request");
                     return;
