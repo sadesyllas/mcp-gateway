@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15b — User-managed named connections.
-- **Next action:** Reviewer: review M15b with spec-review.
-- **Blocker:** None.
-- **Verification:** Passed 595/595 unfiltered, packaged HTTPS, 51 walkthrough pairs, 9 schema and 21 profile tests, Release build, format, packages and links.
+- **Next action:** Have `spec-exec` fix [R77–R81](REVIEW.md#m15b--user-managed-named-connections), then request M15b re-review. Pause before M15c.
+- **Blocker:** M15b review found issues. Verification of the populated upgrade is outstanding.
+- **Verification:** At `4d55b6a`, 3 offline editor tests passed and all 51 screenshot pairs matched the expected widths. Walkthrough cancellation and upgrade guidance failed review. The recorded 595/595 run was not repeated.
 
 ## Tracking
 
