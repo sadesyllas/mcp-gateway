@@ -318,8 +318,15 @@ older replicas and restart pending visits when upgrading.
 
 The gateway orders database work as follows.
 
-- A grant action locks only the selected named connection, including when
-  creating a first login. It stages changes, then tries a shared guard for
+- Approving or replacing an already selected name locks only that named
+  connection. Fixed mappings use the same connection lock.
+- Choosing a different name or making the first selection locks that
+  owner's mapping first, then the target connection. Only creation takes
+  an additional owner and backend quota lock before counting slots.
+  A switch then tries the previous grant row without waiting. If busy,
+  restart the review. This avoids opposing switches waiting on each other.
+  Provider sign-in runs between the reservation and completion transactions.
+- Each grant write stages changes, then tries a shared guard for
   this user on this portal and checks expiry and all applicable cancellation
   cutoffs. The connection lock remains held through commit. If sign-out has
   the exclusive guard or cancellation won, the entire change rolls back.
@@ -522,7 +529,7 @@ Disconnect and expiry remove the preference with its grant. Logout
 leaves saved choices intact.
 
 A new sign-in reserves the name and a slot in its one-use login row.
-The short write transaction serializes competing choices for that owner
+The short write transaction serializes competing creations for that owner
 and backend on the primary. It releases locks before provider navigation
 or exchange. The final transaction checks the displayed impact, prior
 version, eligibility, capacity and reservation again. Failed, denied and

@@ -461,8 +461,10 @@ internal sealed partial class PostgresGrant(DbContextOptions<GrantDatabase> opti
                 db.Database.SetDbConnection(transaction.Connection!);
             await using var tx = transaction == null ? await db.Database.BeginTransactionAsync(ct)
                 : await db.Database.UseTransactionAsync(transaction, ct);
-            if (selecting && context.Expected != null)
-                await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({DirectoryId}, 2))", ct);
+            // Only a new selection competes for the assignment. An approval or
+            // replacement of its current name is fenced by that name's row.
+            if (selecting && context.Expected is { } choice && choice.Name != backend.Connection)
+                await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({AssignmentId}, 3))", ct);
             // The advisory lock also serializes first logins where no row exists. Hash collisions
             // only serialize unrelated operations. Row locks coordinate with SKIP LOCKED cleanup.
             if (!loginsOnly || transaction == null)

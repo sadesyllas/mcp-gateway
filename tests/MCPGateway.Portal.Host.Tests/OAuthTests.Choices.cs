@@ -10,6 +10,42 @@ namespace MCPGateway.Portal.Host.Tests;
 public sealed partial class OAuthTests
 {
     [Fact]
+    public async Task ChoiceApprovalOnAnotherPortalCompletesWhileSelectedNameIsBlocked()
+    {
+        SharedGraph();
+        graph.Edit("backends/alpha", b => b["maxUserConnections"] = 2);
+        foreach (var portal in new[] { "cloudflare-mcp", "west" })
+            graph.Edit("portals/" + portal, p => p["backends"] = JsonNode.Parse("""
+                [{"backend":"alpha","choice":{"id":"primary","allNames":true,"allowCreate":true}}]
+                """));
+        await using var left = await StartAsync(graph, provider);
+        await using var right = await StartAsync(graph, provider);
+        async Task<(IBackendGrant Grant, Guid Generation)> Prepare(IGrantStore store, string portal, string name)
+        {
+            var user = SearchCaller();
+            var initial = await store.ChoicesAsync(portal, "alpha", user, ":primary", Ct);
+            await Replace(store.Open(portal, "alpha", user, name, initial.Current with { Creating = true }));
+            var caller = SearchCaller(SecondClient);
+            var choice = (await store.ChoicesAsync(portal, "alpha", caller, ":primary", Ct)).Current;
+            var grant = store.Open(portal, "alpha", caller, name, choice);
+            return (grant, (await grant.ReadAsync(Ct))!.Generation);
+        }
+
+        var a = await Prepare(left.Services.GetRequiredService<IGrantStore>(), "cloudflare-mcp", "one");
+        var key = (string)(await Sql("""SELECT "Owner" FROM backend_auth.named_grants"""))!;
+        var b = await Prepare(right.Services.GetRequiredService<IGrantStore>(), "west", "two");
+        await using var barrier = await db.BeginTransactionAsync(Ct);
+        await Sql($"""SELECT 1 FROM backend_auth.named_grants WHERE "Owner" = '{key}' FOR UPDATE""");
+        var blocked = a.Grant.ApproveAsync(a.Generation, Ct);
+        await WaitForGrantLocksAsync(1);
+        Assert.True(await b.Grant.ApproveAsync(b.Generation, Ct).WaitAsync(TimeSpan.FromSeconds(3), Ct));
+        Assert.True((await b.Grant.ReadAsync(Ct))!.Approved);
+        Assert.False(blocked.IsCompleted);
+        await barrier.RollbackAsync(Ct);
+        Assert.True(await blocked);
+    }
+
+    [Fact]
     public async Task ChoiceCursorCannotResumeAfterSwitchingBackToTheSameAccountAndCatalog()
     {
         var bearer = await Redeem(first, await Code());

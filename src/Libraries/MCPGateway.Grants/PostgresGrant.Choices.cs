@@ -77,6 +77,9 @@ internal sealed partial class PostgresGrant
         if (context.Expected is not { } expected)
             return true;
         var name = backend.Connection;
+        // Reserve or convert a quota slot only after acquiring the target.
+        if (expected.Creating)
+            await slot.Db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({DirectoryId}, 2))", ct);
         var catalog = await CatalogAsync(slot, ct);
         if (catalog.Current.Name != expected.Name || catalog.Current.Stamp != expected.Stamp ||
             !MappingRevisions.Eligible(context.Portal, backend, name))
@@ -98,8 +101,9 @@ internal sealed partial class PostgresGrant
             return false;
         if (PreviousKey is { } old)
         {
+            // Opposing switches on different portals must not wait on one another.
             var row = await slot.Db.Grants.FromSql($"""
-                SELECT * FROM backend_auth.named_grants WHERE "Owner" = {old} FOR UPDATE
+                SELECT * FROM backend_auth.named_grants WHERE "Owner" = {old} FOR UPDATE NOWAIT
                 """).SingleOrDefaultAsync(ct);
             if (row == null || row.Binding != binding || row.ExpiresAt <= slot.Now)
                 return false;

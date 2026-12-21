@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15b — User-managed named connections.
-- **Next action:** Have `spec-exec` fix [R77–R81](REVIEW.md#m15b--user-managed-named-connections), then request M15b re-review. Pause before M15c.
-- **Blocker:** M15b review found issues. Verification of the populated upgrade is outstanding.
-- **Verification:** At `4d55b6a`, 3 offline editor tests passed and all 51 screenshot pairs matched the expected widths. Walkthrough cancellation and upgrade guidance failed review. The recorded 595/595 run was not repeated.
+- **Next action:** Fix and verify [R77–R81](REVIEW.md#m15b--user-managed-named-connections). Pause before M15c.
+- **Blocker:** None.
+- **Verification:** Populated upgrade, lock isolation and walkthrough checks outstanding.
 
 ## Tracking
 
@@ -41,7 +41,7 @@
 | M14 | Client and operator acceptance | ✅ | ✅ | ✅ |
 | M15 | Animated portal controls and interaction feedback | ✅ | ✅ | ✅ |
 | M15a | Cloudflare portal and MCPGateway local names | ✅ | ✅ | ✅ |
-| M15b | User-managed named connections | ✅ | ✅ | ⬜ |
+| M15b | User-managed named connections | ⬜ | ⬜ | ⬜ |
 | M15c | Direct application names, access review and safe redeployment | ⬜ | ⬜ | ⬜ |
 | M15d | Optional HTTP hooks for tool calls | ⬜ | ⬜ | ⬜ |
 | M15e | Final configuration schema and examples | ⬜ | ⬜ | ⬜ |
