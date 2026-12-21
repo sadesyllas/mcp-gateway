@@ -4,10 +4,10 @@
 
 ## Current work
 
-- **Milestone:** M15 — Animated portal controls and interaction feedback.
-- **Next action:** Reviewer: review M15 with `spec-review`, including [R68–R72](REVIEW.md#m15--animated-portal-controls-and-interaction-feedback).
-- **Blocker:** None. Fixes await independent verification.
-- **Verification:** User approved the selected screens and walkthrough. After fixes, Linux Release build, format, dependency checks, 580/580 unfiltered tests, packaged HTTPS and [local walkthrough checks](docs/portal.md#repeat-the-browser-checks) passed at 1280 and 390 pixels for 35 screens and four variants.
+- **Milestone:** M15a — Cloudflare portal and MCPGateway local names.
+- **Next action:** Use `spec-exec` to begin the [M15a naming migration](#m15a--cloudflare-portal-and-mcpgateway-local-names).
+- **Blocker:** None.
+- **Verification:** M15 passed independent review at `4dcf9a0`. Release build, format, 127 targeted tests and all 39 desktop and mobile [examples](docs/portal.md#repeat-the-browser-checks) passed. Confirmed the 580-test run, packaged HTTPS and user walkthrough approval.
 
 ## Tracking
 
@@ -39,7 +39,7 @@
 | M12 | Replica resilience and capacity | ✅ | ✅ | ✅ |
 | M13 | Docker and OpenShift delivery | ✅ | ✅ | ✅ |
 | M14 | Client and operator acceptance | ✅ | ✅ | ✅ |
-| M15 | Animated portal controls and interaction feedback | ✅ | ✅ | ⬜ |
+| M15 | Animated portal controls and interaction feedback | ✅ | ✅ | ✅ |
 | M15a | Cloudflare portal and MCPGateway local names | ⬜ | ⬜ | ⬜ |
 | M15b | User-managed named connections | ⬜ | ⬜ | ⬜ |
 | M15c | Direct application names, access review and safe redeployment | ⬜ | ⬜ | ⬜ |
