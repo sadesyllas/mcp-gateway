@@ -93,6 +93,14 @@ public sealed partial class OAuthTests
         return app;
     }
 
+    private static async Task ChooseConnectionAction(IPage tab, string action)
+    {
+        if (action == "replace")
+            await tab.GetByText("Manage connection", new() { Exact = true }).ClickAsync();
+        var value = action is "fail" or "replace" ? "connect" : action;
+        await tab.Locator($"button[value='{value}']").ClickAsync();
+    }
+
     [Fact]
     public async Task WizardBrowserSeparatesClientsUsersPortalsAndBackendsAtOneEndpoint()
     {
@@ -149,13 +157,13 @@ public sealed partial class OAuthTests
                 oauth.Registered = "registered-" + backend;
                 oauth.Access = $"seeded-{label}-{backend}";
                 oauth.Fault = action == "fail" ? "down" : null;
-                await tab.Locator($"button[value='{(action == "fail" ? "connect" : action)}']").ClickAsync();
+                await ChooseConnectionAction(tab, action);
             }
             var finish = tab.GetByRole(AriaRole.Button, new() { Name = "Finish" });
             await finish.WaitForAsync();
             Assert.Equal(client, await tab.Locator(".route bdi").First.InnerTextAsync());
             Assert.Equal(new Uri(origin).Authority, await tab.Locator(".route bdi").Nth(1).InnerTextAsync());
-            Assert.Equal(actions.Count(a => a is "connect" or "approve" or "keep"), await tab.Locator(".route li").CountAsync());
+            Assert.Equal(actions.Count(a => a is "connect" or "replace" or "approve" or "keep"), await tab.Locator(".route li").CountAsync());
             if (actions.Contains("fail"))
                 Assert.Contains("Provider unavailable", await tab.InnerTextAsync("main"));
             Assert.DoesNotContain("seeded-", await tab.ContentAsync());
@@ -193,7 +201,7 @@ public sealed partial class OAuthTests
         Assert.Null(await GrantFor("middle").ReadAsync(Ct));
         var secondToken = await Login(page, SecondClient, "two", ["approve", "skip", "skip"]);
         await Visible(b, secondToken, ("a__search", "one-alpha"));
-        var all = await Login(page, Client, "new", ["connect", "connect", "keep"]);
+        var all = await Login(page, Client, "new", ["replace", "connect", "keep"]);
         await Visible(a, all, ("a__search", "new-alpha"), ("b__read", "one-beta"), ("m__search", "new-middle"));
         Assert.False((await GrantFor("alpha", SecondClient).ReadAsync(Ct))!.Approved);
         await Visible(b, secondToken);

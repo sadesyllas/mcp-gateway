@@ -17,7 +17,12 @@ your pending requests on that portal. Other sessions stay active.
 On the overview, **Destination and scopes** expands in place by tap,
 click, Enter or Space. It shows the endpoint, sign-in issuer, requested
 scopes and any granted scopes and connection time. Account, tools and
-affected clients remain visible. Consent shows those details up front.
+affected clients remain visible. Consent shows the provider details up front.
+
+On **Review access**, expand **Manage connection** to see replacement,
+removal of portal access and global disconnect when available. Tap, click or press
+Enter or Space to open or close it. The choice for this client and
+**Cancel login** stay visible. The overview lists removal actions directly.
 
 Read **Access across portals** before replacing or removing a connection.
 Client approvals are counted per portal. Pending sign-ins are listed
@@ -116,8 +121,10 @@ revocation and sign-out across replicas.
 
 For a walkthrough, compare each pair against the table above. Use
 synthetic fixtures only. On 01 and 02 compare the primary control with
-Skip, on 05 select a direct application, and on 08 and 30 compare the
-scope of removal and replacement. Inspect 22 for the static callback
+Skip. On 05 select a direct application. On 06 and 09 expand **Manage
+connection** and compare the affected clients with the overview on 08.
+On 30 the same disclosure is already open for the capture. Check the
+other portal's pending sign-in before replacing. Inspect 22 for the static callback
 exception. Use the actual controls with test accounts or a sandboxed
 copy of the visible controls with identical CSS, no forms, hidden values
 or navigation. Repeat with reduced motion. A screenshot cannot show the

@@ -357,6 +357,11 @@ differ. A prefix changes tool names only.
   pending sign-ins for this connection, including in other tabs. Other clients
   keep their approvals and pending sign-ins. Start a fresh login to grant
   access again.
+
+Open **Manage connection** to review affected clients and pending
+sign-ins before making changes beyond this client. Expanding it does
+not submit the form.
+
 - **Allow and replace** reconnects the shared account. Success removes
   every prior approval and cancels pending attempts for this name across
   portals. Only the initiating client here gains access. Declining consent or
@@ -461,7 +466,8 @@ after a timeout.
 
 If a previously available tool requires reconnection, use the same portal
 identity and verified client. For portal OAuth, restart authorization and
-choose **Allow and connect** or **Allow and replace**. For direct delegated
+choose **Allow and connect** or open **Manage connection** and choose
+**Allow and replace**. For direct delegated
 access, list tools, open the portal's `/connections` page and select your
 client. Verify permissions, finish and list tools again. An explicit tool
 allowlist or prior discovery within the call lets the portal provide this

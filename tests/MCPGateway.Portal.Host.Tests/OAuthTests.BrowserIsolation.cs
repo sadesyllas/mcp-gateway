@@ -134,7 +134,7 @@ public sealed partial class OAuthTests
             parameters["resource"] = origin + "mcp";
             parameters["redirect_uri"] = WebRedirect;
             await tab.GotoAsync(QueryHelpers.AddQueryString(origin + "authorize", parameters));
-            await tab.Locator("button[value=connect]").WaitForAsync();
+            await tab.Locator(".decision").WaitForAsync();
             return tab;
         }
 

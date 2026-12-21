@@ -26,7 +26,7 @@ public sealed partial class OAuthTests
             await page.SetViewportSizeAsync(width, 844);
             Assert.True(await page.EvaluateAsync<bool>("""
                 () => document.documentElement.scrollWidth <= innerWidth &&
-                [...document.querySelectorAll('button,label,summary')].every(el =>
+                [...document.querySelectorAll('button:not(details:not([open]) button),label,summary')].every(el =>
                     el.offsetHeight >= 44 && el.innerText.trim() && el.scrollWidth <= el.clientWidth + 1)
                 """), state + " at " + width);
             if (width != 320 && Environment.GetEnvironmentVariable("MCPGATEWAY_CAPTURES") is { } folder)
@@ -105,6 +105,7 @@ public sealed partial class OAuthTests
         });
         await OpenReview(page);
         await Screen(page, "01-connect", "cloudflare/default");
+        Assert.Equal(0, await page.Locator("details").CountAsync());
         var pulse = page.Locator(".pulse");
         Assert.Empty(await page.EvaluateAsync<string[]>("document.getAnimations().map(a => a.animationName)"));
         await Feedback(pulse, "strokeDashoffset", () => page.Keyboard.PressAsync("Tab"));
@@ -196,8 +197,22 @@ public sealed partial class OAuthTests
             await page.GetByRole(AriaRole.Radio, new() { Name = Proxy }).CheckAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Confirm selection" }).ClickAsync();
         }
+        Task<string[]> VisibleActions(ILocator container) => container.GetByRole(AriaRole.Button)
+            .EvaluateAllAsync<string[]>("buttons => buttons.map(button => button.value)");
         await Select();
         await Screen(page, "06-approve", "saved");
+        var management = page.Locator("details");
+        var manage = management.Locator("summary");
+        Assert.Equal("Manage connection", await manage.InnerTextAsync());
+        Assert.Equal(["approve", "skip", "cancel"], await VisibleActions(page.Locator("main")));
+        Assert.False(await management.Locator(".impact").IsVisibleAsync());
+        await Feedback(manage, "boxShadow", () => manage.FocusAsync());
+        await page.Keyboard.PressAsync("Enter");
+        Assert.Contains("Approved · oauth:cli", await management.InnerTextAsync());
+        Assert.Equal(["connect", "remove-portal", "disconnect"], await VisibleActions(management));
+        await page.Keyboard.PressAsync("Space");
+        await page.Keyboard.PressAsync("Tab");
+        Assert.True(await page.Locator("button[value=cancel]").EvaluateAsync<bool>("el => el.matches(':focus-visible')"));
         await page.Locator("button[value=approve]").ClickAsync();
         await page.Locator("button[value=skip]").ClickAsync();
         await Screen(page, "07-direct", "List tools again");
@@ -206,6 +221,7 @@ public sealed partial class OAuthTests
         await Screen(page, "08-distinct", "Client approvals 2");
         await Select();
         await Screen(page, "09-withdraw", "Already approved");
+        Assert.Equal(["keep", "withdraw", "cancel"], await VisibleActions(page.Locator("main")));
         await page.Locator("button[value=withdraw]").ClickAsync();
         await page.Locator("button[value=skip]").ClickAsync();
         Assert.Empty((await WireBackend.SendAsync(a, direct))["result"]!["tools"]!.AsArray());
@@ -375,7 +391,7 @@ public sealed partial class OAuthTests
         await using var endpoints = await BrowserEndpoints(oauth);
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await Browser(playwright, ingress, endpoints);
-        var page = await browser.NewPageAsync(new() { IgnoreHTTPSErrors = true });
+        var page = await browser.NewPageAsync(new() { IgnoreHTTPSErrors = true, HasTouch = true, JavaScriptEnabled = false });
         page.SetDefaultTimeout(10000);
         var pending = await BackendStart(a, b, oauth);
         await page.GotoAsync(Origin + "connections");
@@ -422,13 +438,18 @@ public sealed partial class OAuthTests
         Assert.True(await west.ApproveAsync((await west.ReadAsync(Ct))!.Generation, Ct));
         Assert.NotNull(await west.BeginAsync("west", "seeded-verifier", Ct));
         await OpenReview(page);
+        await page.SetViewportSizeAsync(390, 844);
+        await page.GetByText("Manage connection", new() { Exact = true }).TapAsync();
+        await page.Mouse.MoveAsync(0, 0);
+        await page.WaitForFunctionAsync("() => document.getAnimations().length === 0", null, new() { Timeout = 2000 });
         await Screen(page, "30-shared", "west.example.org");
+        Assert.Contains("Sign-in pending", await page.InnerTextAsync("details"));
         await page.Locator("button[value=connect]").ClickAsync();
         await Screen(page, "31-refused", "Connection declined");
         Assert.Equal(0, await page.Locator(".route li").CountAsync());
         oauth.Deny = false;
         await OpenReview(page);
-        await page.Locator("button[value=connect]").ClickAsync();
+        await ChooseConnectionAction(page, "replace");
         await Screen(page, "35-replaced", "search/default");
         Assert.Equal("search/default", await page.Locator(".route li bdi").InnerTextAsync());
         Assert.False((await west.ReadAsync(Ct))!.Approved);

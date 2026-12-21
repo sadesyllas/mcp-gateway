@@ -59,7 +59,7 @@ public sealed partial class OAuthTests
             parameters["resource"] = origin + "mcp";
             parameters["redirect_uri"] = WebRedirect;
             await tab.GotoAsync(QueryHelpers.AddQueryString(origin + "authorize", parameters));
-            await tab.Locator("button[value=connect]").WaitForAsync();
+            await tab.Locator(".decision").WaitForAsync();
         }
 
         async Task<string> Login(string origin, string firstAction, string secondAction)
@@ -68,12 +68,12 @@ public sealed partial class OAuthTests
             foreach (var (name, action) in new[] { ("default", firstAction), ("work", secondAction) })
             {
                 Assert.Contains("Connection " + name, await page.InnerTextAsync("main"));
-                if (action == "connect")
+                if (action is "connect" or "replace")
                 {
                     oauth.Access = "seeded-" + origin.Split('/')[2] + "-" + name;
                     oauth.Lifetime = name == "default" ? 30 : 3600;
                 }
-                await page.Locator($"button[value='{action}']").ClickAsync();
+                await ChooseConnectionAction(page, action);
             }
             await page.GetByRole(AriaRole.Button, new() { Name = "Finish" }).ClickAsync();
             await page.WaitForURLAsync(WebRedirect + "?*");
@@ -178,7 +178,7 @@ public sealed partial class OAuthTests
         await Bearer(west, western, "west__read", NextBearer);
 
         await Begin(stale, Origin);
-        await Login(West, "connect", "keep");
+        await Login(West, "replace", "keep");
         await stale.Locator("button[value=keep]").ClickAsync();
         await stale.GetByText("Restart login", new() { Exact = false }).WaitForAsync();
         await Tools(a, eastern, "team__search");

@@ -76,8 +76,11 @@ dd { margin: 0 }
 .snapshot .badge, .snapshot .impact { margin: 0 }
 .snapshot dl { border: 0; margin: .6rem 0 0; padding: 0 }
 .snapshot dl div { grid-template-columns: 8.6rem minmax(0,1fr) }
-.snapshot summary { color: #095da3; cursor: pointer; font-weight: 620; padding-block: .65rem; min-height: 46px }
-.snapshot summary:hover { text-decoration: underline }
+summary { color: #095da3; cursor: pointer; font-weight: 620; padding-block: .65rem; min-height: 46px }
+summary:hover { text-decoration: underline }
+.manage { border-top: 1px solid var(--rule); padding-block: .3rem }
+.manage[open] { padding-bottom: 1.2rem }
+.manage .impact { margin-top: .3rem }
 .snapshot .impact { padding: .9rem 1rem }
 .snapshot .impact p { margin: .4rem 0 }
 .snapshot .impact ul { margin-block: .4rem }
@@ -164,6 +167,7 @@ input { accent-color: var(--accent); height: 20px; width: 20px; flex: none; marg
 
 @media (min-width: 48.01rem) {
     .division { font-size: 1.7rem }
+    .flow bdi:last-child { flex-shrink: 0; max-width: 46% }
 }
 
 label:has(input:checked) { border-color: var(--accent); background: var(--tint) }

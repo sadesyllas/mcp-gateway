@@ -189,18 +189,15 @@ internal static class ConnectionView
         if (current != null || status.LoginPending)
         {
             var local = status.Portals.SingleOrDefault(p => p.Authority == portal.Origin.Authority);
-            if (!pending.Management)
-                choices += Impact(status);
-            if (!pending.Management && current != null)
-                choices += $"""
-                    <div class="effect">
-                    <p><strong>Replace everywhere</strong> · A successful sign-in replaces <code>{Key(backend)}</code>
-                    across every portal. All existing approvals and pending sign-ins end.
-                    Only <bdi>{Client(pending)}</bdi> on this portal gets access.</p>
-                    <button name="action" value="connect">Allow and replace (reconnect)</button>
-                    </div>
-                    """;
-            choices += $"""
+            var replace = pending.Management || current == null ? "" : $"""
+                <div class="effect">
+                <p><strong>Replace everywhere</strong> · A successful sign-in replaces <code>{Key(backend)}</code>
+                across every portal. All existing approvals and pending sign-ins end.
+                Only <bdi>{Client(pending)}</bdi> on this portal gets access.</p>
+                <button name="action" value="connect">Allow and replace (reconnect)</button>
+                </div>
+                """;
+            var removals = $"""
                 <div class="effect">
                 <p><strong>This portal only</strong> · Remove approvals and cancel pending sign-ins on
                 <bdi>{Encode(portal.Origin.Authority)}</bdi> for {Affected(local)}.
@@ -212,6 +209,14 @@ internal static class ConnectionView
                 We will try to revoke provider access. This does not sign you out of the provider.</p>
                 <button name="action" value="disconnect">Disconnect all clients from {Key(backend)} globally</button>
                 </div>
+                """;
+            choices += pending.Management ? removals : $"""
+                <details class="manage">
+                <summary>Manage connection</summary>
+                {Impact(status)}
+                {replace}
+                {removals}
+                </details>
                 """;
         }
         if (!pending.Management)

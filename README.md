@@ -33,9 +33,10 @@ The [portal screens](docs/portal.md) separate portal sessions
 from backend accounts. For example, `cloudflare/default` and
 `cloudflare/work` have independent approvals even at one destination.
 Check the account and prefix before acting. On **Your connections**,
-open **Destination and scopes** for the provider details.
-The pages work without
-JavaScript. Focus the proposed access control to highlight the link
+open **Destination and scopes** for the provider details. During consent,
+open **Manage connection** to see who would be affected by replacement,
+removal of portal access or global disconnect. The pages work without JavaScript.
+Focus the proposed access control to highlight the link
 between the client and connection. At final review, focus **Finish**
 to trace the request through the portal to the connections approved
 or kept during this login. Removal controls highlight their
