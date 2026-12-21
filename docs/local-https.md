@@ -83,7 +83,9 @@ restarts and drain every writer. In the original shell restore the
 The following example assumes default paths after choosing the installation.
 Use the actual config, secret and TLS sources if overridden. Check the
 controlled root separately if you used a [temporary installation](cloudflare.md#temporary-two-name-https)
-such as `$HOME/.mcpgateway-https`.
+such as `$HOME/.mcpgateway-https`. Keep a clean controlled shell for
+controlled, staging and Mac integration commands. Keep all private
+overrides in a separate private shell. Record the paths below for both.
 
 ```zsh
 umask 077
@@ -95,7 +97,10 @@ new="$controlled/cloudflare-mcp"
 docker --context colima compose ls -a
 ```
 
-For each installed project set `profile` to `"$private"` or `"$old"`.
+If `MCPGATEWAY_LOCAL_DIR` or its previous spelling is set, use its
+actual value for `private`. Record the original private TLS directory
+as `original_tls`. With shared TLS this is `"$old"`. For each installed
+project set `profile` to `"$private"` or `"$old"`.
 Match its ID, containers, read-only mounts and database volume with the
 original inventory. Keep paths and IDs private. A missing project file,
 both controlled directories present, an unexpected primary, or an unknown
@@ -177,37 +182,66 @@ tenant and application IDs, API audience, Application ID URI and client
 returns intact. Compare privately with the backup. Do not copy fixture
 credentials, project IDs or example graphs over a retained installation.
 
-For the original controlled folder, verify that `$new` is absent, including
+**With a retained controlled project**, verify that `$new` is absent, including
 symlinks. Move the entire folder on the same filesystem. Replace just the
 TLS pair after preserving the originals. A mismatched trust marker blocks
 startup and trust installation. Check each destination is free
-before each move. For a separate TLS override preserve its directory and
-replace just its pair in the same way. Keep matching override spellings
-in sync if their target moved.
+before each move. This project will own Mac integration for the new leaf.
 
 ```zsh
 test ! -e "$new" && test ! -L "$new" && mv "$old" "$new"
 mv "$new/portal.crt" "$stage/original.crt"
 mv "$new/portal.pfx" "$stage/original.pfx"
 cp -p "$stage/cloudflare-mcp/portal.crt" "$stage/cloudflare-mcp/portal.pfx" "$new/"
+tls_home="$controlled"
 ```
 
-If there was no controlled profile, keep the staged fixture under its
-separate installation root for TLS and use its explicit TLS path.
-Never substitute it for an existing project. Keep the workload secret
-outside service mounts. Preserve signing and encryption keys.
+**With only a retained private project**, skip the move above. Set
+`tls_home="$stage"` instead. Keep this isolated installation and its
+project file for Mac integration, even after its disposable stack stops.
+Never use its project ID for the private database.
+
+**In the private shell**, set the same `tls_home` and choose the
+appropriate mount before validation. For shared TLS, use the moved
+controlled folder. For a private-only installation without a separate
+override, point directly at the staged leaf.
+
+```zsh
+export MCPGATEWAY_TLS_DIR="$tls_home/cloudflare-mcp"
+```
+
+For a **separate private TLS override**, use this block instead.
+Keep the original external mount, back up its pair separately, then
+copy the same tested leaf and bundle. Stop if that directory still has
+a trust marker or overlaps either fixture. Resolve ownership first.
+
+```zsh
+export MCPGATEWAY_TLS_DIR="$original_tls"
+mv "$original_tls/portal.crt" "$stage/private-original.crt"
+mv "$original_tls/portal.pfx" "$stage/private-original.pfx"
+cp -p "$tls_home/cloudflare-mcp/portal.crt" "$tls_home/cloudflare-mcp/portal.pfx" "$original_tls/"
+```
+
+If the previous TLS variable is in use, also set
+`export MCPKOSKINO_TLS_DIR="$MCPGATEWAY_TLS_DIR"`. Keep these settings
+for private publication, startup and drain. Keep the workload secret
+outside service mounts and preserve signing and encryption keys.
 
 ### Publish each retained project
 
 Follow [offline publication](grant-storage.md#publish-a-change) separately
-on each original primary. For the private project first validate the
+on each original primary. Skip absent projects. Complete **all** offline
+checks before starting either portal. For the private project first validate the
 independently reviewed source with the original secret and new TLS mounts.
 If using the legacy config override, temporarily supply the same value
 under both spellings. For controlled validation use its own root and
-`--source`. Record the corresponding `Graph` as `expected` for each one.
+`--source`. Record the corresponding `Graph` as `expected` in each
+project's shell. Do not copy values from one to the other.
 
 ```zsh
-MCPGATEWAY_CONFIG_DIR="$stage/private-intended" scripts/local_https.py validate
+# Private shell. Temporary assignments leave the actual mount unchanged.
+MCPGATEWAY_CONFIG_DIR="$stage/private-intended" MCPKOSKINO_CONFIG_DIR="$stage/private-intended" scripts/local_https.py validate
+# Controlled shell.
 MCPGATEWAY_HOME_DIR="$controlled" scripts/local_https.py validate --controlled --source "$stage/controlled-intended"
 ```
 
@@ -234,20 +268,52 @@ MCPGATEWAY_HOME_DIR="$controlled" scripts/local_https.py cleanup-apply --control
 MCPGATEWAY_HOME_DIR="$controlled" scripts/local_https.py cleanup-preview --controlled --expected "$expected"
 ```
 
-For each existing project reset `project` from its current profile as
-above. Run this check after apply and recheck before reopening traffic.
+After the second preview, check the primary for each retained project.
+Set `profile="$new"` for controlled or `profile="$private"` for private.
+For a graph rollback use `profile="$old"` for controlled instead.
+Match the project and database volume with the original inventory.
 
 ```zsh
+project="$(cat "$profile/project")" || exit 1
 docker --context colima exec -i "$project-postgres-1" psql -XAt -U postgres -v ON_ERROR_STOP=1 \
   -c 'SELECT NOT pg_is_in_recovery() AND pending IS NULL AND accepted IS NOT NULL FROM backend_auth.deployment'
 ```
 
-Confirm a single `t` from the [published-primary query](grant-storage.md#publish-a-change)
-and no outstanding retirements before restarting each project. Verify the
-same volume ID and key ring. Run only one portal at a time. Start controlled
-with `MCPGATEWAY_HOME_DIR="$controlled" scripts/local_https.py up`, repeat
-the staged smoke check with that root and drain it again. Use
-`scripts/local_https.py up --deployment` with the original private overrides.
+Confirm a single `t` from the [published-primary query](grant-storage.md#publish-a-change),
+the same volume ID and key ring, and no outstanding retirements on every
+primary before startup.
+
+### Start one tunnel at a time
+
+Port 18443 belongs to one launcher at a time. Leave the relay stopped
+until the intended portal is the sole listener. If there is a retained
+controlled project, run these checks first in the clean controlled shell.
+For private-only migration, skip this block entirely.
+
+```zsh
+MCPGATEWAY_HOME_DIR="$controlled" scripts/local_https.py up
+MCPGATEWAY_HOME_DIR="$controlled" tests/https/smoke.py --running
+```
+
+For controlled-only use, leave that portal running. If switching to
+private, drain controlled first and confirm no listener remains.
+
+```zsh
+MCPGATEWAY_HOME_DIR="$controlled" scripts/local_https.py drain --controlled
+netstat -an -p tcp | grep -E '\.18443 +.*LISTEN'
+```
+
+Expect no output from the listener check. In the private shell, with
+the recorded private overrides and selected TLS mount, run
+
+```zsh
+cmp "$MCPGATEWAY_TLS_DIR/portal.crt" "$tls_home/cloudflare-mcp/portal.crt"
+scripts/local_https.py up --deployment
+```
+
+Confirm readiness and the same project, volume and mounts. Leave this
+portal running for Mac integration. Do not start the controlled portal
+again to install trust.
 
 ### Enable clients and roll back safely
 
@@ -261,7 +327,7 @@ issuer-specific path. Verify the provider uses that return. The client's
 own callback, such as `http://127.0.0.1:38081/return`, stays separate.
 
 [Install and verify Mac integration](#enable-ordinary-mac-clients-on-port-443)
-using the selected controlled root. Update each MCP client URL and OAuth
+from the clean shell using the recorded `tls_home`. Update each MCP client URL and OAuth
 resource to `https://cloudflare-mcp.mcpgateway.test/mcp`. Rediscover issuer
 `https://cloudflare-mcp.mcpgateway.test/`. Restart sign-in and pending work,
 register again for changed returns, reconnect invalidated grants and approve
@@ -275,10 +341,14 @@ checking every dependent deployment and the rollback plan.
 On interruption, leave ingress closed. Restore missing files from matching
 backups without overwriting conflicts. Finish any pending publication for
 its exact target first. Stop the relay, drain all writers and remove the
-new scoped integration while its leaf, marker and project are still in
-place. Save the new graph and TLS pair outside mounts. Reverse the
-controlled directory move only when the original path is free. Restore
-the original graph, matching TLS pair, directory overrides, project IDs
+new scoped integration with
+`MCPGATEWAY_HOME_DIR="$tls_home" scripts/mac_client.py remove` while its
+leaf, marker and project are still in place. Save the new graph and TLS
+pair outside mounts. Reverse the
+controlled directory move only when the original path is free. Copy each
+`"$stage/$kind-original"` back into its empty mount location. Keep the
+independent originals for validation. Restore the matching TLS pair,
+directory overrides, project IDs
 and registered addresses. Keep each original PostgreSQL primary, volume,
 key ring and secrets. Never restore stale data or trust markers.
 
@@ -288,10 +358,15 @@ projects and volume IDs again. Stop if the original leaf is expired or
 does not cover both former names. Reissue a matching two-name leaf
 before proceeding. Run each project's steps separately with ingress closed.
 
-For private, in the original private shell change to `"$rollback"`, use
-the original overrides and repeat [private publication](#change-an-existing-private-deployment)
-with an independent copy of the complete original graph. Check the
-published primary before startup. Do not reuse the cutover fingerprint.
+For private, in the original private shell change to `"$rollback"` with
+the original overrides and run
+
+```zsh
+MCPGATEWAY_CONFIG_DIR="$stage/private-original" MCPKOSKINO_CONFIG_DIR="$stage/private-original" scripts/local_https.py validate
+```
+
+Set `expected` from this `Graph`. Repeat [private publication](#change-an-existing-private-deployment)
+and the primary check. Do not reuse the cutover fingerprint.
 
 For controlled, use a clean shell in `"$rollback"` with the original
 `old` directory and the independently verified backup in
@@ -318,11 +393,16 @@ unset MCPGATEWAY_CONFIG_DIR
 ```
 
 Repeat the [primary check](#publish-each-retained-project) for each
-project. Only after every check passes, use the same one-tunnel startup
-order from `"$rollback"` with the original mounts and names. The current
-launcher's `drain --controlled` can stop the original controlled project
-between checks. Reinstall scoped trust using the compatible tree on the
-original leaf's owner. Verify restored routing and [logout on unchanged
+project. Only after every check passes, repeat [startup](#start-one-tunnel-at-a-time)
+from `"$rollback"` with the original mounts and names. Skip absent
+projects. For a controlled project run the `up` and smoke commands there,
+then use the **current checkout** for `MCPGATEWAY_HOME_DIR="$controlled" scripts/local_https.py drain --controlled`
+if switching to private. For private, verify the mounted TLS pair against
+the original backup instead of comparing it with the new leaf. Start
+`scripts/local_https.py up --deployment` from `"$rollback"`. Reinstall
+only the original scoped integration with the original leaf's owner
+from the compatible tree. Check the original portal and callback host
+using their restored names. Verify [logout on unchanged
 portals](rename.md#rollback-compatibility). Require fresh authorization
 for changed bindings. Check that obsolete tokens and handoffs stay invalid
 after rollback, even when the previous address is reachable again.
@@ -377,11 +457,19 @@ authorization code redemption and authenticated listing.
 ## Enable ordinary Mac clients on port 443
 
 This optional installation requires local authorization and `socat`.
-Start the controlled portal first. Ensure nothing else owns port 443.
-Run the following in a terminal and keep the last command in the foreground.
+Start **one** intended portal on 18443. Leave it running. For a fresh
+controlled setup use the [controlled startup](#test-without-changing-mac-trust-or-dns).
+For a fresh private deployment use the [private startup](#save-credentials-and-run).
+In either case set `tls_home="$(scripts/local_https.py home)"` for the default
+leaf, or use the installation root that owns the staged leaf.
+For a retained migration keep the [selected leaf owner's root](#stage-the-complete-graphs)
+as `tls_home` in the clean shell, even when the private project is serving.
+Do not start a second portal. If you already installed the leaf for a
+temporary trial, skip installation. Ensure nothing owns port 443 and keep
+the relay in the foreground.
 
 ```sh
-scripts/mac_client.py install
+MCPGATEWAY_HOME_DIR="$tls_home" scripts/mac_client.py install
 sudo "$(command -v socat)" "TCP4-LISTEN:443,bind=127.0.0.1,reuseaddr,fork,su=$(id -un)" TCP4:127.0.0.1:18443
 ```
 
@@ -407,17 +495,21 @@ CURL_SSL_BACKEND=SecureTransport /usr/bin/curl -q --noproxy '*' -sS -o /dev/null
 Expect `127.0.0.1` for both names, both listeners only on that address, and `MCPGateway ready`.
 Expect verified TLS and HTTP 404 on the callback host, which serves no probes.
 Clients with their own trust stores may need the public `portal.crt` explicitly.
-For LibreSSL curl, use `--cacert "$installation/cloudflare-mcp/portal.crt"`.
+For LibreSSL curl, use `--cacert "$tls_home/cloudflare-mcp/portal.crt"`.
 Keep certificate checks enabled. Exclude both test names from any outbound proxy.
 
 ## Stop, undo and renew
 
-Stop the foreground relay first. Run `scripts/local_https.py down` to close
+Stop the foreground relay first. For a retained project, use the
+[matching drain](#identify-and-drain) only. For a disposable controlled
+stack, run `scripts/local_https.py down` in the same installation to close
 this project's SSH tunnel and remove its containers, local image and disposable
 database volumes. Generated files and any Mac integration remain available
 for the next `up`. No shared Colima or Docker service needs restarting.
 
-To undo Mac integration, run `scripts/mac_client.py remove` before moving any
+To undo Mac integration, run
+`MCPGATEWAY_HOME_DIR="$tls_home" scripts/mac_client.py remove` with the
+same installation root as for setup, before moving any
 files. This removes only the exact tagged lines and the recorded SHA-256
 certificate from the login keychain with its trust entry. Existing matching
 hosts entries stay in place. The installer records the fingerprint before
@@ -538,13 +630,17 @@ scripts/local_https.py cleanup-preview --deployment --expected "$expected"
 # Check counts and set receipt from the preview before continuing.
 scripts/local_https.py cleanup-apply --deployment --expected "$expected" --receipt "$receipt"
 scripts/local_https.py cleanup-preview --deployment --expected "$expected"
-scripts/local_https.py up --deployment
 ```
 
 Drain closes the tunnel and stops the portal while preserving PostgreSQL
 and its volume. The cleanup commands run a one-off portal without starting
 dependencies or publishing ports. Keep the project isolated if any step
 fails and use the [recovery instructions](grant-storage.md#publish-a-change).
+End maintenance here. With the actual private project directory as
+`profile`, run the [primary check](#publish-each-retained-project).
+For an address change return to that procedure and finish every project's
+offline checks. For an independent private update only, after the primary
+check succeeds and port 18443 is free, run `scripts/local_https.py up --deployment`.
 
 ### Host path overrides
 

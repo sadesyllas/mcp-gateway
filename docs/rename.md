@@ -173,6 +173,16 @@ unchanged mappings and fresh approval. Mac trust and host-file operations
 were simulated in these tests. A [separate supervised trial](cloudflare.md#supervised-verification-on-2026-12-21)
 verified both trusted names, the provider returns and one read-only call.
 
+The rollback rehearsal used the dual-prefix source at `b48bf8e`. It
+covered two retained projects and a private-only installation, each with
+a separate private TLS mount. For both directions, all primary checks
+passed before startup. One loopback tunnel at a time served the expected
+names. Project IDs, volumes and probe rows survived. The simulated Mac
+installation used the moved controlled project for the first case and
+the staged fixture for the second. The two-replica regression also
+verified sign-out for both cookie generations on an unchanged portal
+while the restored portal rejected retired tokens and handoffs.
+
 ## Verification
 
 The controlled upgrade used the M11d build from `a798d4e` with synthetic
