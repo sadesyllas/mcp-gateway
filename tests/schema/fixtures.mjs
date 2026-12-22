@@ -9,7 +9,7 @@ export const examples = join(root, 'config/examples');
 export const read = path => readFileSync(path, 'utf8');
 export const json = path => JSON.parse(read(path));
 export const uri = path => pathToFileURL(path).href;
-export const kinds = ['defaults', 'backend', 'policy', 'portal'];
+export const kinds = ['defaults', 'backend', 'policy', 'portal', 'identities', 'entra', 'client', 'auth'];
 export const schema = (folder, kind) => join(folder, 'config', kind + '.schema.json');
 
 // Only preloaded schemas and Ajv's built-in draft vocabulary can resolve.
@@ -29,8 +29,9 @@ ajv.getSchema(uri(base));
 
 export function kindOf(file) {
     if (['atlassian/atlassian.json', 'cloudflare/cloudflare.json'].includes(file)) return 'backend';
-    const kind = { backends: 'backend', policies: 'policy', portals: 'portal' }[basename(dirname(file))];
+    const kind = { backends: 'backend', policies: 'policy', portals: 'portal', clients: 'client', entra: 'entra', auth: 'auth' }[basename(dirname(file))];
     if (kind) return kind;
+    if (basename(file) === 'identities.json') return 'identities';
     assert.equal(basename(file), 'defaults.json', 'Unclassified example ' + file);
     return 'defaults';
 }
@@ -46,11 +47,11 @@ export function defaultsDefinitions(graph) {
     const id = 'defaults';
     const host = 'defaults.example.org';
     return [
-        ['backends/defaults.json', { ...json(join(graph, 'backends/search.json')), id, code: id }],
-        ['policies/defaults.json', { ...json(join(graph, 'policies/internal.json')), id }],
+        ['backends/defaults.json', { ...json(join(graph, 'backends/search.json')), code: id }],
+        ['policies/defaults.json', { ...json(join(graph, 'policies/internal.json')) }],
         ['portals/defaults.json', {
-            ...json(join(graph, 'portals/east.json')), id, hosts: [host], origin: 'https://' + host,
-            policy: id, backends: [id]
+            ...json(join(graph, 'portals/east.json')), hosts: [host], origin: 'https://' + host,
+            policies: [id], backends: [{name:id}]
         }]
     ];
 }
@@ -71,9 +72,9 @@ export function guideExamples() {
         ['README.md', 'docs/client-verification.md', 'docs/configuration.md', 'docs/interactive.md']);
     const backend = json(join(examples, 'backends/search.json'));
     backend.auth = blocks.get('docs/configuration.md');
-    const portal = { ...json(join(examples, 'portals/east.json')), ...blocks.get('docs/interactive.md') };
-    const clients = structuredClone(portal);
-    clients.oauth.clients = blocks.get('docs/client-verification.md');
+    const entra = { ...json(join(examples, 'entra/east.json')), ...blocks.get('docs/interactive.md') };
+    const clients = Object.entries(blocks.get('docs/client-verification.md')).map(([id, value]) => ['clients/' + id + '.json', value]);
     const mapped = { ...json(join(examples, 'portals/east.json')), ...blocks.get('README.md') };
-    return [['portals/east.json', mapped], ['backends/search.json', backend], ['portals/east.json', portal], ['portals/east.json', clients]];
+    const portal = { ...mapped, oauth: true, clients: {registered: ['claude','codex','python']} };
+    return [['portals/east.json', mapped], ['backends/search.json', backend], ['entra/east.json', entra], ...clients, ['portals/east.json', portal]];
 }

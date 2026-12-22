@@ -27,6 +27,7 @@ spec:
             requests: {cpu: 250m, memory: 256Mi}
             limits: {cpu: "2", memory: 1Gi}
           env:
+            - {name: TrustedProxies__0, value: "192.0.2.10"}
             - {name: ConfigDirectory, value: /etc/mcpgateway/graph}
             - {name: SecretDirectory, value: /var/run/mcpgateway/credentials}
           ports:
@@ -58,6 +59,8 @@ spec:
                   items:
                     - {key: defaults.json, path: defaults.json}
                     - {key: local.json, path: policies/local.json}
+                    - {key: entra-local.json, path: entra/local.json}
+                    - {key: cli.json, path: clients/cli.json}
                     - {key: cloudflare-mcp.json, path: portals/cloudflare-mcp.json}
                     - {key: cloudflare.json, path: backends/cloudflare.json}
         - name: credentials

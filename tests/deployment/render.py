@@ -47,7 +47,7 @@ def validate():
     graph = only("ConfigMap")
     assert graph["immutable"] and graph["metadata"]["name"].startswith("mcpgateway-graph-")
     defaults = json.loads(graph["data"]["defaults.json"])
-    assert defaults["trustedProxies"] == ["192.0.2.10"]
+    assert "trustedProxies" not in defaults
     portal = json.loads(graph["data"]["cloudflare-mcp.json"])
     routes = [item for item in resources if item["kind"] == "Route"]
     assert {"https://" + route["spec"]["host"] for route in routes} == {portal["origin"], defaults["callbackOrigin"]}
@@ -67,13 +67,14 @@ def validate():
     assert secret["secretStoreRef"] == {"name": store["metadata"]["name"], "kind": "SecretStore"}
     expected = {"oauth_database": "database", "entra_proxy_secret": "proxy",
                 "oauth_signing.pfx": "signing", "oauth_encryption.pfx": "encryption"}
-    assert portal["oauth"]["clientSecret"] == "entra_proxy_secret"
+    assert json.loads(graph["data"]["entra-local.json"])["proxy"]["clientSecretFile"] == "entra_proxy_secret"
     assert {entry["secretKey"]: entry["remoteRef"]["property"] for entry in secret["data"]} == expected
     for entry in secret["data"]:
         ref = entry["remoteRef"]
         assert ref["key"] == "mcpgateway/portal" and ref["version"] == "1"
         assert (ref.get("decodingStrategy") == "Base64") == entry["secretKey"].endswith(".pfx")
     paths = {e["name"]: e["value"] for e in container["env"]}
+    assert paths.pop("TrustedProxies__0") == "192.0.2.10"
     assert {m["name"]: m["mountPath"] for m in container["volumeMounts"] if m.get("readOnly")} == {
         "graph": paths["ConfigDirectory"], "credentials": paths["SecretDirectory"]}
     volumes = {v["name"]: v["projected"] for v in spec["volumes"] if "projected" in v}
@@ -81,6 +82,7 @@ def validate():
     for name, kind, source, files in [
         ("graph", "configMap", graph["metadata"]["name"], {
             "defaults.json": "defaults.json", "local.json": "policies/local.json",
+            "entra-local.json": "entra/local.json", "cli.json": "clients/cli.json",
             "cloudflare-mcp.json": "portals/cloudflare-mcp.json", "cloudflare.json": "backends/cloudflare.json"}),
         ("credentials", "secret", secret["target"]["name"], {key: key for key in expected})
     ]:

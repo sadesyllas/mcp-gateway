@@ -47,7 +47,7 @@ def projected(root, config, credentials):
     assert names == {PROXY, "oauth_database", "oauth_signing.pfx", "oauth_encryption.pfx"}
     for item in spec["data"]:
         assert (item["remoteRef"].get("decodingStrategy") == "Base64") == item["secretKey"].endswith(".pfx")
-    files = {f.name: f for f in config.rglob("*.json")}
+    files = {("entra-" if f.parent.name == "entra" else "") + f.name: f for f in config.rglob("*.json")}
     files["empty"] = config / "backends/.gitkeep"
     for volume in pod["volumes"]:
         mount = root / volume["name"]
@@ -147,7 +147,8 @@ def smoke(root):
     graph, credentials = root / "inputs", root / "files"
     shutil.copytree(fixture / "config", graph)
     portal = graph / "portals/cloudflare-mcp.json"
-    portal.write_text(portal.read_text().replace("proxy_secret", PROXY))
+    registration = graph / "entra/local.json"
+    registration.write_text(registration.read_text().replace("proxy_secret", PROXY))
     env = dict(os.environ, MCPGATEWAY_LOCAL_DIR=str(deployment), MCPGATEWAY_TLS_DIR=str(fixture),
                MCPGATEWAY_CONFIG_DIR=str(graph), MCPGATEWAY_SECRET_DIR=str(credentials))
 
@@ -171,7 +172,7 @@ def smoke(root):
     # portal secrets and no additional service in the ordinary private profile.
     shutil.copyfile(ROOT / "config/examples/backends/issues.json", graph / "backends/issues.json")
     definition = json.loads(portal.read_text())
-    definition["backends"] = ["issues"]
+    definition["backends"] = [{"name":"issues"}]
     portal.write_text(json.dumps(definition))
     try:
         local("validate")

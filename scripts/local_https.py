@@ -105,14 +105,14 @@ def check_return(config, tls):
         local = json.loads((portals / (PORTAL + ".json")).read_text(), object_pairs_hook=unique_object)
     except (OSError, ValueError):
         raise SystemExit("Expected the local portal definition. See docs/local-https.md.") from None
-    if (not isinstance(local, dict) or local.get("id") != PORTAL or local.get("origin") != "https://" + HOST or
-            not isinstance(local.get("hosts"), list) or HOST not in local["hosts"] or
+    if (not isinstance(local, dict) or "id" in local or "version" in local or local.get("origin") != "https://" + HOST or
+            not isinstance(local.get("hosts", []), list) or
             (portals / (PRIOR_PORTAL + ".json")).exists()):
-        raise SystemExit("Check the local portal filename, ID and origins. See docs/local-https.md.")
+        raise SystemExit("Check the local portal filename and origins. See docs/local-https.md.")
     for path in portals.glob("*.json"):
         try:
             document = json.loads(path.read_text(), object_pairs_hook=unique_object)
-            if any(host.lower().rstrip(".") in PREVIOUS_NAMES for host in document["hosts"]):
+            if any(host.lower().rstrip(".") in PREVIOUS_NAMES for host in [*document.get("hosts", []), document["origin"].removeprefix("https://").rstrip("/")]):
                 raise SystemExit("Remove obsolete local hosts before startup.")
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             raise SystemExit("Cannot read local portal definitions.") from None

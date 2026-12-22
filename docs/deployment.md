@@ -35,7 +35,7 @@ should both become healthy.
 The [portal file](../deploy/graph/portals/cloudflare-mcp.json) maps the same
 [Cloudflare definition](../config/examples/cloudflare/cloudflare.json) twice.
 The default connection exposes the permitted `cf` tools. The independent
-`work` connection exposes only `office__docs`. Edit the example in a working
+`work` connection exposes only `work_cf__docs`. Edit the example in a working
 copy before creating volumes. The one-time initializer preserves its
 existing volumes on restart. To reset this synthetic project, including
 after an interrupted setup or the 30-day fixture certificate expiry, discard
@@ -97,9 +97,9 @@ live_compose ps
 
 Leave Docker ports unpublished. Use a Mac with `socat`, a free port 18443
 and permission to [execute commands in the selected container](https://docs.docker.com/reference/cli/docker/container/exec/).
-Kestrel sees connections from container loopback. Verify the local graph
+Kestrel sees connections from container loopback. Verify the host
 does not trust loopback as a forwarding proxy. The local example has an empty
-`trustedProxies` list. If trust must change, follow [offline publication](grant-storage.md#publish-a-change)
+`TrustedProxies` list. If trust must change, follow [offline publication](grant-storage.md#publish-a-change)
 before proceeding.
 
 In the same terminal, list running replicas. The example selects the first ID. Change `1p` to `2p` for the
@@ -231,7 +231,10 @@ including failed redirects. Disable automatic transport retries.
 Observe source IPs on the pod side using network flow metadata during a
 synthetic probe through every router replica. Match the IPs to dedicated
 ingress peers and check the namespace and pod labels against the policy.
-Replace `192.0.2.10` in `trustedProxies` with those exact stable addresses.
+Replace `192.0.2.10` in [the portal environment](../deploy/openshift/portal.yaml)
+with the first exact stable address in `TrustedProxies__0`. Add consecutive
+indexed environment variables for additional peers. Keep validation,
+maintenance and service environments identical.
 Revalidate on router changes. Never trust a shared node or client range.
 Require the router to replace incoming forwarding headers with a single
 correct scheme and authority or preserve Host and remove forwarded host.
@@ -328,7 +331,7 @@ out. Repeat on the second replica before reopening ingress.
 
 | Edit | Expected result |
 |---|---|
-| Unchanged restart, equivalent fixed mapping shorthand, or [application label](configuration.md#direct-application-names) only | Restart without cleanup. Even if the file fingerprint changes, authorization revisions, approvals, pending reviews and deadlines stay the same. |
+| Unchanged restart, equivalent omitted or explicit default connection, or [application label](configuration.md#direct-application-names) only | Restart without cleanup. Even if the file fingerprint changes, authorization revisions, approvals, pending reviews and deadlines stay the same. |
 | Add or reorder mappings | Publish offline. Start discovery and review again. Unchanged approvals and selections survive. New OAuth mappings need separate consent from each direct application and proxy client. |
 | Change prefix, effective tool rules or choice eligibility | Publish offline. Relist from page one. Verify old cursors and affected continuations fail. Renew approval for changed access. An ineligible selection must clear without fallback. |
 | Remove a proxy client or change the portal origin or proxy application | Publish offline. Verify affected codes and references fail and unchanged client bindings still work. Reinstating an ID must never restore retired approvals or sessions. |

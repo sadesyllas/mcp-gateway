@@ -1,5 +1,4 @@
 {
   "version": 1,
-  "callbackOrigin": "https://auth.mcpgateway.test",
-  "trustedProxies": ["192.0.2.10"]
+  "callbackOrigin": "https://auth.mcpgateway.test"
 }

@@ -1,5 +1,9 @@
 # Upgrade to MCPGateway
 
+Carry out this historical transition on the compatible revision with the
+original graph. Complete applicable address and storage transitions before
+[reauthoring for the current host](configuration.md#reauthor-an-existing-graph).
+
 For **existing local HTTPS profiles** follow the [address cutover](local-https.md#change-the-local-addresses)
 before startup. The following product-only upgrade describes unchanged
 origins. It does not migrate DNS, registrations or trust.

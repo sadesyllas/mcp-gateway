@@ -1,0 +1,14 @@
+{
+  "apiAudiences": [
+    "55555555-5555-4555-8555-555555555555"
+  ],
+  "proxy": {
+    "clientId": "44444444-4444-4444-8444-444444444444",
+    "audience": "55555555-5555-4555-8555-555555555555",
+    "applicationIdUri": "api://55555555-5555-4555-8555-555555555555",
+    "scopes": [
+      "mcp.access"
+    ],
+    "clientSecretFile": "entra_proxy_secret"
+  }
+}

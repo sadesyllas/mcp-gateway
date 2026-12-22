@@ -118,11 +118,8 @@ def forwarding():
     metadata = "/.well-known/oauth-authorization-server"
     status(HOST, "https", metadata, 404)
     compose("stop", "portal")
-    fixture("""p = Path('/graph/defaults.json')
-settings = json.loads(p.read_text())
-settings['trustedProxies'] = ['127.0.0.1']
-p.write_text(json.dumps(settings))
-# Reproduce kubelet's projected directories and per-file symlinks.
+    os.environ["MCPGATEWAY_FIXTURE_PROXY"] = "127.0.0.1"
+    fixture("""# Reproduce kubelet's projected directories and per-file symlinks.
 for root in (Path('/graph'), Path('/files')):
     entries = list(root.iterdir())
     revision = root / '..revision'
@@ -190,7 +187,7 @@ def retire():
     # Add a second interactive portal, then remove it while the first stays assigned.
     fixture("""p = Path('/graph/portals/cloudflare-mcp.json')
 other = json.loads(p.read_text())
-other.update(id='west', hosts=['west.example.org'], origin='https://west.example.org')
+other.update(hosts=['west.example.org'], origin='https://west.example.org')
 p.with_name('west.json').write_text(json.dumps(other))""")
     changed = fingerprint()
     publish(changed)
@@ -209,7 +206,7 @@ p.with_name('west.json').write_text(json.dumps(other))""")
     assert sql("""SELECT count(*) FROM "OpenIddictTokens" WHERE "Id" LIKE 'client:%' AND "Status"='valid'""") == "1"
     fixture("""p = Path('/graph/portals/cloudflare-mcp.json')
 direct = json.loads(p.read_text())
-del direct['oauth']
+del direct['oauth'], direct['clients']
 direct['backends'] = []
 p.write_text(json.dumps(direct))""")
     graph = fingerprint()

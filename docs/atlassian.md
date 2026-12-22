@@ -31,8 +31,7 @@ advertises S256, dynamic registration and public token authentication.
 Check these before connecting. The origin-level legacy document describes
 another endpoint. The example requests only the [three base scopes](https://support.atlassian.com/rovo/kb/mcp-v2-oauth-required-base-scopes-for-custom-clients/)
 and allows only [site discovery](https://support.atlassian.com/atlassian-ai-gateway/docs/supported-tools/).
-The profile sets `allowAll` to `false` so permissive shared defaults cannot
-expand this list. No product-specific tool or write scope is needed for this probe.
+The explicit `tools.allow` list replaces any shared allowlist. No product-specific tool or write scope is needed for this probe.
 
 ## Run with a temporary local profile
 
@@ -52,13 +51,16 @@ export MCPGATEWAY_CONFIG_DIR="$trial/config"
 export MCPGATEWAY_SECRET_DIR="$source_profile/secrets"
 mkdir -p "$trial/config"/{backends,portals}
 cp "$source_profile/config/defaults.json" "$trial/config/"
-cp -R "$source_profile/config/policies" "$trial/config/"
+cp -R "$source_profile/config/"{policies,clients,entra} "$trial/config/"
+if [[ -f "$source_profile/config/identities.json" ]]; then
+  cp "$source_profile/config/identities.json" "$trial/config/"
+fi
 cp "$source_profile/config/portals/cloudflare-mcp.json" "$trial/config/portals/"
 cp config/examples/atlassian/atlassian.json "$trial/config/backends/"
 ```
 
 In the **temporary** `$trial/config/portals/cloudflare-mcp.json` set
-`"backends": ["atlassian"]`. Retain the current policy and registrations.
+`"backends": [{"name":"atlassian"}]`. Retain the current policy and registrations.
 Check which existing public registration permits the numeric loopback
 callback above. Use `--client-id python` below for the [Python registration](client-verification.md#prepare-a-live-run)
 or omit that argument for `cli`. Run each step after the previous succeeds.

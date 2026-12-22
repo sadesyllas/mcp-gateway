@@ -26,8 +26,7 @@ Select **Minimal**. The requested resource permissions are `user:read` and
 because the issuer advertises it separately. The portal rejects additional
 scopes. Stop if the provider asks for broader access. The portal allows
 exactly `whoami`, `search` and `docs`. It denies `execute` and all other names
-on both lists and calls. The profile explicitly sets `allowAll` to `false`
-even when the shared defaults allow all tools.
+on both lists and calls. The explicit `tools.allow` list replaces any shared allowlist.
 
 The [supervised check on 2026-12-21](#supervised-verification-on-2026-12-21)
 used `https://cloudflare-mcp.mcpgateway.test/mcp` and the shared returns
@@ -46,8 +45,8 @@ redirect shown above and that the private service files already exist.
 Use a fresh shell in the checkout, or continue in the same shell after
 the temporary TLS setup. The commands below assume the default private
 paths. Only configuration is copied. The deployment mounts the existing
-secrets read-only. Choose the correct portal copy command before running
-the block. If the private profile uses the former addresses, see below.
+secrets read-only. Use a [reauthored profile](configuration.md#reauthor-an-existing-graph)
+with the current addresses and layout.
 
 ```zsh
 umask 077
@@ -59,23 +58,17 @@ export MCPGATEWAY_CONFIG_DIR="$trial/config"
 export MCPGATEWAY_SECRET_DIR="$source_profile/secrets"
 mkdir -p "$trial/config"/{backends,portals}
 cp "$source_profile/config/defaults.json" "$trial/config/"
-cp -R "$source_profile/config/policies" "$trial/config/"
+cp -R "$source_profile/config/"{policies,clients,entra} "$trial/config/"
+if [[ -f "$source_profile/config/identities.json" ]]; then
+  cp "$source_profile/config/identities.json" "$trial/config/"
+fi
 cp "$source_profile/config/portals/cloudflare-mcp.json" "$trial/config/portals/"
 cp config/examples/cloudflare/cloudflare.json "$trial/config/backends/"
 ```
 
-If the private installation still uses the former addresses, **replace**
-the portal copy command with the following one. This is a new, isolated
-trial. Do not mount the retained database or edit the private graph.
-
-```zsh
-cp "$source_profile/config/portals/atlassian-mcp.json" "$trial/config/portals/cloudflare-mcp.json"
-```
-
-Edit only the copies in the trial. In the copied portal set `id` to
-`cloudflare-mcp`, `hosts` to `["cloudflare-mcp.mcpgateway.test"]` and
+Edit only the copies in the trial. In the copied portal set `hosts` to `["cloudflare-mcp.mcpgateway.test"]` and
 `origin` to `https://cloudflare-mcp.mcpgateway.test`. Set `"callbackOrigin": "https://auth.mcpgateway.test"`
-in `$trial/config/defaults.json` and `"backends": ["cloudflare"]` in
+in `$trial/config/defaults.json` and `"backends": [{"name":"cloudflare"}]` in
 `$trial/config/portals/cloudflare-mcp.json`. Keep the original policy and
 client registrations. Check the [public loopback redirects](client-verification.md#prepare-a-live-run).
 Confirm that the effective session and storage caps are both 24 hours for

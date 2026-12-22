@@ -42,8 +42,10 @@ spec:
                   items:
                     - {key: defaults.json, path: defaults.json}
                     - {key: local.json, path: policies/local.json}
+                    - {key: entra-local.json, path: entra/local.json}
+                    - {key: cli.json, path: clients/cli.json}
                     - {key: cloudflare-mcp.json, path: portals/cloudflare-mcp.json}
-                    - {key: empty, path: backends/.keep}
+                    - {key: empty, path: backends/.gitkeep}
         - name: credentials
           projected:
             sources:

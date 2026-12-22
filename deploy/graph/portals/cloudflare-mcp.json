@@ -1,22 +1,30 @@
 {
-  "version": 1,
-  "id": "cloudflare-mcp",
-  "hosts": ["cloudflare-mcp.mcpgateway.test"],
-  "origin": "https://cloudflare-mcp.mcpgateway.test",
-  "apiAudiences": ["55555555-5555-4555-8555-555555555555"],
-  "policy": "local",
-  "backends": [
-    "cloudflare",
-    {"backend": "cloudflare", "connection": "work", "prefix": "office", "allow": ["docs"]}
+  "hosts": [
+    "cloudflare-mcp.mcpgateway.test"
   ],
-  "oauth": {
-    "clientId": "44444444-4444-4444-8444-444444444444",
-    "clientSecret": "entra_proxy_secret",
-    "audience": "55555555-5555-4555-8555-555555555555",
-    "applicationIdUri": "api://55555555-5555-4555-8555-555555555555",
-    "scopes": ["mcp.access"],
-    "clients": [
-      { "id": "cli", "registration": "preRegistered", "redirectUris": ["http://127.0.0.1/return"] }
+  "origin": "https://cloudflare-mcp.mcpgateway.test",
+  "backends": [
+    {
+      "name": "cloudflare"
+    },
+    {
+      "name": "cloudflare",
+      "connection": "work",
+      "tools": {
+        "allow": [
+          "docs"
+        ]
+      }
+    }
+  ],
+  "entra": "local",
+  "oauth": true,
+  "clients": {
+    "registered": [
+      "cli"
     ]
-  }
+  },
+  "policies": [
+    "local"
+  ]
 }

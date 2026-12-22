@@ -189,12 +189,19 @@ def unique_object(items):
 def upgraded(path):
     """Only update fields that name the renamed credential."""
     data = path.read_bytes()
-    if path.suffix == ".json" and path.parent.name in ("portals", "backends"):
+    if path.suffix == ".json" and path.parent.name in ("entra", "auth", "backends"):
         document = json.loads(data, object_pairs_hook=unique_object)
-        auth = document.get("oauth" if path.parent.name == "portals" else "auth", {})
+        if path.parent.name == "entra":
+            auth = document.get("proxy", {})
+        elif path.parent.name == "backends":
+            auth = document.get("auth", {})
+        else:
+            auth = document
+        if not isinstance(auth, dict):
+            return data
         changed = False
-        references = [(auth, "clientSecret")]
-        references.extend((header, "secret") for header in auth.get("headers", []))
+        references = [(auth, "clientSecretFile")]
+        references.extend((header, "secretFile") for header in auth.get("headers", []))
         for item, key in references:
             if item.get(key) == "proxy_secret":
                 item[key] = PROXY

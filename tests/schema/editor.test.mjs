@@ -39,9 +39,10 @@ function checkPublic(value) {
     // Limit literal headers and secret references in shipped material to known placeholders.
     for (const header of value.auth?.headers ?? []) {
         if (header.value !== undefined) assert(['portal', 'public'].includes(header.value));
-        else assert(header.secret === 'search_token');
+        else assert(header.secretFile === 'search_token');
     }
-    if (value.oauth) assert(['proxy_secret', 'east_proxy_secret'].includes(value.oauth.clientSecret));
+    if (value.proxy) assert(['proxy_secret', 'east_proxy_secret'].includes(value.proxy.clientSecretFile)
+        || value.proxy.clientSecretEnv === 'EXAMPLE_ENTRA_PROXY_SECRET');
     assert(!value.auth?.clientSecret);
     assert(!/-----BEGIN |Bearer [^"\s]|seeded-|password=/i.test(JSON.stringify(value)));
 }
@@ -64,16 +65,20 @@ test('every shipped example selects exactly its local kind and validates offline
 });
 
 const probes = [
-    ['defaults.json', '{|}', ['callbackOrigin', 'openIddictRetention'], { callbackOrigin: 'https://auth.example.org/path' }],
-    ['defaults.json', '{"settings":{|}}', ['timeout', 'maxContinuationRounds'], { settings: { maxPages: 0 } }],
+    ['defaults.json', '{|}', ['callbackOrigin', 'backendSession'], { callbackOrigin: 'https://auth.example.org/path' }],
+    ['defaults.json', '{"limits":{|}}', ['operationTimeout', 'maxTools'], { limits: { maxPages: 0 } }],
     ['backends/search.json', '{"hooks":{|}}', ['before', 'after'], { hooks: { before: 'http://example.org' } }],
-    ['backends/search.json', '{"auth":{"mode":|}}', ['"fixedHeaders"', '"opaqueHeaderRelay"', '"interactiveOAuth"'], { code: 'bad__code' }],
-    ['policies/internal.json', '{"anyOf":[{"kind":|}]}', ['"delegated"', '"application"'], { anyOf: [] }],
-    ['portals/east.json', '{"backends":[{|}]}', ['backend', 'connection', 'choice', 'prefix', 'allow', 'deny'], { backends: [{ backend: 'search', prefix: 'bad_' }] }],
-    ['portals/east.json', '{"backends":[{"choice":{|}}]}', ['id','names','allNames','allowCreate'], { backends: [{backend:'issues', choice:{id:'test'}}] }],
+    ['backends/search.json', '{"auth":{"mode":|}}', ['"headers"', '"relay"', '"oauth"'], { code: 'bad__code' }],
+    ['policies/internal.json', '{"kind":|}', ['"delegated"', '"workload"'], { kind: 'application' }],
+    ['portals/east.json', '{"backends":[{|}]}', ['name','connection','tools'], { backends: [{ name: 'search', prefix: 'bad_' }] }],
+    ['portals/east.json', '{"backends":[{"connection":{|}}]}', ['id','names','allNames','allowCreate'], { backends: [{name:'issues', connection:{id:'test'}}] }],
     ['portals/east.json', '{"directApplications":{"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa":{|}}}', ['displayName'],
         { directApplications: { 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa': { displayName: '  ' } } }],
-    ['portals/east.json', '{"oauth":{|}}', ['clientSecret', 'clients'], { origin: 'https://east.example.org/path' }]
+    ['portals/east.json', '{"clients":{|}}', ['registered','allowRegistration'], { origin: 'https://east.example.org/path' }],
+    ['shared/entra/corporate.json', '{"proxy":{|}}', ['clientSecretFile','clientSecretEnv'], { proxy: {} }],
+    ['shared/clients/codex.json', '{|}', ['clientId','redirectUris'], { redirectUris: [] }],
+    ['shared/auth/issues.json', '{|}', ['mode'], { use: 'missing' }],
+    ['shared/identities.json', '{|}', ['tenants','applications','groups'], { tenants: { proxy:'x' } }]
 ];
 
 test('completion, field help and diagnostics follow copied graphs and new files', async t => {
@@ -88,7 +93,7 @@ test('completion, field help and diagnostics follow copied graphs and new files'
         const open = editor(folder);
         for (const [file, snippet, choices, invalid] of probes) {
             const original = json(join(graph, file));
-            const fresh = file.includes('/') ? file.replace(/[^/]+$/, 'new.json') : 'new/defaults.json';
+            const fresh = kindOf(file) === 'identities' ? 'new/identities.json' : file.includes('/') ? file.replace(/[^/]+$/, 'new.json') : 'new/defaults.json';
             const collisions = defaultsDefinitions(graph).filter(([name]) => kindOf(name) === kindOf(file));
             for (const [name, value] of [[file, original], [fresh, original], ...collisions]) {
                 const path = join(graph, name);
@@ -98,9 +103,9 @@ test('completion, field help and diagnostics follow copied graphs and new files'
                 const result = await open(path, snippet).complete();
                 for (const choice of choices) assert(result.items.some(item => item.label === choice), choice);
                 const fields = await open(path, '{|}').complete();
-                assert(fields.items.some(field => field.label === 'version'));
-                assert.equal(fields.items.some(field => field.label === 'trustedProxies'), kindOf(file) === 'defaults');
-                assert.equal(fields.items.some(field => field.label === 'id'), kindOf(file) !== 'defaults');
+                assert(fields.items.some(field => field.label === 'version') === (kindOf(file) === 'defaults'));
+                assert.equal(fields.items.some(field => field.label === 'trustedProxies'), false);
+                assert.equal(fields.items.some(field => field.label === 'id'), false);
                 for (const field of fields.items) assert(field.documentation, field.label);
                 for (const patch of [invalid, { unexpected: true }, { version: 2 }]) {
                     const errors = await open(path, JSON.stringify({ ...value, ...patch })).diagnostics();
@@ -121,7 +126,7 @@ test('completion and validation respect header, registration and caller choices'
             assert(items.some(item => item.label === name && item.documentation), snippet + ' needs ' + name);
         for (const name of forbidden)
             assert(!items.some(item => item.label === name), snippet + ' suggested ' + name);
-        const value = { ...json(path), ...valid };
+        const value = JSON.parse(JSON.stringify({ ...json(path), ...valid }));
         checkSchema(file, value);
         assert.deepEqual(await open(path, JSON.stringify(value)).diagnostics(), []);
         for (const patch of invalid) {
@@ -131,38 +136,38 @@ test('completion and validation respect header, registration and caller choices'
         }
     }
 
-    const headers = header => ({ auth: { mode: 'fixedHeaders', headers: [header] } });
-    const header = fields => '{"auth":{"mode":"fixedHeaders","headers":[{' + fields + ',|}]}}';
+    const headers = header => ({ auth: { mode: 'headers', headers: [header] } });
+    const header = fields => '{"auth":{"mode":"headers","headers":[{' + fields + ',|}]}}';
     for (const name of ['Authorization', 'X-API-KEY', 'api-key']) {
-        await check('backends/search.json', header('"name":"' + name + '"'), ['secret'], ['value'],
-            headers({ name, secret: 'search_token' }), [headers({ name, value: 'public' })]);
+        await check('backends/search.json', header('"name":"' + name + '"'), ['secretFile'], ['value'],
+            headers({ name, secretFile: 'search_token' }), [headers({ name, value: 'public' })]);
     }
     const literal = headers({ name: 'X-Workspace', value: 'public' });
-    const secret = headers({ name: 'X-Workspace', secret: 'search_token' });
-    await check('backends/search.json', header('"name":"X-Workspace"'), ['value', 'secret'], [], literal,
-        [headers({ name: 'X-Workspace', value: 'public', secret: 'search_token' })]);
-    await check('backends/search.json', header('"name":"X-Workspace","value":"public"'), [], ['secret'], literal, []);
-    await check('backends/search.json', header('"name":"X-Workspace","secret":"search_token"'), [], ['value'], secret, []);
+    const secret = headers({ name: 'X-Workspace', secretFile: 'search_token' });
+    await check('backends/search.json', header('"name":"X-Workspace"'), ['value', 'secretFile'], [], literal,
+        [headers({ name: 'X-Workspace', value: 'public', secretFile: 'search_token' })]);
+    await check('backends/search.json', header('"name":"X-Workspace","value":"public"'), [], ['secretFile'], literal, []);
+    await check('backends/search.json', header('"name":"X-Workspace","secretFile":"search_token"'), [], ['value'], secret, []);
 
     const oauth = json(join(examples, 'backends/issues.json')).auth;
     const options = await open(join(examples, 'backends/issues.json'),
-        '{"auth":{"mode":"interactiveOAuth","registration":|}}').complete();
+        '{"auth":{"mode":"oauth","registration":|}}').complete();
     for (const [registration, credentials, forbidden] of [
-        ['dynamic', {}, ['clientId', 'clientSecret']],
-        ['clientMetadata', { clientId: 'https://example.org/client' }, ['clientSecret']],
-        ['preRegistered', { clientId: 'client', clientSecret: 'search_token' }, []]
+        ['dynamic', {}, ['clientId', 'clientSecretFile']],
+        ['clientMetadata', { clientId: 'https://example.org/client' }, ['clientSecretFile']],
+        ['preRegistered', { clientId: 'client', clientSecretFile: 'search_token' }, []]
     ]) {
         assert(options.items.some(item => item.label === JSON.stringify(registration)), registration);
-        const snippet = '{"auth":{"mode":"interactiveOAuth","registration":"' + registration + '",|}}';
+        const snippet = '{"auth":{"mode":"oauth","registration":"' + registration + '",|}}';
         const auth = { ...oauth, registration, ...credentials };
         await check('backends/issues.json', snippet, ['issuer', 'scopes', ...Object.keys(credentials)], forbidden,
             { auth }, forbidden.map(field => ({ auth: { ...auth, [field]: 'search_token' } })));
     }
 
-    const delegated = json(join(examples, 'policies/internal.json')).anyOf[0];
-    const application = { kind: 'application', tenants: delegated.tenants, anyRole: ['Read'] };
-    await check('policies/internal.json', '{"anyOf":[{"kind":"application",|}]}', ['tenants', 'anyRole'], ['requiredScopes'],
-        { anyOf: [application] }, [{ anyOf: [{ ...application, requiredScopes: ['Read'] }] }]);
-    await check('policies/internal.json', '{"anyOf":[{"kind":"delegated",|}]}', ['requiredScopes', 'anyRole'], [],
-        { anyOf: [delegated] }, [{ anyOf: [{ ...delegated, requiredScopes: [] }] }]);
+    const delegated = json(join(examples, 'policies/internal.json'));
+    const application = { kind: 'workload', tenants: delegated.tenants, anyRole: ['Read'], requiredScopes: undefined };
+    await check('policies/internal.json', '{"kind":"workload",|}', ['tenants', 'anyRole'], ['requiredScopes'],
+        application, [{ ...application, requiredScopes: ['Read'] }]);
+    await check('policies/internal.json', '{"kind":"delegated",|}', ['requiredScopes', 'anyRole'], [],
+        delegated, [{ requiredScopes: [] }]);
 });

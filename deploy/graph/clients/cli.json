@@ -1,0 +1,6 @@
+{
+  "registration": "preRegistered",
+  "redirectUris": [
+    "http://127.0.0.1/return"
+  ]
+}

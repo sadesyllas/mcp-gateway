@@ -446,8 +446,8 @@ writers using the installed launcher. Fence both historical trees before
 starting the current host. From this point, **never run either historical
 host or its maintenance commands against the upgraded primary**.
 
-Return to the current source root (`cd "$current"` after an address
-transition). Repeat the [primary check](#publish-each-retained-project)
+For a retained pre-replacement graph, use the compatible M15d source
+at `8711cea` for this storage step. Keep the graph unchanged. Repeat the [primary check](#publish-each-retained-project)
 and [start one tunnel at a time](#start-one-tunnel-at-a-time) with this
 source, the same mounted graph and no other replicas. The first startup
 applies [UserChoices](grant-storage.md#upgrade-for-user-managed-connections).
@@ -460,6 +460,9 @@ docker --context colima exec -i "$project-postgres-1" psql -XAt -U postgres -v O
 ```
 
 Verify existing approvals and tool visibility before any further changes.
+Drain the compatible host before returning to the current source.
+[Reauthor the graph](configuration.md#reauthor-an-existing-graph) in a
+separate directory. Do not mount the old layout on the current host.
 For later graph changes or reversals use [offline publication](grant-storage.md#publish-a-change)
 with compatible current binaries. Old approvals cannot be restored by
 reintroducing a mapping.
@@ -589,6 +592,11 @@ continue to work. Only its `portal.pfx` is shared with the normal container.
 
 ### Move an older profile
 
+For an old-format profile run this historical move from the compatible
+revision `8711cea`, retaining its original inputs. The current launcher
+only updates credential references in the current layout. It cannot
+convert a legacy graph.
+
 Stop the relay, drain writers with the original project and back up the
 installation as [above](#identify-and-drain). Leave the database container
 and volume intact. With no per-directory overrides, run
@@ -609,12 +617,14 @@ before using that profile.
 
 For a new installation, create the private graph directly under `config/`.
 Use the [graph layout](configuration.md#file-layout), including
-`defaults.json`, `policies/`, `portals/` and `backends/`. An empty
+`defaults.json`, `entra/`, `clients/`, `policies/`, `portals/` and `backends/`. An empty
 `backends/` directory and `"backends": []` are valid. Set
 `"callbackOrigin": "https://auth.mcpgateway.test"` at the top level of
-`defaults.json`. In the portal file, configure the new local portal origin,
-the API GUID, delegated `mcp.access`, the Entra proxy registration with `"clientSecret": "entra_proxy_secret"`, authorized
-callers and [client registrations](client-verification.md#prepare-a-live-run).
+`defaults.json`. In the portal file, configure the local origin, `oauth: true` and
+references to [client registrations](client-verification.md#prepare-a-live-run),
+policies and Entra registration. Configure authorized callers in policies.
+Set the API GUID, delegated `mcp.access` and Entra proxy registration with
+`"clientSecretFile": "entra_proxy_secret"` in `entra/local.json`.
 The controlled example retains its own `proxy_secret` name.
 
 ### Save credentials and run

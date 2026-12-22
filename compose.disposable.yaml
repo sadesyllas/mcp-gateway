@@ -27,6 +27,7 @@ services:
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m
     environment:
+      TrustedProxies__0: "${MCPGATEWAY_FIXTURE_PROXY:-192.0.2.10}"
       ConfigDirectory: /etc/mcpgateway/graph
       SecretDirectory: /var/run/mcpgateway/credentials
       ASPNETCORE_HTTPS_PORTS: 8443

@@ -134,7 +134,7 @@ class ProfileTests(unittest.TestCase):
         portal = target / "config/portals/cloudflare-mcp.json"
         current = json.loads(portal.read_text())
         for field, value in (("id", "other"), ("origin", "https://other.example.org"),
-                             ("hosts", ["unrelated.test"]), ("hosts", current["hosts"] + ["auth.mcpkoskino.test"])):
+                             ("hosts", None), ("hosts", current["hosts"] + ["auth.mcpkoskino.test"])):
             portal.write_text(json.dumps({**current, field: value}))
             self.cli("up", False)
             self.assertFalse(invoked.exists())
@@ -456,8 +456,8 @@ class ProfileTests(unittest.TestCase):
         config = self.old / "config"
         portal = config / "portals/cloudflare-mcp.json"
         second = json.loads(portal.read_text())
-        second.update(id="other", hosts=["other.example.org"], origin="https://other.example.org",
-                      backends=["issues"])
+        second.update(hosts=["other.example.org"], origin="https://other.example.org",
+                      backends=[{"name":"issues"}])
         (config / "portals/other.json").write_text(json.dumps(second))
         shutil.copy(ROOT / "config/examples/backends/issues.json", config / "backends")
         (self.old / "secrets").mkdir()
@@ -473,12 +473,11 @@ class ProfileTests(unittest.TestCase):
             self.assertFalse(self.old.exists())
             self.cli("migrate")
             actual = snapshot(self.new)
-            for name in ("other", "cloudflare-mcp"):
-                path = Path("config/portals") / (name + ".json")
-                graph = json.loads(original[path])
-                graph["oauth"]["clientSecret"] = "entra_proxy_secret"
-                self.assertEqual(json.loads(actual[path]), graph)
-                actual[path] = original[path]
+            path = Path("config/entra/local.json")
+            graph = json.loads(original[path])
+            graph["proxy"]["clientSecretFile"] = "entra_proxy_secret"
+            self.assertEqual(json.loads(actual[path]), graph)
+            actual[path] = original[path]
             self.assertEqual(actual, expected)
             self.new.rename(self.old)
             config.rename(self.old / "config-after")
