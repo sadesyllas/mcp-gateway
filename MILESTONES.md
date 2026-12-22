@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15b.1 — Connection management UX simplification.
-- **Next action:** Implementer to finish unfiltered Release and packaged HTTPS checks. Pause after review before M15c.
+- **Next action:** Reviewer: review M15b.1 with spec-review. Pause before M15c until the user resumes.
 - **Blocker:** None.
-- **Verification:** M15b.1 focused browser tests and 62 desktop/mobile walkthrough pairs passed. Full verification in progress.
+- **Verification:** Passed 604/604 unfiltered Release tests, packaged HTTPS, 62 desktop/mobile walkthrough pairs, 9 schema and 21 Python tests, build, format, package and link checks.
 
 ## Tracking
 
@@ -42,7 +42,7 @@
 | M15 | Animated portal controls and interaction feedback | ✅ | ✅ | ✅ |
 | M15a | Cloudflare portal and MCPGateway local names | ✅ | ✅ | ✅ |
 | M15b | User-managed named connections | ✅ | ✅ | ✅ |
-| M15b.1 | Connection management UX simplification | ⬜ | ⬜ | ⬜ |
+| M15b.1 | Connection management UX simplification | ✅ | ✅ | ⬜ |
 | M15c | Direct application names, access review and safe redeployment | ⬜ | ⬜ | ⬜ |
 | M15d | Optional HTTP hooks for tool calls | ⬜ | ⬜ | ⬜ |
 | M15e | Final configuration schema and examples | ⬜ | ⬜ | ⬜ |
