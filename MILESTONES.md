@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15e — Version 1 configuration core
-- **Next action:** Reviewer: review M15e with spec-review, including [R90](REVIEW.md#m15e--version-1-configuration-core) and D106. Pause before M15f.
-- **Blocker:** None. Fresh independent review pending.
-- **Verification:** At `772098f`, Linux Release passed 667/667 unfiltered. Previous-format cutover, one-row batches, build, format, dependency scans, 14 schema and guide checks, 31 Python fixtures, packaged portal, Compose, HTTPS, projected mounts, offline OpenShift, 62 desktop and mobile walkthrough states and disclosure scans passed.
+- **Next action:** Pause pending user direction. A further cycle would start with spec-exec for [R90](REVIEW.md#m15e--version-1-configuration-core). Do not start M15f.
+- **Blocker:** [B013](DECISIONS.md) — independent review after takeover reproduced a saved prefix conflict on an upgraded grant.
+- **Verification:** At `57221a0`, Release build, 130 targeted tests and 14 schema checks passed. The separate populated cutover from `4afe6db` failed [R90](REVIEW.md#m15e--version-1-configuration-core).
 
 ## Tracking
 
