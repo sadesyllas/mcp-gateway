@@ -5,7 +5,7 @@
 ## Current work
 
 - **Milestone:** M15c — Direct application names, access review and safe redeployment.
-- **Next action:** Paused at the user's request. Wait for the user to resume before starting M15c with spec-exec.
+- **Next action:** Implement M15c direct application review and verify persisted changes with spec-exec.
 - **Blocker:** None.
 - **Verification:** M15b.1 [re-review](REVIEW.md#m15b1--connection-management-ux-simplification) passed at `54680ca`. Offline Chrome passed R82 and all 62 gallery pairs. The recorded 604/604 Release tests and packaged HTTPS check cover unchanged service and test inputs.
 
