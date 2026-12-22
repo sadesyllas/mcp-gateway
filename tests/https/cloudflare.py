@@ -17,7 +17,7 @@ def verify(redemption, send=post, *, mode="call"):
         raise ValueError("Unknown check.")
 
     def wait_for_removal():
-        action = "the grant expires" if mode == "expiry" else "you disconnect all clients"
+        action = "the grant expires" if mode == "expiry" else "you confirm Disconnect everywhere for cloudflare/default"
         input(f"Stay signed in. Press Return after {action} to check the list again. ")
 
     check(redemption, () if mode == "skip" else TOOLS, TOOL if mode == "call" else None, send,

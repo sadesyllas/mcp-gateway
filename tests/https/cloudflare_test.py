@@ -31,6 +31,8 @@ class CloudflareTest(unittest.TestCase):
                 cloudflare.verify({}, send, mode=mode)
                 self.assertEqual(requests, ["/token"] + ["/mcp"] * len(catalogs))
                 self.assertEqual(wait.call_count, len(catalogs) - 1)
+                if mode == "disconnect":
+                    self.assertIn("confirm Disconnect everywhere for cloudflare/default", wait.call_args.args[0])
                 if catalogs[-1] == []:
                     requests.clear()
                     catalogs[-1] = visible
