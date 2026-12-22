@@ -95,31 +95,13 @@ internal static class ConnectionView
     private static string DashboardControls(PortalDefinition portal, BackendDefinition backend, ConnectionStatus status, string fields)
     {
         var manage = CanManage(status);
-        var impact = manage ? Impact(status) : "";
-        // A shared name keeps the two disclosures exclusive where supported.
-        // Selectable cards share a tool prefix. Keep each card independent.
-        var group = $"controls-{Encode(backend.Code)}";
-        if (backend.Choice != null)
-            group += "/" + Encode(backend.Connection);
-        var confirm = !manage ? "" : $"""
-            <details class="detach" name="{group}">
-            <summary><span class="start">Disconnect</span><span class="plain"> / </span><span class="stop">Cancel</span>
-            <span class="visually-hidden"> {Key(backend)}</span></summary>
-            <div class="confirm">
-            <h3>Disconnect all clients from <bdi>{Key(backend)}</bdi>?</h3>
-            {impact}
-            {Disconnect(backend)}
-            </div>
-            </details>
-            """;
         return $"""
             <div class="card-controls">
-            <details class="inspect" name="{group}">
-            <summary aria-label="Details for {Key(backend)}">Details</summary>
-            <div class="snapshot">{fields}{impact}</div>
-            {(manage ? PortalRemoval(portal, backend, status) : "")}
+            <details class="inspect">
+            <summary aria-label="Manage {Key(backend)}">Manage</summary>
+            <div class="snapshot">{fields}{(manage ? Impact(status) : "")}</div>
+            {(manage ? Removals(portal, backend, status) : "")}
             </details>
-            {confirm}
             </div>
             """;
     }
@@ -129,12 +111,6 @@ internal static class ConnectionView
 
     private static IEnumerable<string> Clients(ConnectionStatus.Access entry) =>
         entry.Approvals.Keys.Union(entry.PendingClients, StringComparer.Ordinal);
-
-    private static string Affected(ConnectionStatus.Access? entry)
-    {
-        var count = entry == null ? 0 : Clients(entry).Count();
-        return count == 1 ? "one client" : $"{count} clients";
-    }
 
     internal static string Confirmation(PortalDefinition portal, BackendWizard.Selection selection, string result, bool global)
     {
@@ -152,7 +128,9 @@ internal static class ConnectionView
             """;
         var impact = global
             ? "Approvals and pending sign-ins ended on every portal. Other named connections are unchanged."
-            : "Pending sign-ins here were cancelled. The saved connection and access on other portals are unchanged.";
+            : selection.Generation == null
+                ? "Pending sign-ins here were cancelled. There was no saved connection. Other portals are unchanged."
+                : "Pending sign-ins here were cancelled. The saved connection and access on other portals are unchanged.";
         return $"""
             <div class="confirmation" role="status" aria-labelledby="outcome">
             <h2 id="outcome"><bdi>{Encode(selection.Backend)}/{Encode(selection.Connection)}</bdi> · Access updated</h2>
@@ -162,11 +140,13 @@ internal static class ConnectionView
             """;
     }
 
-    private static string Impact(ConnectionStatus status)
+    private static string Impact(ConnectionStatus status, string? authority = null)
     {
-        var portals = status.Portals.Where(p => p.Approvals.Count != 0 || p.Pending).ToArray();
+        var portals = status.Portals.Where(p => (authority == null || p.Authority == authority) &&
+            (p.Approvals.Count != 0 || p.Pending)).ToArray();
         if (portals.Length == 0)
-            return "<p>No approved clients or pending sign-ins on any portal.</p>";
+            return authority == null ? "<p>No approved clients or pending sign-ins on any portal.</p>" :
+                "<p>No approved clients or pending sign-ins on this portal.</p>";
 
         var groups = portals.Select(p =>
         {
@@ -177,8 +157,8 @@ internal static class ConnectionView
         });
         return $"""
             <div class="impact">
-            <h3>Access across portals</h3>
-            <p>Portals with activity <strong>{portals.Length}</strong> · Client approvals <strong>{portals.Sum(p => p.Approvals.Count)}</strong>
+            <h3>{(authority == null ? "Access across portals" : "Access on this portal")}</h3>
+            <p>{(authority == null ? $"Portals with activity <strong>{portals.Length}</strong> · " : "")}Client approvals <strong>{portals.Sum(p => p.Approvals.Count)}</strong>
             · Clients with pending sign-ins <strong>{portals.Sum(p => p.PendingClients.Length)}</strong></p>
             <ul>{string.Concat(groups)}</ul>
             <small>oauth = portal client · entra = direct application</small>
@@ -274,27 +254,53 @@ internal static class ConnectionView
             """;
     }
 
-    private static string PortalRemoval(PortalDefinition portal, BackendDefinition backend, ConnectionStatus status)
+    private static string Removals(PortalDefinition portal, BackendDefinition backend, ConnectionStatus status)
     {
+        var authority = portal.Origin.Authority;
         var local = Local(portal, status);
-        var label = $"Remove portal access for {Key(backend)}";
-        return $"""
-            <div class="effect">
-            <p><strong>This portal only</strong> · Remove approvals and cancel pending sign-ins on
-            <bdi>{Encode(portal.Origin.Authority)}</bdi> for {Affected(local)}.
-            Keep the connection and other portals’ access.</p>
-            <button name="action" value="remove-portal" aria-label="{label}">Remove portal access</button>
-            </div>
-            """;
+        var saved = status.Grant != null;
+        var here = local is not { Approvals.Count: > 0 } && local?.Pending != true
+            ? "No approvals or pending sign-ins here."
+            : saved ? "End access here and keep the saved connection." : "Cancel pending sign-ins here.";
+        var everywhere = saved ? "Delete this saved connection and end client access." : "Cancel all pending sign-ins.";
+        var delete = saved ? "Delete your saved connection and end its approvals and pending sign-ins on all portals."
+            : "Cancel pending sign-ins for this name on all portals.";
+        var keep = saved ? "Your connection stays saved." : "No connection is saved yet.";
+        var revoke = saved ? "We’ll try to revoke provider access. This does not sign you out of the provider."
+            : "No connection is saved yet. There is no provider credential to revoke.";
+
+        return Removal(backend, "remove-portal", "Remove portal access", "This portal only", here,
+            $"End approvals and cancel pending sign-ins on <bdi>{Encode(authority)}</bdi> only. {keep} Other portals are unaffected.",
+            Impact(status, authority)) +
+            Removal(backend, "disconnect", "Disconnect everywhere", "Every portal", everywhere,
+                $"{delete} Other named connections are unchanged.",
+                Impact(status), revoke);
     }
 
-    private static string Disconnect(BackendDefinition backend) => $"""
-        <div class="effect danger">
-        <p><strong>Every portal</strong> · Delete this connection, all approvals and all pending sign-ins above.
-        We will try to revoke provider access. This does not sign you out of the provider.</p>
-        <button name="action" value="disconnect" aria-label="Disconnect everywhere · {Key(backend)}">Disconnect everywhere</button>
-        </div>
-        """;
+    // Only the final button submits the enclosing one-use form. The browser
+    // opens and dismisses the modal locally, even without the stylesheet.
+    private static string Removal(BackendDefinition backend, string action, string label, string scope,
+        string description, string effect, string impact, string? provider = null)
+    {
+        var key = Key(backend);
+        var id = $"{action}-{key}";
+        return $"""
+            <div class="effect{(provider == null ? "" : " danger")}">
+            <p><strong>{scope}</strong> · {description}</p>
+            <button type="button" commandfor="{id}" command="show-modal" aria-haspopup="dialog">{label}</button>
+            </div>
+            <dialog id="{id}" aria-labelledby="title-{id}">
+            <h2 tabindex="-1" autofocus id="title-{id}">{label}? <bdi>{key}</bdi></h2>
+            <p>{effect}</p>
+            {impact}
+            {(provider == null ? "" : $"<p>{provider}</p>")}
+            <div class="confirm">
+            <button type="button" commandfor="{id}" command="close">Cancel</button>
+            <button type="submit" name="action" value="{action}">{label}</button>
+            </div>
+            </dialog>
+            """;
+    }
 
     private static string Actions(PortalDefinition portal, BackendDefinition backend, InteractionStore.Pending pending, ConnectionStatus status)
     {
@@ -324,8 +330,7 @@ internal static class ConnectionView
                 <summary>Manage connection</summary>
                 {(current == null ? "" : Impact(status))}
                 {replace}
-                {PortalRemoval(portal, backend, status)}
-                {Disconnect(backend)}
+                {Removals(portal, backend, status)}
                 </details>
                 """;
         }

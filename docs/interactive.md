@@ -255,7 +255,7 @@ authorizations and **Direct applications** lists pending Entra requests.
 Use **Backend connections** to manage saved provider access. For example,
 **Cloudflare · work** identifies `cloudflare/work`. A separate
 `cloudflare/default` can have a different prefix and different approvals.
-The card counts approved clients on this portal. Expand **Details** to
+The card counts approved clients on this portal. Expand **Manage** to
 inspect tools, account, access across portals, endpoint,
 issuer, requested scopes and, when connected, granted scopes and start time.
 An **Unknown** provider account means there is no reliable account label.
@@ -298,13 +298,19 @@ in at the provider. The gateway preserves existing access and asks you to
 restart. Reopen management or restart login to review the updated list.
 An expired or cancelled attempt alone does not require confirmation again.
 
-Under **Details**, **Remove portal access** cancels this portal's pending sign-ins and removes
-all its client approvals for this connection. The grant remains available
-for fresh approval. Other portals keep access.
+Open **Manage** on the connection card. Each removal opens a separate
+dialog. Check the backend and name, then read the approvals and pending
+sign-ins in scope. To go back without submitting anything, choose
+**Cancel** in the dialog or press Escape. To confirm, choose the red
+button bearing the same action name. Only a pending attempt can be
+cancelled if no credential is saved yet.
 
-On a dashboard card, **Disconnect** opens the global confirmation.
-Review the listed portals and clients even with no local approvals.
-**Cancel** closes the confirmation without changing access.
+**Remove portal access** cancels pending sign-ins and removes all client
+approvals for this connection on the portal shown. A saved connection
+remains available for fresh approval. Other portals keep access. Even
+with no local approvals, a sign-in may be in progress here or other
+portals may use the connection.
+
 **Disconnect everywhere** cancels pending attempts and removes this
 connection's credentials and approvals for your identity across **every
 portal**. Other names and backend IDs remain separate even at the same endpoint. The portal
@@ -402,7 +408,8 @@ not submit the form.
 - **Remove portal access** and **Disconnect everywhere** have the same
   scope as on the [management page](#connections-and-sign-out). In this
   consent step, read the impact under **Manage connection** first.
-  Selecting either action submits it immediately.
+  Each opens its own confirmation. **Cancel** in the dialog returns
+  to the current step. **Cancel** outside the dialog ends the request.
 
 Changes take effect as you make them. You can finish with none, some or all
 of the connections. In the [final review](portal.md#what-moves), check

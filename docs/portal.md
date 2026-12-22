@@ -19,15 +19,18 @@ choose **reopen Connections**. This link opens a fresh `/connections`
 visit. Do not refresh a sign-in return or resubmit a previous action.
 
 Each overview card shows the connection, status, tool prefix and count of
-approved clients on **this portal**. Open **Details** by tap, click, Enter
+approved clients on **this portal**. Open **Manage** by tap, click, Enter
 or Space to check tools, account, endpoint, issuer, requested and granted
-scopes, connection time and affected clients. Use **Remove portal access**
-here to end access on this portal only. Consent shows provider details up front.
+scopes, connection time and affected clients. The control still says
+**Manage** when open. Each card opens independently.
 
-**Disconnect** opens a separate confirmation on that card. Even with zero
-approvals here, other portals may still use the connection. Read the names
-and pending sign-ins before choosing **Disconnect everywhere**. **Cancel**
-closes the confirmation without submitting a choice.
+On both the dashboard and the wizard, choose **Remove portal access** or
+**Disconnect everywhere** to review that action in a dialog. Focus starts
+on the action and connection name. Even with zero approvals here, check
+pending sign-ins and other portals before disconnecting. For a first
+sign-in there is no saved credential to delete or revoke. Choose
+**Cancel** or press Escape to return to the same control and continue.
+Only the red button labeled with the action submits the change.
 
 On **Review access**, expand **Manage connection** to see replacement,
 removal of portal access and global disconnect when available. Tap, click or press
@@ -75,16 +78,18 @@ session leaves saved connections and approvals in place.
 
 ## Screen inventory
 
-The 53 numbered examples and four additional views show variations of five designs. Each user
+The 53 numbered examples and nine additional views show variations of five designs. Each user
 sees only the steps and outcomes that apply to their visit. External
 provider prompts and the client's return page belong to those applications.
 
 | Design | Route and action | Captures |
 |---|---|---|
 | Authorization wizard | Return from `/authorize` through `/signin-entra` or its configured suffix and, for shared returns, `/entra/resume`. A direct application starts by confirming selection at `/connections`. Review each backend and submit a choice to `/connections/backend`. | 01, 02, 06, 09, 21b, 30 |
+| Authorization wizard | Open the portal-only and global dialogs during direct review (06) and proxy review (30). **Cancel** or Escape returns to the current decision. | 06b, 06c, 30b, 30c |
 | Authorization summary | After the last choice or a provider return via `/connections/complete/<receipt>`, review proxy access and submit Finish or Cancel to `/finish`. Shared backend returns pass through `/backend/resume`. Includes both connections, partial success, zero backends, refusal and replacement. | 03, 11, 14, 23, 31, 35 |
 | Authorization summary | Complete direct review, or confirm selection on a portal without backend steps. List tools again in the client. | 07, 29 |
 | Connections dashboard | Open `/connections` and complete Entra sign-in. Check pending or active sessions, choose a direct application and compare named connections. Includes empty and signed-out states. | 04, 05, 08, 15, 27, 33 |
+| Connections dashboard | Open **Manage** on default (08b). Compare global disconnect for work (08c) with portal-only removal for default (08d). | 08b, 08c, 08d |
 | Connections dashboard | Check refresh, expiry, a pending sign-in, degraded listing or unavailable grant information. Inspect long account labels and enlarged text. | 16, 17, 19–21, 24, 25, 34 |
 | Action result on the connections dashboard | Submit removal or disconnect to `/connections/backend`. Review the confirmation and the refreshed cards. Provider revocation is unavailable on 10 and 26 and accepted on 32. Portal removal keeps the connection on 28. | 10, 26, 28, 32 |
 | Action result | A completed removal outlives the authorized dashboard visit (10b). Cancel login at `/connections/backend` (12) or sign out at `/connections` (13). These results stand alone. | 10b, 12, 13 |
@@ -128,7 +133,12 @@ Control highlights run once and end in under a second. Focus rings and
 checked radio buttons remain visible. Set your system to reduce motion
 for a static interface. All decisions use text and native HTML forms.
 No JavaScript, downloaded fonts or animation runtime are needed.
-If assets fail, the forms and status text remain available.
+If assets fail, the forms and status text remain available. Native HTML
+dialog commands (`commandfor`, `show-modal` and `close`) handle both
+confirmations without scripts. If a removal button does not open a
+dialog, use a current browser with these commands, such as a recent
+Chrome or Chromium. Older browsers without command support cannot
+submit the removal from these controls.
 
 The original sources are the [stylesheet and SVG mark](../src/Hosts/MCPGateway.Portal.Host/Assets),
 [step icons](../src/Libraries/MCPGateway.OAuth/PortalPage.cs) and
@@ -176,7 +186,7 @@ relisting, sharing, stale forms, changed approvals, mixed results,
 revocation and sign-out across replicas.
 
 Compare all automated captures with the table above, including the
-expanded details and confirmation on 08, standalone variant on 10 and
+dialogs on 06, 08 and 30, standalone variant on 10 and
 first connection with pending sign-ins on 21b.
 For individual discussion, use 01–11, 18 and
 30. After feedback, try each journey end to end on desktop and mobile,
@@ -184,8 +194,12 @@ including informational states reached with separate scenario controls. Use
 synthetic fixtures only. On 01 and 02 compare the primary control with
 Skip. On 05 select a direct application. On 06 and 09 expand **Manage
 connection** and compare the affected clients with the overview on 08.
-On 08 open **Details** for default, then **Disconnect** for work. Check
-that **Cancel** leaves the default details open and both connections intact.
+On 08 open **Manage** for default, choose **Remove portal access**
+and check both clients on 08d. Dismiss with Escape. Open **Manage** for
+work and choose **Disconnect everywhere**. Check **Cancel** on 08c
+leaves both cards open and both connections intact. Compare each dialog
+during direct review on 06b and 06c and proxy review on 30b and 30c.
+Of the two dialogs on 30, only global disconnect includes the other portal's pending sign-in.
 On 09 choose **Revoke access** and skip work. Check **Revoked access**
 for default and **Skipped** for work in the summary. On 11 **Kept access**
 applies only to default. On 30 **Manage connection** is already open for
@@ -222,7 +236,7 @@ separate simulated events for client and provider activity.
   at 49, type `mynewone` and review the two clients on 50 before choosing
   **Switch, allow and sign in**. On 51, cancel the remaining review
   and choose **Manage connections**. Check **Selected mynewone** on 48.
-  Expand **Details** for both `alpha` accounts. The previous `default`
+  Expand **Manage** for both `alpha` accounts. The previous `default`
   stays available with its other portal’s approval. The new name has
   just one approval here. Repeat with the separate provider denial
   control on 50. Screen 52 confirms that no permissions changed.

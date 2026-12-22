@@ -101,29 +101,32 @@ summary:hover { text-decoration: underline }
 .record + .notice { margin-block: .7rem 0; padding: .5rem .85rem }
 .card-controls { position: relative; margin-top: .75rem }
 .card-controls summary { width: fit-content; max-width: 100%; padding-inline: .5rem; border-radius: .6rem }
-.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
-.detach summary { display: block; color: #971e27; border: 1px solid #bd6867; padding-inline: .85rem }
-.detach summary:hover { background: #fff5f5 }
-.detach[open] summary { color: var(--ink); background: #eff4f8; border-color: #748599 }
-.detach .plain, .detach[open] .start, .detach:not([open]) .stop { display: none }
-.confirm { padding-top: 1rem; margin-top: .6rem; border-top: 1px solid var(--rule) }
-.confirm .impact { margin-block: 1rem; padding: 1rem }
-@container (width < 15rem) {
-    .inspect[open] + .detach { margin-top: .8rem }
-}
-@container (min-width: 15rem) {
-    .detach summary { position: absolute; top: 0; right: 0 }
-    .card-controls .inspect summary { min-height: 3rem }
-}
-@container (min-width: 43rem) {
-    .record { padding-right: 16rem; min-height: 3rem }
+@container (min-width: 35rem) {
+    .record { padding-right: 8rem; min-height: 3rem }
     .card-controls { position: static; margin-top: 0 }
     .card-controls summary { position: absolute; top: 1.3rem; right: var(--pad) }
-    .card-controls:has(.detach) .inspect summary { right: calc(var(--pad) + 8.7rem) }
-    .snapshot, .confirm { margin-top: 1rem }
+    .snapshot { margin-top: 1rem }
+}
+dialog {
+    --accent: #a3212a;
+    width: min(36rem, 94vw);
+    max-height: 92dvh;
+    padding: var(--pad);
+    border: 0;
+    border-radius: 1rem;
+    color: inherit;
+    box-shadow: 0 1rem 4rem #13254d40;
+}
+dialog::backdrop { background: #10214380 }
+dialog h2 bdi { display: block; font-size: 1rem; letter-spacing: normal; color: var(--muted); margin-top: .5rem }
+dialog h2:focus { outline: 3px solid #0752ae; outline-offset: 4px; border-radius: .2rem }
+dialog .impact { margin-block: 1rem; padding: 1rem }
+.confirm { display: flex; flex-wrap: wrap; gap: .75rem; justify-content: end; padding-top: 1rem; border-top: 1px solid var(--rule) }
+@media (max-width: 24rem) {
+    .confirm button { flex-grow: 1; padding-inline: .5rem }
 }
 .overview ~ .connection .effect { padding-block: .85rem }
-.overview ~ .connection .effect:last-child { padding-bottom: 0 }
+.overview ~ .connection .effect:last-of-type { padding-bottom: 0 }
 .flow { display: flex; align-items: center; gap: .75rem; font-size: 1.06rem }
 .flow bdi { min-width: 0 }
 .flow svg { flex: none; color: var(--accent) }
@@ -212,6 +215,7 @@ label:has(input:checked) { border-color: var(--accent); background: var(--tint) 
 /* Navigation and submission never wait for these one-shot cues. A positive
    choice traces the proposed route. Skip and Cancel never light that link. */
 @media (prefers-reduced-motion: no-preference) {
+    dialog[open] { animation: reveal .15s ease-out }
     :is(button, .button, label, summary):is(:hover, :focus-visible, :active), label:focus-within, label:has(input:checked) {
         animation: highlight .42s ease-out;
     }
@@ -225,6 +229,7 @@ label:has(input:checked) { border-color: var(--accent); background: var(--tint) 
     }
     a:not(.button):is(:hover, :focus-visible, :active) { animation: underline .4s ease-out }
 }
+@keyframes reveal { from { transform: translateY(.35rem) } }
 @keyframes trace { to { stroke-dashoffset: -68 } }
 @keyframes highlight {
     30% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 23%, transparent) }

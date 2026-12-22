@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15b.1 — Connection management UX simplification.
-- **Next action:** Implementer to update the dashboard and wizard with `spec-exec`. Pause after independent review before M15c.
+- **Next action:** Implementer to finish unfiltered Release and packaged HTTPS checks. Pause after review before M15c.
 - **Blocker:** None.
-- **Verification:** M15b [re-review](REVIEW.md#m15b--user-managed-named-connections) passed at `07464e8`. M15b.1 tests have not run.
+- **Verification:** M15b.1 focused browser tests and 62 desktop/mobile walkthrough pairs passed. Full verification in progress.
 
 ## Tracking
 

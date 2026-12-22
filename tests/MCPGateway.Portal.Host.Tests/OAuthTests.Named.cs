@@ -168,7 +168,11 @@ public sealed partial class OAuthTests
         var impact = await page.InnerTextAsync("main");
         Assert.Contains(Host + "\nApproved · oauth:" + Client, impact);
         Assert.Contains("west.example.org\nApproved · oauth:" + Client, impact);
-        await page.GetByRole(AriaRole.Button, new() { Name = "Remove portal access for search/default" }).ClickAsync();
+        var portal = await ConfirmRemoval(page, DashboardCard(page, "search/default"), "search/default", global: false);
+        var scope = await page.GetByRole(AriaRole.Dialog).InnerTextAsync();
+        Assert.DoesNotContain(Host, scope);
+        Assert.Contains("west.example.org", scope);
+        await portal.ClickAsync();
         await Tools(west, western, "office__read");
         await Bearer(a, eastern, "find__read", NextBearer);
         await stale.Locator("button[value=keep]").ClickAsync();
@@ -189,7 +193,7 @@ public sealed partial class OAuthTests
         var card = DashboardCard(page, "search/default");
         Assert.Contains("Approved clients on this portal 0", await card.InnerTextAsync());
         var remove = await ConfirmDisconnect(page, "search/default");
-        Assert.Contains("west.example.org\nApproved · oauth:" + Client, await card.Locator(".confirm").InnerTextAsync());
+        Assert.Contains("west.example.org\nApproved · oauth:" + Client, await page.GetByRole(AriaRole.Dialog).InnerTextAsync());
         await remove.ClickAsync();
         await page.GetByText("Provider revocation unavailable", new() { Exact = false }).WaitForAsync();
         Assert.Single(oauth.Revoked);

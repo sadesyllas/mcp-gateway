@@ -350,9 +350,23 @@ public sealed partial class OAuthTests
         await Screen(page, "48-managed", "Selected mynewone");
         Assert.Equal(["alpha/mynewone", "alpha/default", "beta/default"],
             await page.Locator(".record .identity > code").AllTextContentsAsync());
-        await page.GetByLabel("Details for alpha/mynewone", new() { Exact = true }).ClickAsync();
-        await page.GetByLabel("Details for alpha/default", new() { Exact = true }).ClickAsync();
+        await page.GetByLabel("Manage alpha/mynewone", new() { Exact = true }).ClickAsync();
+        await page.GetByLabel("Manage alpha/default", new() { Exact = true }).ClickAsync();
         Assert.Equal(2, await page.Locator("details.inspect[open]").CountAsync());
+        var retained = DashboardCard(page, "alpha/default");
+        await ConfirmRemoval(page, retained, "alpha/default", global: false);
+        var dialog = page.GetByRole(AriaRole.Dialog);
+        Assert.Contains("No approved clients or pending sign-ins on this portal", await dialog.InnerTextAsync());
+        Assert.DoesNotContain("west.example.org", await dialog.InnerTextAsync());
+        await page.Keyboard.PressAsync("Escape");
+        await ConfirmRemoval(page, retained, "alpha/default", global: true);
+        Assert.Contains("west.example.org", await dialog.InnerTextAsync());
+        await page.Keyboard.PressAsync("Escape");
+        await (await ConfirmRemoval(page, DashboardCard(page, "alpha/mynewone"), "alpha/mynewone", global: false)).ClickAsync();
+        Assert.False((await active.ReadAsync(Ct))!.Approved);
+        Assert.Equal(shared.Approval, (await west.ReadAsync(Ct))!.Approval);
+        Assert.Equal(unaffected.Approval, (await beta.ReadAsync(Ct))!.Approval);
+        await page.GetByLabel("Manage alpha/default").ClickAsync();
         Assert.Contains("west.example.org", await page.InnerTextAsync("main"));
     }
 

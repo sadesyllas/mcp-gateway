@@ -158,10 +158,11 @@ five minutes. Start a fresh login for that client if necessary.
 5. Run `python3 tests/https/cloudflare.py --client-id python --check disconnect`.
    Reconnect and verify the list. Stay signed in, open
    [Connections](https://cloudflare-mcp.mcpgateway.test/connections) in the same
-   browser and sign into Entra if prompted. Open **Disconnect** on
-   `cloudflare/default` and review the affected portals and clients.
+   browser and sign into Entra if prompted. Open **Manage** on
+   `cloudflare/default`, choose **Disconnect everywhere** and review
+   the affected portals and clients.
    Only the trial's `oauth:python` client should have access.
-   Choose **Disconnect everywhere** only if the scope is
+   Confirm with the red **Disconnect everywhere** button only if the scope is
    correct. Look for **Disconnected locally for all clients.** Keep the
    portal session active and press Return before the new TTL elapses.
    Require an empty list and a successful `Disconnect` event. Check

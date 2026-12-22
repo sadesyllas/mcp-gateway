@@ -85,7 +85,7 @@ public sealed partial class OAuthTests
             var pending = tab == firstTab;
             var visit = await ManageAsync(b, a);
             Assert.Equal(pending, visit.Html.Contains("connection attempt is pending", StringComparison.Ordinal));
-            Assert.Equal(existing || pending, visit.Html.Contains("Disconnect all clients", StringComparison.Ordinal));
+            Assert.Equal(existing || pending, visit.Html.Contains("Disconnect everywhere", StringComparison.Ordinal));
             Assert.Equal(pending ? 1L : 0L, await Sql("SELECT count(*) FROM backend_auth.logins"));
             var current = await grant.ReadAsync(Ct);
             Assert.Equal(initial?.Version, current?.Version);
