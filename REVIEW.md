@@ -1,9 +1,9 @@
 # REVIEW — open and resolved findings
 
-> **Open findings** None.
+> **Open findings** [R83–R85 for M15c](#m15c--direct-application-names-access-review-and-safe-redeployment).
 > The fifty resolved findings remain under [D040](DECISIONS.md), including [R58](#m11f--browser-transaction-isolation), closed as an accepted limitation.
 
-**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `a7bd022`, M11g through `45f68be`, M12 through `3326617`, M13 through `6776494`, M14 through `46c8679`, M15 through `4dcf9a0`, M15a through `5154be3`, M15b through `07464e8`, M15b.1 through `54680ca`
+**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `a7bd022`, M11g through `45f68be`, M12 through `3326617`, M13 through `6776494`, M14 through `46c8679`, M15 through `4dcf9a0`, M15a through `5154be3`, M15b through `07464e8`, M15b.1 through `54680ca`, M15c through `c4ef38d`
 **Reviewer:** Codex
 **Date:** 2026-12-22
 
@@ -444,3 +444,31 @@ The handoff at `ed79e79` reports 604/604 unfiltered Release tests. Checked the p
 - **Problem:** At 1280 and 390 pixels, disconnecting `alpha/mynewone` on 48 cleared the selection. After **List tools in app**, **reopen Connections** and **Confirm selection**, the walkthrough started the original 40 scenario with the deleted name selected and its slot occupied. After **Remove portal access** instead, the next dialog on 45 again showed the withdrawn `oauth:cli` approval. Switching to `projectY` from 49 also left the guidance on 48 naming `mynewone`. This affects the simulation only.
 - **Resolution:** Offline Chrome verified the [repeat visits](docs/portal.md#repeat-the-browser-checks) at 1280 and 390 pixels. Portal removal kept the name and slot without the withdrawn approval. Global disconnect cleared the selection and released the slot. The guidance and dialogs followed `projectY` from 49 through cancellation and management. After a fresh direct approval and disconnect, a second name used the freed slot. The other portal and backend retained their approvals throughout.
 - **Status:** resolved
+
+## M15c — Direct application names, access review and safe redeployment
+
+Checked the reports for 612/612 Linux tests, packaged HTTPS, Compose redeployment, dependency, format, 10 schema and 21 synthetic HTTPS checks. Independently built the Release host, ran three editor tests, rendered the OpenShift resources and inspected 62 desktop/mobile screen pairs. Offline Chrome verified the gallery links, 05 → 06 → 07 and the empty portal at both widths. This review did not rerun services or access live tenants.
+
+### R83 — A fixed mapping can retain a grant for an excluded tenant
+
+- **Severity:** major
+- **Where:** `src/Libraries/MCPGateway.Grants/MappingRevisions.cs:31–33,193–198`, `PostgresGrant.Retirement.cs:34–44`, [deployment tests](tests/MCPGateway.Portal.Host.Tests/OAuthTests.Redeployment.cs).
+- **Problem:** New grants record their owner's tenant in `PostgresGrant.cs:160–164`. During publication, a fixed slot alone satisfies `Reachable`. Only selectable mappings check delegated tenants. If X drops tenant A's last eligible `Y/default` mapping and R keeps the same fixed slot solely for tenant B, publication retains A's grant too. Re-adding X can then offer A reuse with fresh consent when [reconnection is required](SPEC.md#configuration-changes-across-deployments).
+- **Resolution:** Apply [D095](DECISIONS.md) to known owner tenants, preserving the safeguards for legacy rows with unknown ownership. Test preview, apply and rollback with two tenants on the same backend and name. Verify A must reconnect while B retains its generation, deadlines, approvals and working calls. Check the case where another eligible mapping still serves A. Document the distinction in the storage guide.
+- **Status:** open
+
+### R84 — Display map validation accepts malformed IDs and a blank name
+
+- **Severity:** minor
+- **Where:** `src/Libraries/MCPGateway.Configuration/ConfigurationLoader.cs:121–131`, `config/schema.json:470–486,500–504`, `tests/schema/loader.test.mjs:242–261`.
+- **Problem:** On an empty direct portal, the Release host's `--validate` accepted both `+1234567-aaaa-4aaa-8aaa-aaaaaaaaaaaa` and `0x111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa` as keys. It also accepted a valid key with only `\uFEFF` as the display name. The offline schema rejected all three. The loader can attach a label to a normalized ID the operator did not write, or show an empty line above the ID.
+- **Resolution:** Enforce the documented hyphenated GUID syntax and align the nonblank check with the schema. Add all three cases to the paired schema and loader tests. Preserve uppercase GUIDs, duplicate rejection and the option to omit labels.
+- **Status:** open
+
+### R85 — The shared replacement walkthrough drops the application name
+
+- **Severity:** minor
+- **Where:** Local `portal-tour/journey.html:335–369,423–427`, [screen 30 walkthrough](docs/portal.md#repeat-the-browser-checks).
+- **Problem:** At 1280 and 390 pixels, starting at 30 and choosing **Allow and replace**, **Finish** and **Client redeems code** showed **Engineering desktop** above the full GUID in the application selector. **Review access** then showed the GUID alone for `search/default`. The summary after **Skip** also dropped the name. The simulated portal configuration had not changed.
+- **Resolution:** Apply the same configured name or GUID-only fallback through selection, decision and summary for this journey. Verify all three displays at both widths, retaining the labeled 05 flow and the empty portal behavior on 15 and 29.
+- **Status:** open
