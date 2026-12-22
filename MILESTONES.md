@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15e — Version 1 configuration core
-- **Next action:** Ask spec-exec to fix [R90](REVIEW.md#m15e--version-1-configuration-core), then request independent M15e re-review.
-- **Blocker:** [R90](REVIEW.md#m15e--version-1-configuration-core) remains open. R91–R94 resolved.
-- **Verification:** Reviewed `4fc8019`. Release build, format, 97 configuration and routing tests, 13 integration checks and 14 schema and guide checks passed. The added isolated upgrade check lost an unchanged selection and approval. The prior Linux run passed 664/664.
+- **Next action:** Implement the [R90](REVIEW.md#m15e--version-1-configuration-core) fix with a populated previous-format fixture and rerun M15e checks.
+- **Blocker:** Equivalent selectable prefixes lose the saved selection and approval at cutover.
+- **Verification:** Isolated publication at `4fc8019` removed one unchanged selection and permission. Verification must be repeated after the fix.
 
 ## Tracking
 
@@ -45,7 +45,7 @@
 | M15b.1 | Connection management UX simplification | ✅ | ✅ | ✅ |
 | M15c | Direct application names, access review and safe redeployment | ✅ | ✅ | ✅ |
 | M15d | Optional HTTP hooks for tool calls | ✅ | ✅ | ✅ |
-| M15e | Version 1 configuration core | ✅ | ✅ | ⬜ |
+| M15e | Version 1 configuration core | ⬜ | ⬜ | ⬜ |
 | M15f | Automatic MCP client registration | ⬜ | ⬜ | ⬜ |
 | M15g | OAuth client credentials for backends | ⬜ | ⬜ | ⬜ |
 | M15h | Reusable hooks and upstream authentication combinations | ⬜ | ⬜ | ⬜ |
