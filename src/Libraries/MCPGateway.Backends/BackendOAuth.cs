@@ -76,25 +76,24 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
     private enum Purpose { Connect, Refresh, Revoke }
     private sealed class RegistrationChanged : InvalidOperationException;
 
-    /// <summary>Verify resource and issuer before registering or redirecting. Never fall back to origin metadata.</summary>
-    public Task<Provider> DiscoverAsync(PortalDefinition portal, BackendDefinition backend, CancellationToken ct) =>
-        DiscoverAsync(portal, backend, Purpose.Connect, null, ct);
-
-    private async Task<Provider> DiscoverAsync(PortalDefinition portal, BackendDefinition backend, Purpose purpose,
-        BackendRegistration? expected, CancellationToken ct)
+    /// <summary>Read public metadata only. Never register or initiate sign-in during review.</summary>
+    public async Task<string> ReviewIssuerAsync(BackendDefinition backend, CancellationToken ct)
     {
-        using var operation = PortalTelemetry.Begin(Operation.BackendOAuth, backend: backend);
-        var auth = (BackendAuthentication.OAuth)backend.Auth;
-        var key = BackendReturn.Key(portal, backend);
-        var observed = await registrations.ReadAsync(key, ct);
-        if (purpose != Purpose.Connect && (expected == null || observed != expected))
-            throw new InvalidDataException();
         using var client = clients.CreateClient(nameof(BackendOAuth));
+        var (auth, _) = await MetadataAsync(client, backend, Purpose.Connect, ct);
+        return auth.Issuer.OriginalString;
+    }
+
+    private static async Task<(BackendAuthentication.OAuth Auth, JsonElement Server)> MetadataAsync(
+        HttpClient client, BackendDefinition backend, Purpose purpose, CancellationToken ct)
+    {
+        var auth = (BackendAuthentication.OAuth)backend.Auth;
         var resource = await SendAsync(client, new(HttpMethod.Get,
             Metadata(backend.Endpoint, "oauth-protected-resource")), ct);
         if (auth.DiscoverIssuer)
         {
-            var servers = resource.GetProperty("authorization_servers");
+            if (!resource.TryGetProperty("authorization_servers", out var servers))
+                throw new InvalidDataException();
             var value = servers.GetArrayLength() == 1 ? servers[0].GetString() : null;
             if (!Uri.TryCreate(value, UriKind.Absolute, out var selected) || !selected.IsWellFormedOriginalString() ||
                 selected.GetLeftPart(UriPartial.Authority) != auth.Issuer.OriginalString ||
@@ -122,6 +121,25 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
                 s != "offline_access" || Includes(resource, "scopes_supported", s))) ||
             auth.Registration == "clientMetadata" &&
                 !(server.TryGetProperty("client_id_metadata_document_supported", out var supported) && supported.GetBoolean()))
+            throw new InvalidDataException();
+        return (auth, server);
+    }
+
+    /// <summary>Verify resource and issuer before registering or redirecting. Never fall back to origin metadata.</summary>
+    public Task<Provider> DiscoverAsync(PortalDefinition portal, BackendDefinition backend, CancellationToken ct, string? reviewedIssuer = null) =>
+        DiscoverAsync(portal, backend, Purpose.Connect, null, ct, reviewedIssuer);
+
+    private async Task<Provider> DiscoverAsync(PortalDefinition portal, BackendDefinition backend, Purpose purpose,
+        BackendRegistration? expected, CancellationToken ct, string? reviewedIssuer = null)
+    {
+        using var operation = PortalTelemetry.Begin(Operation.BackendOAuth, backend: backend);
+        var key = BackendReturn.Key(portal, backend);
+        var observed = await registrations.ReadAsync(key, ct);
+        if (purpose != Purpose.Connect && (expected == null || observed != expected))
+            throw new InvalidDataException();
+        using var client = clients.CreateClient(nameof(BackendOAuth));
+        var (auth, server) = await MetadataAsync(client, backend, purpose, ct);
+        if (purpose == Purpose.Connect && auth.DiscoverIssuer && reviewedIssuer != auth.Issuer.OriginalString)
             throw new InvalidDataException();
         var authorization = Endpoint(server, auth.Issuer, "authorization_endpoint");
         var token = Endpoint(server, auth.Issuer, "token_endpoint");

@@ -9,7 +9,7 @@ namespace MCPGateway.Core;
 public sealed class GrantSnapshot(Guid generation, Guid version, DateTimeOffset authorizedAt, DateTimeOffset deadline,
     DateTimeOffset storedUntil, DateTimeOffset accessExpiresAt, DateTimeOffset? grantExpiresAt,
     ImmutableArray<string> scopes, string? account, BackendTokens? approvedTokens, DateTimeOffset observedAt,
-    DateTimeOffset writtenAt, DateTimeOffset? leaseEnd, Guid? approval = null)
+    DateTimeOffset writtenAt, DateTimeOffset? leaseEnd, Guid? approval = null, string? discoveredIssuer = null)
 {
     /// <summary>Fresh on explicit consent after withdrawal, stable through rotation and Keep.</summary>
     public Guid? Approval { get; } = approval;
@@ -23,6 +23,8 @@ public sealed class GrantSnapshot(Guid generation, Guid version, DateTimeOffset 
     public ImmutableArray<string> Scopes { get; } = scopes;
     public string? Account { get; } = account;
     public BackendRegistration? Registration => approvedTokens?.Registration;
+    /// <summary>Public identity for consent, including before this client is approved.</summary>
+    public string? DiscoveredIssuer { get; } = discoveredIssuer;
     public bool Approved => approvedTokens != null;
 
     /// <summary>

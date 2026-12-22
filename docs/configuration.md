@@ -362,8 +362,13 @@ Keep issuer, registration, credentials and relay sources in the profile.
 A header destination can occur only once, ignoring case.
 
 Use `mode: "oauth"` for interactive upstream authorization. Omitting `issuer`
-requires one advertised issuer on the resource origin. Configure a separate
-trusted issuer explicitly. Without a client ID, dynamic registration requires
+requires one advertised issuer on the resource origin. Before consent the
+portal reads only public resource and issuer metadata without credentials.
+The card shows the trusted origin and the exact verified sign-in issuer,
+including its path. The portal checks that issuer again before registration
+or redirection. If it changes, restart authorization. A saved connection
+retains the original issuer for approval and management. Configure a
+separate trusted issuer explicitly. Without a client ID, dynamic registration requires
 an advertised registration endpoint. A configured `clientId` infers
 `preRegistered`. For `registration: "clientMetadata"`, supply the approved
 HTTPS document URL as the ID and no secret. Discovery is online. Validation

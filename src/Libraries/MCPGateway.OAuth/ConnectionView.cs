@@ -51,7 +51,7 @@ internal static class ConnectionView
     internal static bool CanManage(ConnectionStatus status) => status.Grant != null || status.LoginPending;
 
     internal static (string Header, string Controls) Card(PortalDefinition portal, BackendDefinition backend,
-        ConnectionStatus status, DateTimeOffset now, InteractionStore.Pending visit)
+        ConnectionStatus status, DateTimeOffset now, InteractionStore.Pending visit, string? issuer)
     {
         var auth = (BackendAuthentication.OAuth)backend.Auth;
         var current = status.Grant;
@@ -61,9 +61,11 @@ internal static class ConnectionView
             <div><dt>Granted scopes</dt><dd><code>{Encode(string.Join(' ', current.Scopes))}</code></dd></div>
             <div><dt>Connected since</dt><dd>{current.AuthorizedAt:u}</dd></div>
             """;
+        var origin = auth.DiscoverIssuer
+            ? $"<div><dt>Trusted origin</dt><dd><bdi>{Encode(auth.Issuer.OriginalString)}</bdi></dd></div>" : "";
         var provider = $"""
             <div><dt>Destination</dt><dd><bdi>{Encode(backend.Endpoint.AbsoluteUri)}</bdi></dd></div>
-            <div><dt>Sign-in issuer</dt><dd><bdi>{Encode(auth.Issuer.OriginalString)}</bdi></dd></div>
+            {origin}<div><dt>Sign-in issuer</dt><dd><bdi>{Encode(issuer ?? "Unavailable")}</bdi></dd></div>
             <div><dt>Requested scopes</dt><dd><code>{Encode(string.Join(' ', auth.Scopes))}</code></dd></div>
             """;
         var badge = $"""<p class="badge {(current == null || current.RefreshPending ? "inactive" : "available")}">{Describe(status, now)}</p>""";
@@ -96,7 +98,7 @@ internal static class ConnectionView
             <p>This connection is shared by name across portals. Each client needs approval on each portal.
             Different names can use the same provider account.</p>
             """;
-        return (consent, Actions(portal, backend, visit, status));
+        return (consent, Actions(portal, backend, visit, status, issuer != null));
     }
 
     private static string DashboardControls(PortalDefinition portal, BackendDefinition backend, ConnectionStatus status, string fields)
@@ -309,10 +311,13 @@ internal static class ConnectionView
             """;
     }
 
-    private static string Actions(PortalDefinition portal, BackendDefinition backend, InteractionStore.Pending pending, ConnectionStatus status)
+    private static string Actions(PortalDefinition portal, BackendDefinition backend, InteractionStore.Pending pending, ConnectionStatus status, bool verified)
     {
         var current = status.Grant;
-        var choices = Consent(portal, pending, backend, status);
+        var choices = verified ? Consent(portal, pending, backend, status) :
+            "<p class=notice>Sign-in issuer unavailable. Restart authorization to try again.</p>" +
+            (current?.Approved == true || pending.Selection?.Preference is { Name: not null } ? "" :
+                """<button name="action" value="skip">Skip</button>""");
         if (current?.Approved == true)
             choices += $"""
                 <div class="effect">
@@ -324,7 +329,7 @@ internal static class ConnectionView
                 """;
         if (CanManage(status) && (pending.Selection?.Preference is not { } choice || choice.Name == backend.Connection))
         {
-            var replace = current == null ? "" : $"""
+            var replace = current == null || !verified ? "" : $"""
                 <div class="effect">
                 <p><strong>Replace everywhere</strong> · A successful sign-in replaces <code>{Key(backend)}</code>
                 across every portal. All existing approvals and pending sign-ins end.

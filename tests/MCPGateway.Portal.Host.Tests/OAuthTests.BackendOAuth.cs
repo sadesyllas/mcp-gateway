@@ -32,7 +32,7 @@ public sealed partial class OAuthTests
         internal string Access { get; set; } = "seeded-independent-access";
         internal string Endpoint => Cloudflare ? CloudflareIssuer + "/mcp" : BackendResource;
         internal string ConsentScopes => Cloudflare ? "user:read account:read" + (Offline ? " offline_access" : "") : "issues.read";
-        internal string IssuerPath { get; init; } = "";
+        internal string IssuerPath { get; set; } = "";
         private string Authority => Cloudflare ? CloudflareIssuer + IssuerPath : BackendIssuer;
         private string Authorization => Cloudflare ? CloudflareIssuer + "/authorize" : BackendAuthorize;
         private string Token => Cloudflare ? CloudflareIssuer + "/token" : "https://login.example.org/token";
@@ -252,7 +252,7 @@ public sealed partial class OAuthTests
         Regex.Match(html, $"name=\"{key}\" value=\"([^\"]+)\"").Groups[1].Value;
 
     private async Task<(string Cookies, string Csrf)> Consent(HttpClient a, HttpClient b, string? client = Client,
-        IndependentProvider? backend = null)
+        IndependentProvider? backend = null, Action<string>? review = null)
     {
         var start = await Begin(a, provider, client);
         using var page = await Send(b, start.Path, start.Cookies);
@@ -271,6 +271,7 @@ public sealed partial class OAuthTests
             html = await selected.Content.ReadAsStringAsync(Ct);
             cookies += "; " + Cookies(selected);
         }
+        review?.Invoke(html);
         Assert.Contains(client ?? Proxy, html);
         Assert.Contains(backend?.Endpoint ?? BackendResource, html);
         Assert.Contains(backend?.ConsentScopes ?? "issues.read", html);

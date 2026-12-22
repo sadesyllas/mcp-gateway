@@ -21,7 +21,8 @@ internal sealed partial class BackendWizard(InteractionStore interactions, Backe
 {
     internal sealed record Selection(string Backend, string Connection, string Binding, Guid? Generation, Guid? Approval,
         IReadOnlyList<ConnectionStatus.Access> Displayed, Guid? Version, BackendOAuth.Provider? Provider = null,
-        string? Summary = null, DateTimeOffset? Completed = null, ConnectionChoices.Preference? Preference = null, bool Picking = false, DateTimeOffset? Switched = null)
+        string? Summary = null, DateTimeOffset? Completed = null, ConnectionChoices.Preference? Preference = null, bool Picking = false, DateTimeOffset? Switched = null,
+        string? ReviewedIssuer = null)
     {
         internal bool Approved => Approval.HasValue;
     }
@@ -177,12 +178,25 @@ internal sealed partial class BackendWizard(InteractionStore interactions, Backe
         var current = status.Grant;
         if (!pending.Management && preference != null && (current == null) != preference.Creating)
             return "<section><h2>Connection changed</h2>Restart login to review the latest choices.</section>";
-        var (details, choices) = ConnectionView.Card(portal, backend, status, time.GetUtcNow(), pending);
+        var auth = (BackendAuthentication.OAuth)backend.Auth;
+        var issuer = auth.DiscoverIssuer ? current?.DiscoveredIssuer : auth.Issuer.OriginalString;
+        if (auth.DiscoverIssuer && current == null && !pending.Management)
+        {
+            try
+            {
+                issuer = await provider.ReviewIssuerAsync(backend, http.RequestAborted);
+            }
+            catch (Exception ex) when (ProviderFailure(ex, http.RequestAborted))
+            {
+                // Leave Skip and Cancel available when public metadata is unavailable.
+            }
+        }
+        var (details, choices) = ConnectionView.Card(portal, backend, status, time.GetUtcNow(), pending, issuer);
         if (pending.Management && !ConnectionView.CanManage(status))
             return details + choices + "</section>";
         var csrf = await interactions.IssueFormAsync(http, portal, "backend", pending with
         {
-            Selection = new(backend.Id, backend.Connection, Binding(backend), current?.Generation, current?.Approval, status.Portals, current?.Version, Preference: preference)
+            Selection = new(backend.Id, backend.Connection, Binding(backend), current?.Generation, current?.Approval, status.Portals, current?.Version, Preference: preference, ReviewedIssuer: issuer)
         }, forms);
         return $"""
             {details}
@@ -271,12 +285,16 @@ internal sealed partial class BackendWizard(InteractionStore interactions, Backe
             return;
         }
 
+        if (action is "connect" or "approve" or "keep" && backend.Auth is BackendAuthentication.OAuth { DiscoverIssuer: true } &&
+            selection.ReviewedIssuer == null)
+            return;
+
         BackendOAuth.Provider? discovered = null;
         if (action == "connect")
         {
             try
             {
-                discovered = await provider.DiscoverAsync(portal, backend, ct);
+                discovered = await provider.DiscoverAsync(portal, backend, ct, selection.ReviewedIssuer);
             }
             catch (Exception ex) when (ProviderFailure(ex, ct))
             {

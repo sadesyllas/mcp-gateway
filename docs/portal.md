@@ -29,7 +29,10 @@ Each overview card shows the connection, status, tool prefix and count of
 approved clients on **this portal**. Open **Manage** by tap, click, Enter
 or Space to check tools, account, endpoint, issuer, requested and granted
 scopes, connection time and affected clients. The control still says
-**Manage** when open. Each card opens independently.
+**Manage** when open. Each card opens independently. For discovery, compare
+the trusted origin with the full sign-in issuer, including its path. Saved
+connections show the issuer that granted access. If the issuer cannot be
+verified for a new connection, skip it or cancel and try again later.
 
 On both the dashboard and the wizard, choose **Remove portal access** or
 **Disconnect everywhere** to review that action in a dialog. Focus starts

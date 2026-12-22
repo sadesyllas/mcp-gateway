@@ -49,7 +49,7 @@ internal sealed record GrantRecord(Guid Generation, Guid Version, DateTimeOffset
 
     internal GrantSnapshot Snapshot(Guid? approval, DateTimeOffset observedAt) =>
         new(Generation, Version, AuthorizedAt, Deadline, StoredUntil, AccessExpiresAt, GrantExpiresAt, Scopes, Account,
-            approval.HasValue ? Credentials() : null, observedAt, WrittenAt ?? AuthorizedAt, RefreshLease?.End, approval);
+            approval.HasValue ? Credentials() : null, observedAt, WrittenAt ?? AuthorizedAt, RefreshLease?.End, approval, Registration?.DiscoveredIssuer());
 
     internal BackendTokens Credentials() => new(Access, AccessExpiresAt, Refresh, GrantExpiresAt, Registration);
 

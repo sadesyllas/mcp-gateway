@@ -16,6 +16,61 @@ public sealed partial class OAuthTests
     }
 
     [Theory]
+    [InlineData(Client)]
+    [InlineData(null)]
+    public async Task DiscoveryBindsReviewedIssuerBeforeRegistrationAndRetainsItAcrossConsentAndManagement(string? client)
+    {
+        await Redeem(first, await Code());
+        var direct = provider.AccessToken!;
+        CloudflareGraph(true);
+        graph.Edit("backends/cloudflare", b => b["auth"]!.AsObject().Remove("issuer"));
+        using var oauth = new IndependentProvider { Cloudflare = true, Offline = true, IssuerPath = "/tenant" };
+        static void Review(string html)
+        {
+            Assert.Contains("Trusted origin</dt><dd><bdi>https://mcp.cloudflare.com</bdi>", html);
+            Assert.Contains("Sign-in issuer</dt><dd><bdi>https://mcp.cloudflare.com/tenant</bdi>", html);
+        }
+        await using (var app = await StartAsync(graph, provider))
+        {
+            oauth.Attach(app);
+            using var http = Http(app);
+            await WireBackend.SendAsync(http, direct);
+            var prior = await Consent(http, http, client, oauth, Review);
+            Assert.Equal(0, oauth.Registrations);
+            oauth.IssuerPath = "";
+            using var changed = await Choose(http, prior, "connect");
+            Assert.Equal(HttpStatusCode.BadRequest, changed.StatusCode);
+            Assert.Null(changed.Headers.Location);
+            Assert.Equal(0, oauth.Registrations);
+            Assert.Equal(0, oauth.Exchanges);
+            oauth.IssuerPath = "/tenant";
+            await WireBackend.SendAsync(http, direct);
+            var current = await Consent(http, http, client, oauth, Review);
+            using var start = await Choose(http, current, "connect");
+            var callback = new Uri(oauth.Accept(start.Headers.Location!));
+            var cookies = Cookies(start) + "; " + current.Cookies;
+            using var accepted = await Send(http, callback.PathAndQuery, cookies);
+            using var result = await Receipt(http, accepted, cookies);
+            Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+            Assert.Equal(1, oauth.Registrations);
+            Assert.Equal(1, oauth.Exchanges);
+        }
+        // Public metadata can change while a saved grant still belongs to
+        // its original issuer. Management and reuse must report that issuer.
+        oauth.IssuerPath = "";
+        oauth.OnMetadata = _ => throw new InvalidOperationException();
+        await using var again = await StartAsync(graph, provider);
+        oauth.Attach(again);
+        using var replica = Http(again);
+        Review((await ManageAsync(replica, replica)).Html);
+        var reuse = await Consent(replica, replica, client == null ? Client : null, oauth, Review);
+        using var approved = await Choose(replica, reuse, "approve");
+        Assert.Equal(HttpStatusCode.OK, approved.StatusCode);
+        Assert.Equal(1, oauth.Exchanges);
+        Assert.Equal(1, oauth.Registrations);
+    }
+
+    [Theory]
     [InlineData(true, "colon")]
     [InlineData(false, "jwt")]
     [InlineData(false, "opaque")]
