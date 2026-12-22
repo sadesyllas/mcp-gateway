@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15d — Optional HTTP hooks for tool calls.
-- **Next action:** Finish the unfiltered Linux Release and packaged checks for M15d.
+- **Next action:** Reviewer: review M15d with spec-review.
 - **Blocker:** None.
-- **Verification:** Controlled TLS hook, continuation and publication tests passed. Full verification in progress.
+- **Verification:** At `cd14876`, 641/641 Linux Release tests passed. Format, dependencies, 11 schema checks, 31 Python tests, packaged browser, Compose, HTTPS, OpenShift rendering and 62 desktop/mobile walkthrough pairs passed.
 
 ## Tracking
 
@@ -44,7 +44,7 @@
 | M15b | User-managed named connections | ✅ | ✅ | ✅ |
 | M15b.1 | Connection management UX simplification | ✅ | ✅ | ✅ |
 | M15c | Direct application names, access review and safe redeployment | ✅ | ✅ | ✅ |
-| M15d | Optional HTTP hooks for tool calls | ⬜ | ⬜ | ⬜ |
+| M15d | Optional HTTP hooks for tool calls | ✅ | ✅ | ⬜ |
 | M15e | Final configuration schema and examples | ⬜ | ⬜ | ⬜ |
 | M16 | Illustrated README, operator runbook and source documentation | ⬜ | ⬜ | ⬜ |
 
