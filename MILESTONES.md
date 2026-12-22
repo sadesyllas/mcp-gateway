@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15e — Version 1 configuration core
-- **Next action:** Finish unfiltered Release and packaged deployment checks for [R90](REVIEW.md#m15e--version-1-configuration-core).
-- **Blocker:** None. Independent review remains pending.
-- **Verification:** Five upgrade tests passed using previous-format keys, including per-owner conflicts. The one-row publication check, build, format, dependency scans, 14 schema and guide checks, 31 Python fixtures and offline OpenShift rendering passed.
+- **Next action:** Reviewer: review M15e with spec-review, including [R90](REVIEW.md#m15e--version-1-configuration-core) and D106. Pause before M15f.
+- **Blocker:** None. Fresh independent review pending.
+- **Verification:** At `772098f`, Linux Release passed 667/667 unfiltered. Previous-format cutover, one-row batches, build, format, dependency scans, 14 schema and guide checks, 31 Python fixtures, packaged portal, Compose, HTTPS, projected mounts, offline OpenShift, 62 desktop and mobile walkthrough states and disclosure scans passed.
 
 ## Tracking
 
@@ -45,7 +45,7 @@
 | M15b.1 | Connection management UX simplification | ✅ | ✅ | ✅ |
 | M15c | Direct application names, access review and safe redeployment | ✅ | ✅ | ✅ |
 | M15d | Optional HTTP hooks for tool calls | ✅ | ✅ | ✅ |
-| M15e | Version 1 configuration core | ✅ | ⬜ | ⬜ |
+| M15e | Version 1 configuration core | ✅ | ✅ | ⬜ |
 | M15f | Automatic MCP client registration | ⬜ | ⬜ | ⬜ |
 | M15g | OAuth client credentials for backends | ⬜ | ⬜ | ⬜ |
 | M15h | Reusable hooks and upstream authentication combinations | ⬜ | ⬜ | ⬜ |
