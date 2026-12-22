@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15e — Version 1 configuration core
-- **Next action:** Implementer to repeat isolated Linux Release and packaged browser verification after the host and graph replacement.
+- **Next action:** Reviewer: review M15e with spec-review.
 - **Blocker:** None
-- **Verification:** Focused Linux, 13 schema and host checks, deployment and HTTPS passed. Repeat the full suite after an admission timeout, and the packaged browser check with host networking.
+- **Verification:** Linux Release passed 651/651, 14 schema and host checks, format, dependency checks, isolated profiles, Compose, OpenShift render, HTTPS, packaged Chromium, disconnected clients and 62 desktop/mobile walkthrough pairs. Controlled fixtures only.
 
 ## Tracking
 
@@ -45,7 +45,7 @@
 | M15b.1 | Connection management UX simplification | ✅ | ✅ | ✅ |
 | M15c | Direct application names, access review and safe redeployment | ✅ | ✅ | ✅ |
 | M15d | Optional HTTP hooks for tool calls | ✅ | ✅ | ✅ |
-| M15e | Version 1 configuration core | ⬜ | ⬜ | ⬜ |
+| M15e | Version 1 configuration core | ✅ | ✅ | ⬜ |
 | M15f | Automatic MCP client registration | ⬜ | ⬜ | ⬜ |
 | M15g | OAuth client credentials for backends | ⬜ | ⬜ | ⬜ |
 | M15h | Reusable hooks and upstream authentication combinations | ⬜ | ⬜ | ⬜ |
