@@ -234,6 +234,9 @@ calling Entra **application (client) ID** in the verified `azp` claim, use
 its hyphenated GUID as the key. Its value has one required field,
 `displayName`, a nonblank string without control characters. The loader
 rejects zero, malformed and duplicate GUIDs, including case variants.
+Use hexadecimal digits in groups of 8, 4, 4, 4 and 12. Uppercase and
+lowercase are both valid. Signs and `0x` prefixes are invalid. The
+nonblank check treats the byte order mark (U+FEFF) as whitespace.
 Run `--validate` against the original JSON. Parsing into a dictionary
 before validation can hide duplicate keys.
 

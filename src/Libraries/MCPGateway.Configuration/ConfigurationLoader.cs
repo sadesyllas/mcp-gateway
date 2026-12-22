@@ -124,10 +124,15 @@ public static partial class ConfigurationLoader
             var entry = new Field(item.Value, $"{field.Path}[{labels.Count}]");
             entry.Object("displayName");
             var name = entry["displayName"].Text();
+            // ECMAScript whitespace in the JSON schema also includes U+FEFF.
+            if (name.All(c => char.IsWhiteSpace(c) || c == '\uFEFF'))
+                throw entry["displayName"].Error();
             try
             {
-                if (!Guid.TryParseExact(item.Name, "D", out var id) || id == Guid.Empty || item.Name.Length != 36 ||
-                    !labels.TryAdd(id, name))
+                // TryParseExact also accepts signed and 0x-prefixed components.
+                var key = item.Name;
+                if (!Guid.TryParseExact(key, "D", out var id) || id == Guid.Empty ||
+                    !key.Equals(id.ToString("D"), StringComparison.OrdinalIgnoreCase) || !labels.TryAdd(id, name))
                     throw entry.Error("invalid or duplicate application ID");
             }
             catch (InvalidOperationException)

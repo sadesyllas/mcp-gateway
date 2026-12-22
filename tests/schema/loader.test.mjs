@@ -248,12 +248,15 @@ test('direct application names are optional, local and keyed by unique applicati
     delete portal.directApplications;
     compare(file, portal, true);
     for (const [id, value] of [['bad', label], ['00000000-0000-0000-0000-000000000000', label],
-        [key, {}], [key, { displayName: '' }], [key, { displayName: '   ' }], [key, { ...label, unknown: true }]]) {
+        ['+1234567-aaaa-4aaa-8aaa-aaaaaaaaaaaa', label], ['0x111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa', label],
+        [key, {}], [key, { displayName: '' }], [key, { displayName: '   ' }], [key, { displayName: '\uFEFF' }],
+        [key, { displayName: ' \uFEFF ' }], [key, { ...label, unknown: true }]]) {
         compare(file, { ...portal, directApplications: { [id]: value } }, false);
     }
     const other = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
     const pair = { ...portal, directApplications: { [key]: label, [other]: label } };
     compare(file, pair, true);
+    compare(file, { ...portal, directApplications: { [key.toUpperCase()]: label } }, true);
     for (const duplicate of [key, key.toUpperCase()]) {
         writeFileSync(join(graph, file), JSON.stringify(pair).replace(other, duplicate));
         validate('duplicate GUID', false);
