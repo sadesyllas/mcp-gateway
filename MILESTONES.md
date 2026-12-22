@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15b.1 — Connection management UX simplification.
-- **Next action:** Reviewer: review M15b.1 with spec-review. Pause before M15c until the user resumes.
-- **Blocker:** None.
-- **Verification:** Passed 604/604 unfiltered Release tests, packaged HTTPS, 62 desktop/mobile walkthrough pairs, 9 schema and 21 Python tests, build, format, package and link checks.
+- **Next action:** Have spec-exec fix [R82](REVIEW.md#m15b1--connection-management-ux-simplification) and request re-review. Pause before M15c until the user resumes.
+- **Blocker:** [R82](REVIEW.md#m15b1--connection-management-ux-simplification) remains open.
+- **Verification:** Offline Chrome reproduced R82 at 1280 and 390 pixels. All 62 gallery pairs loaded and both dialog types passed dismissal and fallback checks.
 
 ## Tracking
 
