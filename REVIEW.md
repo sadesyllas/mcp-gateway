@@ -1,9 +1,9 @@
 # REVIEW — open and resolved findings
 
-> **Open findings** [R90–R94 for M15e](#m15e--version-1-configuration-core).
-> The 57 resolved findings remain under [D040](DECISIONS.md), including [R58](#m11f--browser-transaction-isolation), closed as an accepted limitation.
+> **Open finding** [R90 for M15e](#m15e--version-1-configuration-core).
+> The 61 resolved findings remain under [D040](DECISIONS.md), including [R58](#m11f--browser-transaction-isolation), closed as an accepted limitation.
 
-**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `a7bd022`, M11g through `45f68be`, M12 through `3326617`, M13 through `6776494`, M14 through `46c8679`, M15 through `4dcf9a0`, M15a through `5154be3`, M15b through `07464e8`, M15b.1 through `54680ca`, M15c through `8d63e03`, M15d through `8711cea`, M15e through `137f18f`
+**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `a7bd022`, M11g through `45f68be`, M12 through `3326617`, M13 through `6776494`, M14 through `46c8679`, M15 through `4dcf9a0`, M15a through `5154be3`, M15b through `07464e8`, M15b.1 through `54680ca`, M15c through `8d63e03`, M15d through `8711cea`, M15e through `4fc8019`
 **Reviewer:** Codex
 **Date:** 2026-12-22
 
@@ -509,12 +509,12 @@ Checked the reports for 614/614 Linux tests, packaged HTTPS, Compose redeploymen
 
 ## M15e — Version 1 configuration core
 
-### R90 — Changed selectable prefixes can retain pre-upgrade approvals
+### R90 — Equivalent selectable prefixes lose pre-upgrade approvals
 
 - **Severity:** major
-- **Where:** `src/Libraries/MCPGateway.Grants/MappingRevisions.cs:117–144,211–236`, `src/Libraries/MCPGateway.Configuration/BackendDefinition.cs:24–27`, `tests/MCPGateway.Portal.Host.Tests/OAuthTests.Configuration.cs:13–54`.
-- **Problem:** I loaded the local plus selectable examples with only the workspace mapping using each revision's own loader and assignment code. Both `4afe6db` and `137f18f` produced assignment key `705A30EE…563F5`. For a user selecting `work`, the tool changed from `issue__get_issue` to `work_issue__get_issue`. The unresolved `:workspace` key still yields the bare backend code when planning deployment. The existing upgrade test starts with the new loader and a fixed mapping. It misses consent and pending work retained across this naming change.
-- **Resolution:** Compare the effective selectable binding at cutover. Use a populated fixture with pre-replacement revisions and both stores. Prove a changed prefix requires publication and fresh approval, stale forms and continuations cannot proceed, rollback cannot restore retired access, and compatible selections, grants, deadlines and unaffected approvals survive. Document the cutover.
+- **Where:** `src/Libraries/MCPGateway.Grants/MappingRevisions.cs:120–129,224–242`, `src/Libraries/MCPGateway.Grants/PostgresGrant.Retirement.cs:56–69`, `tests/MCPGateway.Portal.Host.Tests/OAuthTests.ChoiceUpgrade.cs:55–74`.
+- **Problem:** The cutover now retires changed prefixes correctly when the previous code matches the backend code. The upgrade fixture only renames row tags. With `workspace` restricted to `work` and unchanged ingress trust, I loaded an explicit old prefix `work_issue` at `4afe6db` and the derived prefix at `4fc8019`. Both expose `work_issue__get_issue`. The old assignment key starts `5DEF2B7C` and the new one starts `705A30EE` because the unresolved mapping uses `issue`. In a disposable populated upgrade fixture with the equivalent old prefix `work_a`, publication removed one selection and one permission while retaining the grant. This breaks equivalent access under D105.
+- **Resolution:** Match the prior assignment against the effective public prefix of the saved choice as well as its other bindings. Use a populated fixture with the old explicit prefix included in the sealed key. Verify zero removed selections and permissions for the equivalent case, unchanged approval, grant and deadlines, and continued list and call access. Keep the changed-prefix checks, pending-work retirement and rollback protections. Describe both outcomes in the cutover guide.
 - **Status:** open
 
 ### R91 — Selectable prefixes can collide when only letter case differs
@@ -522,29 +522,29 @@ Checked the reports for 614/614 Linux tests, packaged HTTPS, Compose redeploymen
 - **Severity:** major
 - **Where:** `src/Libraries/MCPGateway.Configuration/PortalDefinition.cs:17–30`, `src/Libraries/MCPGateway.Configuration/BackendDefinition.cs:31–37`, `src/Libraries/MCPGateway.Grants/PostgresGrant.Choices.cs:39–57,79–97`.
 - **Problem:** With two selectable mappings on separate backends, I verified that both `issue` with name `work` and `WORK_issue` with name `default` pass `Eligible`. Their prefixes compare equal ignoring case. The fixed path rejects this pair. The selectable path parses the other prefix using exact case and skips the same backend entirely. Two mappings on one backend also check only the exact stored name. This misses the portal-wide uniqueness rule in D060.
-- **Resolution:** Enforce case-insensitive uniqueness of complete public prefixes across fixed and selectable assignments, retaining exact names and dispatch. Test the pair above, simultaneous selections of case variants on one backend, publication, list and direct call. Preserve legitimate distinct prefixes containing underscores.
-- **Status:** open
+- **Resolution:** Verified case-insensitive reservation of complete prefixes across backends and on concurrent selections of one backend. Publication and two-replica tests passed, including exact list and direct call dispatch.
+- **Status:** resolved
 
 ### R92 — Consent shows the resource origin as the discovered issuer
 
 - **Severity:** major
 - **Where:** `src/Libraries/MCPGateway.OAuth/ConnectionView.cs:54–68`, `src/Libraries/MCPGateway.Configuration/AuthenticationReader.cs:34–38`, `src/Libraries/MCPGateway.Backends/BackendOAuth.cs:95–104`.
 - **Problem:** When the issuer is omitted, the configuration contains only the permitted origin. The card always labels that value **Sign-in issuer**, even for a retained grant. The existing Cloudflare fixture discovers an issuer ending in `/tenant`. That distinct issuer never appears in the consent or management card.
-- **Resolution:** Distinguish the trust origin from the verified issuer, present the exact selected issuer for review and keep it bound through the decision and saved grant. Exercise the path-bearing issuer during connection, reuse and management on controlled direct and proxy flows. Verify the displayed identity and actual provider match before authorizing.
-- **Status:** open
+- **Resolution:** Verified that direct and proxy review show the trusted origin and exact discovered issuer ending in `/tenant`. An issuer change blocked registration and exchange. Saved grants retained the reviewed issuer in consent and management after metadata changed.
+- **Status:** resolved
 
 ### R93 — Current operator instructions still assume the former layout and fixed issuer
 
 - **Severity:** minor
 - **Where:** `docs/cloudflare.md:145–146`, `README.md:114–116`, `docs/interactive.md:122–126`, `tests/schema/fixtures.mjs:65–91`.
 - **Problem:** The active expiry trial asks for `settings.storageTtl` with `00:10:00`. Applying it to the shipped backend failed Release `--validate` with “unknown property”. The guide checks only fenced JSON. The README and shared return guide also promise two exact paths for each assigned provider, although an omitted issuer leaves the fallback path unknown offline.
-- **Resolution:** Use `backendSession.storageTtl` with `10m` in the active trial and cover it in the assembled guide checks. The corrected example validated locally. Describe how to determine the exact callback with explicit and discovered issuers and verify the guidance against both CLI outputs. Keep historical evidence intact.
-- **Status:** open
+- **Resolution:** Validated the corrected `backendSession.storageTtl` trial with `10m` in the assembled guide checks. Compared documented callback guidance with the CLI for explicit and discovered issuers. The host checks and deployment guidance cover the three proxy trust modes.
+- **Status:** resolved
 
 ### R94 — Outbound profile overrides and environment credentials lack traffic evidence
 
 - **Severity:** major
 - **Where:** `tests/schema/loader.test.mjs:354–363`, `tests/MCPGateway.Portal.Host.Tests/OAuthTests.BackendOAuth.cs:476–511`, `tests/MCPGateway.Portal.Host.Tests/OAuthTests.Configuration.cs:95–104`.
 - **Problem:** The scope replacement example checks only validation success. The controlled token test uses an explicit registration and a file. The shared example replaces the Entra environment reference with a file. I found no positive outbound `clientSecretEnv` or `secretEnv` exchange, or captured authorization comparing replacement scopes with a second consumer. These required checks cannot detect a profile change leaking to its sibling or using the wrong credential source.
-- **Resolution:** Exercise shared profile consumers with and without a scope replacement, inferred pre-registration, and synthetic environment and file references for OAuth and fixed headers. Assert the exact scopes and recipients in controlled authorization, token and MCP traffic, including rotation after restart, unchanged sibling behavior and redacted diagnostics. Record the results.
-- **Status:** open
+- **Resolution:** Repeated both file and environment profile traffic tests. The controlled authorization, token and MCP requests showed the intended per-consumer scope replacement, inferred pre-registration, header destinations and rotation after restart. The sibling kept its configured values and the disclosure checks passed.
+- **Status:** resolved

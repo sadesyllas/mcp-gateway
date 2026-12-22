@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15e — Version 1 configuration core
-- **Next action:** Reviewer: review M15e with spec-review, including the revised proxy contract and [R90–R94](REVIEW.md#m15e--version-1-configuration-core).
-- **Blocker:** None. Independent review remains open.
-- **Verification:** Linux Release passed 664/664 unfiltered with no skips. Build, format, dependency scans, 14 schema and guide checks, 31 Python fixtures, packaged portal, Compose, HTTPS, projected mounts, offline OpenShift, 62 desktop and mobile walkthrough states and disclosure scans passed with controlled inputs.
+- **Next action:** Ask spec-exec to fix [R90](REVIEW.md#m15e--version-1-configuration-core), then request independent M15e re-review.
+- **Blocker:** [R90](REVIEW.md#m15e--version-1-configuration-core) remains open. R91–R94 resolved.
+- **Verification:** Reviewed `4fc8019`. Release build, format, 97 configuration and routing tests, 13 integration checks and 14 schema and guide checks passed. The added isolated upgrade check lost an unchanged selection and approval. The prior Linux run passed 664/664.
 
 ## Tracking
 
