@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15e — Version 1 configuration core
-- **Next action:** Reviewer: review M15e with spec-review.
-- **Blocker:** None
-- **Verification:** Linux Release passed 651/651, 14 schema and host checks, format, dependency checks, isolated profiles, Compose, OpenShift render, HTTPS, packaged Chromium, disconnected clients and 62 desktop/mobile walkthrough pairs. Controlled fixtures only.
+- **Next action:** spec-env to record the user's permissive default for omitted `TrustedProxies`, then spec-exec to implement the clarification and fix [R90–R94](REVIEW.md#m15e--version-1-configuration-core).
+- **Blocker:** M15e requires updated acceptance criteria, fixes and independent re-review.
+- **Verification:** Release build, 94 configuration and routing tests and 14 schema and host checks passed on `137f18f`. Independent fixture comparisons reproduced the upgrade and prefix conflicts.
 
 ## Tracking
 
