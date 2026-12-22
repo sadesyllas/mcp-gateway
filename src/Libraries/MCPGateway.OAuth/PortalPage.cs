@@ -60,8 +60,13 @@ internal static class PortalPage
 
     internal static string Encode(string text) => HtmlEncoder.Default.Encode(text);
 
-    internal static string Client(InteractionStore.Pending pending) =>
-        pending.ClientId is { } id ? "OAuth client " + Encode(id) : $"Entra application {pending.Direct!.EntraApplicationId:D}";
+    internal static string DirectApplication(PortalDefinition portal, Guid id) =>
+        portal.DirectApplications.TryGetValue(id, out var name)
+            ? $"<bdi>{Encode(name)}</bdi><br><small dir=ltr>{id:D}</small>"
+            : id.ToString("D");
+
+    internal static string Client(PortalDefinition portal, InteractionStore.Pending pending) =>
+        pending.ClientId is { } id ? "OAuth client " + Encode(id) : DirectApplication(portal, pending.Direct!.EntraApplicationId);
 
     internal static string Summary(string text) => text.Length == 0 ? "" :
         $"<div class=\"summary\" role=\"status\">{Encode(text)}</div>";

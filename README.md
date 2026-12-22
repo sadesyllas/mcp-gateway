@@ -117,6 +117,20 @@ ConfigMap, Vault references, restricted Deployment and separate TLS Routes.
 Read the [offline upgrade and rotation procedure](docs/deployment.md#change-a-deployment)
 before switching writers or credentials.
 
+## Review a direct application's request
+
+After a delegated Entra application discovers the portal or lists tools, open
+`/connections` as the same user. Under **Applications requesting access**,
+check the full application ID against your administrator's records. An
+[optional local name](docs/configuration.md#direct-application-names)
+can help identify it. Choose **Review access**, then decide separately
+for each connection. Opening review grants nothing. Relist tools afterward.
+
+This section appears only on interactive portals with OAuth backends.
+Session controls and allowed header tools work without it. A name change
+needs a restart. Follow the [deployment procedure](docs/deployment.md#change-a-deployment)
+before changing mappings or registrations.
+
 ## Choose a saved account
 
 Administrators can [enable named choices](docs/configuration.md#selectable-connections)

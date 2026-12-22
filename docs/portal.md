@@ -1,7 +1,7 @@
 # Portal screens
 
 [Connections](interactive.md#connections-and-sign-out) separates
-**Portal sessions**, **Direct applications** and **Backend connections**.
+**Portal sessions**, **Applications requesting access** and **Backend connections**.
 Check the portal at the top and the client on the decision. For each
 connection, read the backend ID and name together. For example, on one
 portal, `cloudflare/default` might provide `cf__search` while
@@ -14,7 +14,14 @@ the client to redeem its code. **Cancel sign-in** ends that request.
 An active session offers **Sign out**. Either action also cancels all
 your pending requests on that portal. Other sessions stay active.
 
-If **Direct applications** is empty, list tools in the application and
+**Applications requesting access** appears only when the portal has
+OAuth backend mappings. A delegated application can appear after it
+discovers the portal or lists tools. Match the entire ID to the one
+your administrator supplied. A local name can appear above the ID.
+Select an application you recognize and choose **Review access**.
+This opens a separate decision for each connection and grants nothing.
+
+If this section shows no requests, list tools in the application and
 choose **reopen Connections**. This link opens a fresh `/connections`
 visit. Do not refresh a sign-in return or resubmit a previous action.
 
@@ -84,10 +91,11 @@ provider prompts and the client's return page belong to those applications.
 
 | Design | Route and action | Captures |
 |---|---|---|
-| Authorization wizard | Return from `/authorize` through `/signin-entra` or its configured suffix and, for shared returns, `/entra/resume`. A direct application starts by confirming selection at `/connections`. Review each backend and submit a choice to `/connections/backend`. | 01, 02, 06, 09, 21b, 30 |
+| Authorization wizard | Return from `/authorize` through `/signin-entra` or its configured suffix and, for shared returns, `/entra/resume`. A direct application starts by choosing **Review access** at `/connections`. Review each backend and submit a choice to `/connections/backend`. | 01, 02, 06, 09, 21b, 30 |
 | Authorization wizard | Open the portal-only and global dialogs during direct review (06) and proxy review (30). **Cancel** or Escape returns to the current decision. | 06b, 06c, 30b, 30c |
 | Authorization summary | After the last choice or a provider return via `/connections/complete/<receipt>`, review proxy access and submit Finish or Cancel to `/finish`. Shared backend returns pass through `/backend/resume`. Includes both connections, partial success, zero backends, refusal and replacement. | 03, 11, 14, 23, 31, 35 |
-| Authorization summary | Complete direct review, or confirm selection on a portal without backend steps. List tools again in the client. | 07, 29 |
+| Authorization summary | Complete direct review and list tools again in the client. | 07 |
+| Connections dashboard | After sign-out and a direct listing, the empty portal still shows no application request. | 29 |
 | Connections dashboard | Open `/connections` and complete Entra sign-in. Check pending or active sessions, choose a direct application and compare named connections. Includes empty and signed-out states. | 04, 05, 08, 15, 27, 33 |
 | Connections dashboard | Open **Manage** on default (08b). Compare global disconnect for work (08c) with portal-only removal for default (08d). | 08b, 08c, 08d |
 | Connections dashboard | Check refresh, expiry, a pending sign-in, degraded listing or unavailable grant information. Inspect long account labels and enlarged text. | 16, 17, 19–21, 24, 25, 34 |
@@ -192,7 +200,10 @@ For individual discussion, use 01–11, 18 and
 30. After feedback, try each journey end to end on desktop and mobile,
 including informational states reached with separate scenario controls. Use
 synthetic fixtures only. On 01 and 02 compare the primary control with
-Skip. On 05 select a direct application. On 06 and 09 expand **Manage
+Skip. On 05 check the application ID under **Engineering desktop**.
+Select it with the keyboard or by touch and choose **Review access**.
+Compare the name and ID on 06 and 07. On 15 and 29 verify that listing
+tools creates no application section or selection control. On 06 and 09 expand **Manage
 connection** and compare the affected clients with the overview on 08.
 On 08 open **Manage** for default, choose **Remove portal access**
 and check both clients on 08d. Dismiss with Escape. Open **Manage** for
@@ -245,7 +256,7 @@ separate simulated events for client and provider activity.
   all name `projectY`.
 - Start at 48 and confirm **Disconnect everywhere** for `alpha/mynewone`.
   Choose **List tools in app**, then **reopen Connections**. Select the
-  application and choose **Confirm selection**. Check that `mynewone`
+  application and choose **Review access**. Check that `mynewone`
   is absent, no name is selected and the slot is free.
 - Restart at 48 and repeat with **Remove portal access**. The next
   review should show `mynewone` selected and the slot full. Choose

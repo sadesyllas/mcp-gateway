@@ -251,7 +251,8 @@ authorization database with new keys and require all clients to sign in again.
 ## Connections and sign-out
 
 On [Your connections](portal.md), **Portal sessions** lists browser
-authorizations and **Direct applications** lists pending Entra requests.
+authorizations and **Applications requesting access** lists pending
+Entra requests when the portal has at least one OAuth backend mapping.
 Use **Backend connections** to manage saved provider access. For example,
 **Cloudflare · work** identifies `cloudflare/work`. A separate
 `cloudflare/default` can have a different prefix and different approvals.
@@ -341,11 +342,19 @@ the previous marker. Same-account tabs keep their own deadlines. A marker
 alone grants no access and expires with the last eligible visit. Regular
 interaction cleanup removes expired markers.
 
+With no backend mappings or only header mappings, the session and sign-out
+link remains available. No application request is created and there is no
+selection step. With even one OAuth mapping, a direct request can appear
+before any tools are visible. Header tools remain independent.
+
 For direct delegated access, first discover or list tools. Use the canonical
 connections link in the server instructions. A pending request lasts at most
 ten minutes or until the direct token expires, whichever comes first.
-Sign in as that user, select the verified Entra application ID and confirm it.
-Listing again after confirmation starts another request. From an empty
+Sign in as that user. Check the full GUID, even if a
+[local label](configuration.md#direct-application-names) appears above it.
+Select a recognized application and choose **Review access**. This consumes
+the request and grants nothing. Decide separately for each connection.
+Listing again after submission starts another request. From an empty
 application list choose **reopen Connections** after listing. It starts a
 fresh visit to `/connections`. Reloading a sign-in return or submission
 can repeat a consumed request and produce an error. A manual visit
@@ -519,7 +528,7 @@ receive a generic protocol error.
 
 For a [selectable mapping](configuration.md#selectable-connections),
 start authorization from your client. For a direct application, list
-tools, open Connections and confirm the application first.
+tools, open Connections, select the application and choose **Review access**.
 
 1. Check the portal, application, mapping and prefix. **Review** opens
    the consent step for a saved name. **Selected** shows the current

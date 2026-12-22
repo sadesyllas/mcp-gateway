@@ -200,7 +200,7 @@ internal static class ConnectionView
             """;
     }
 
-    private static string Consent(InteractionStore.Pending pending, BackendDefinition backend, ConnectionStatus status)
+    private static string Consent(PortalDefinition portal, InteractionStore.Pending pending, BackendDefinition backend, ConnectionStatus status)
     {
         var current = status.Grant;
         var description = status.LoginPending ? """ aria-describedby="pending-effect" """ : "";
@@ -224,7 +224,7 @@ internal static class ConnectionView
                 : choice.Creating ? "Allow this client and sign in" : "Allow this client";
             return $"""
                 <div class="decision">
-                <h3 class="flow"><bdi>{Client(pending)}</bdi>{Arrow}<bdi>{Key(backend)}</bdi></h3>
+                <h3 class="flow"><bdi>{Client(portal, pending)}</bdi>{Arrow}<bdi>{Key(backend)}</bdi></h3>
                 <h3>{change}</h3>
                 <p>{effectText} Only this client gets approval. Other portals keep their access.</p>
                 {(pendingClients.Length == 0 ? "" : $"<p>Pending sign-ins cancelled on this mapping · {pendingClients}</p>")}
@@ -244,7 +244,7 @@ internal static class ConnectionView
             """ : "";
         return $"""
             <div class="decision">
-            <h3 class="flow"><bdi>{Client(pending)}</bdi>
+            <h3 class="flow"><bdi>{Client(portal, pending)}</bdi>
             {Arrow}
             <bdi>{Key(backend)}</bdi></h3>
             <p>Only allow a client you recognize. {effect}</p>
@@ -305,12 +305,12 @@ internal static class ConnectionView
     private static string Actions(PortalDefinition portal, BackendDefinition backend, InteractionStore.Pending pending, ConnectionStatus status)
     {
         var current = status.Grant;
-        var choices = Consent(pending, backend, status);
+        var choices = Consent(portal, pending, backend, status);
         if (current?.Approved == true)
             choices += $"""
                 <div class="effect">
                 <p id="revoke-effect"><strong>This client only</strong> · Revoke access to this connection for
-                <bdi>{Client(pending)}</bdi> across all its sessions on this portal.
+                <bdi>{Client(portal, pending)}</bdi> across all its sessions on this portal.
                 This cancels its pending sign-ins for this connection. Other clients keep access.</p>
                 <button name="action" value="withdraw" aria-describedby="revoke-effect">Revoke access</button>
                 </div>
@@ -321,7 +321,7 @@ internal static class ConnectionView
                 <div class="effect">
                 <p><strong>Replace everywhere</strong> · A successful sign-in replaces <code>{Key(backend)}</code>
                 across every portal. All existing approvals and pending sign-ins end.
-                Only <bdi>{Client(pending)}</bdi> on this portal gets access.</p>
+                Only <bdi>{Client(portal, pending)}</bdi> on this portal gets access.</p>
                 <button name="action" value="connect">Allow and replace</button>
                 </div>
                 """;

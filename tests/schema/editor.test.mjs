@@ -70,6 +70,8 @@ const probes = [
     ['policies/internal.json', '{"anyOf":[{"kind":|}]}', ['"delegated"', '"application"'], { anyOf: [] }],
     ['portals/east.json', '{"backends":[{|}]}', ['backend', 'connection', 'choice', 'prefix', 'allow', 'deny'], { backends: [{ backend: 'search', prefix: 'bad_' }] }],
     ['portals/east.json', '{"backends":[{"choice":{|}}]}', ['id','names','allNames','allowCreate'], { backends: [{backend:'issues', choice:{id:'test'}}] }],
+    ['portals/east.json', '{"directApplications":{"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa":{|}}}', ['displayName'],
+        { directApplications: { 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa': { displayName: '  ' } } }],
     ['portals/east.json', '{"oauth":{|}}', ['clientSecret', 'clients'], { origin: 'https://east.example.org/path' }]
 ];
 

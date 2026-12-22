@@ -226,6 +226,30 @@ challenge is available on portals configured for [interactive sign-in](interacti
 the verified caller failed policy. A scope hint is included only when
 requesting those scopes could satisfy a delegated alternative.
 
+### Direct application names
+
+To help users check a request, add `directApplications` to a portal file.
+See [east](../config/examples/portals/east.json) for the syntax. For each
+calling Entra **application (client) ID** in the verified `azp` claim, use
+its hyphenated GUID as the key. Its value has one required field,
+`displayName`, a nonblank string without control characters. The loader
+rejects zero, malformed and duplicate GUIDs, including case variants.
+Run `--validate` against the original JSON. Parsing into a dictionary
+before validation can hide duplicate keys.
+
+Names are optional and need not be unique. For a signed-in direct user,
+the portal shows the local name above the full GUID or just the GUID when
+unmapped. It treats names as plain text and ignores MCP client names.
+No Microsoft Graph lookup is involved. Keep these labels free of secrets.
+They neither register clients nor change policy, permissions or routing.
+In particular, an identical `oauth.clients` ID still refers to a separate
+proxy client. East is direct-only as shipped. To see the labels, enable
+[interactive sign-in](interactive.md) and map an OAuth backend.
+
+Restart replicas after a label edit. Compare the updated `Graph` value
+with the intended configuration. A label-only change preserves the
+accepted authorization bindings and needs no offline publication.
+
 ## Credentials and relay risk
 
 Use `secret` for a mounted filename containing the complete fixed header value.

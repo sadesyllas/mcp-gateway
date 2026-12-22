@@ -273,7 +273,7 @@ public sealed partial class OAuthTests
             await List(a, provider.AccessToken!, HttpStatusCode.OK);
             await ReopenConnections(east);
             await east.GetByRole(AriaRole.Radio, new() { Name = Proxy }).CheckAsync();
-            await east.GetByRole(AriaRole.Button, new() { Name = "Confirm selection" }).ClickAsync();
+            await east.GetByRole(AriaRole.Button, new() { Name = "Review access" }).ClickAsync();
             await east.Locator("button[value=skip]").ClickAsync();
             await east.GetByRole(AriaRole.Link, new() { Name = "Manage connections" }).ClickAsync();
             Assert.StartsWith(Origin + "entra/resume", east.Url);

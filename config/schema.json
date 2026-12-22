@@ -467,6 +467,23 @@
         },
         "apiAudiences": {"$ref": "#/$defs/ids", "description": "Trusted Entra v2 API application GUIDs for token validation."},
         "policy": {"$ref": "#/$defs/id", "description": "ID of the reusable Entra access policy in policies/."},
+        "directApplications": {
+          "type": "object",
+          "description": "Optional local names for verified Entra calling application GUIDs. Labels grant no access.",
+          "propertyNames": {"$ref": "#/$defs/guid"},
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["displayName"],
+            "properties": {
+              "displayName": {
+                "description": "Plain text shown above the verified application ID during access review.",
+                "type": "string",
+                "pattern": "^(?![\\s\\S]*[\\u0000-\\u001f\\u007f-\\u009f])[\\s\\S]*\\S"
+              }
+            }
+          }
+        },
         "oauth": {
           "$ref": "#/$defs/interactive",
           "description": "Optional interactive sign-in configuration. Omit for direct Entra access only."

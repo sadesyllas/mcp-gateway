@@ -409,8 +409,16 @@ grant and should see no wizard instructions.
 
 - After direct delegated discovery or listing, follow the server instructions
   to `https://east.example.org/connections`. Authenticate with the same user.
-  Select and confirm the verified application GUID. Another user must not
-  see that request. Expect an empty summary and guidance to list again.
+  On a portal without OAuth backend mappings, expect session controls
+  with no request or selection. Verify permitted header tools still work.
+- Add an OAuth mapping through [offline publication](grant-storage.md#publish-a-change).
+  Repeat direct discovery. Under **Applications requesting access**,
+  check the full GUID, with the [local name](configuration.md#direct-application-names)
+  above it if configured. Another user must not see the request.
+  Choose **Review access**. Before approving, verify a new application
+  cannot use a saved connection. Skip and relist, then reopen Connections,
+  approve one mapping, relist and call a permitted read. Verify the
+  other applications and proxy clients have independent approvals.
 - In the same browser used for each interactive login, visit `/connections`
   and sign out that client. Verify the next request with the old reference
   fails on each replica with 401. The direct JWT remains usable through its

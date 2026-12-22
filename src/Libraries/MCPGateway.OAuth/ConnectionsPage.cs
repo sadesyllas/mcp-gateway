@@ -126,31 +126,41 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
                 <p id="session-effect">This ends the selected session and cancels all your pending requests on this portal.
                 Other sessions and backend connections stay.</p>
                 """);
-        body.Append("</section><section><h2>Direct applications</h2>");
-        var clients = await requests.FindAsync(portal, user, http.RequestAborted);
-        if (clients.Count > 0)
+        body.Append("</section>");
+        var review = BackendWizard.Enabled(portal);
+        var clients = review ? await requests.FindAsync(portal, user, http.RequestAborted) : [];
+        if (review)
         {
-            var csrf = await interactions.IssueFormAsync(http, portal, "connections", pending, forms);
-            body.Append($"""
-                <form method="post" action="/connections">
-                <input type="hidden" name="csrf" value="{csrf}">
-                <fieldset><legend>Select a direct Entra application you recognize.
-                You’ll review access separately for each connection.</legend>
-                """);
-            foreach (var client in clients)
+            body.Append("<section><h2>Applications requesting access</h2>");
+            if (clients.Count > 0)
+            {
+                var csrf = await interactions.IssueFormAsync(http, portal, "connections", pending, forms);
                 body.Append($"""
-                    <label><input type="radio" name="client" value="{client.Handle}" required>
-                    <bdi>{client.Caller.EntraApplicationId:D}</bdi></label>
+                    <form method="post" action="/connections">
+                    <input type="hidden" name="csrf" value="{csrf}">
+                    <fieldset><legend>These applications used your Entra identity to discover this portal’s
+                    capabilities or list tools. Select one you recognize and check its ID against the
+                    application ID from your administrator.</legend>
                     """);
-            body.Append("</fieldset><button type=\"submit\">Confirm selection</button></form>");
+                foreach (var client in clients)
+                    body.Append($"""
+                        <label><input type="radio" name="client" value="{client.Handle}" required>
+                        <bdi>{DirectApplication(portal, client.Caller.EntraApplicationId)}</bdi></label>
+                        """);
+                body.Append("""
+                    </fieldset><p>Opening review grants no access. You decide separately which connections this application may use.</p>
+                    <div class="actions"><button type="submit">Review access</button></div></form>
+                    """);
+            }
+            else
+                body.Append("""
+                    <p>No pending direct clients. List tools in your app, then
+                    <a href="/connections">reopen Connections</a>.</p>
+                    """);
+            body.Append("</section>");
         }
-        else
-            body.Append("""
-                <p>No pending direct clients. List tools in your app, then
-                <a href="/connections">reopen Connections</a>.</p>
-                """);
-        body.Append("</section></div>");
-        if (BackendWizard.Enabled(portal))
+        body.Append("</div>");
+        if (review)
             body.Append(await http.RequestServices.GetRequiredService<BackendWizard>().ManagementAsync(http, portal, pending, forms));
         else
             body.Append("<section><h2>Backend connections</h2><p>No backends are connected.</p></section>");
@@ -228,7 +238,6 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
             !PortalAccess.Evaluate(portal, caller).Allowed)
             return;
 
-        string summary;
         if (pending.Session is { } subject)
         {
             if (form["logout"] != "yes" || SessionPrefixes.Select(prefix =>
@@ -244,15 +253,13 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
                 !await http.RequestServices.GetRequiredService<BackendWizard>().LogoutAsync(http, portal, pending))
                 return;
             await interactions.CancelAsync(portal, caller, null, ct);
-            summary = "Signed out of this portal session. Pending connections cancelled. Backend grants were kept. Direct Entra credentials keep their own expiry.";
         }
         else
         {
-            if (form["client"] is not [string handle] || handle.Length != 43 ||
+            if (!BackendWizard.Enabled(portal) || form["client"] is not [string handle] || handle.Length != 43 ||
                 await requests.FindAsync(portal, caller.Identity, ct, handle) is not [var client])
                 return;
             pending = pending with { Direct = client.Caller, Deadline = client.Deadline < pending.Deadline ? client.Deadline : pending.Deadline };
-            summary = $"Selected {client.Caller.EntraApplicationId:D}. No backends are connected. List tools again in your client.";
         }
         if (!await interactions.TryCommitAsync(pending, ct))
             return;
@@ -268,14 +275,13 @@ internal sealed class ConnectionsPage(InteractionStore interactions, DirectReque
             foreach (var prefix in SessionPrefixes)
                 if (http.Request.Cookies.ContainsKey(prefix + pending.Session))
                     http.Response.Cookies.Delete(prefix + pending.Session, new CookieOptions { Secure = true, Path = "/" });
-        if (pending.Direct != null && BackendWizard.Enabled(portal))
+        if (pending.Direct != null)
         {
             await http.RequestServices.GetRequiredService<BackendWizard>().ShowAsync(http, portal, pending);
             return;
         }
-        var logoutComplete = pending.Session != null;
-        await RenderAsync(http, logoutComplete ? Step.Logout : Step.Direct,
-            logoutComplete ? "Portal session" : "Direct application",
-            logoutComplete ? "Session ended" : "Selection confirmed", $"<section>{Summary(summary)}{Manage}</section>");
+        const string summary = "Signed out of this portal session. Pending connections cancelled. Backend grants were kept. Direct Entra credentials keep their own expiry.";
+        await RenderAsync(http, Step.Logout, "Portal session", "Session ended",
+            $"<section>{Summary(summary)}{Manage}</section>");
     }
 }

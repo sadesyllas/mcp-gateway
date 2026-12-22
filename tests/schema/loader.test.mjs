@@ -238,3 +238,24 @@ test('selectable mappings require explicit eligibility, compatible OAuth and a c
         validate('header mode', false, local);
     }
 });
+
+test('direct application names are optional, local and keyed by unique application GUIDs', t => {
+    const { compare, validate, graph } = fixture(t);
+    const file = 'portals/east.json';
+    const portal = json(join(examples, file));
+    const key = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const label = { displayName: 'Build <desk>' };
+    delete portal.directApplications;
+    compare(file, portal, true);
+    for (const [id, value] of [['bad', label], ['00000000-0000-0000-0000-000000000000', label],
+        [key, {}], [key, { displayName: '' }], [key, { displayName: '   ' }], [key, { ...label, unknown: true }]]) {
+        compare(file, { ...portal, directApplications: { [id]: value } }, false);
+    }
+    const other = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const pair = { ...portal, directApplications: { [key]: label, [other]: label } };
+    compare(file, pair, true);
+    for (const duplicate of [key, key.toUpperCase()]) {
+        writeFileSync(join(graph, file), JSON.stringify(pair).replace(other, duplicate));
+        validate('duplicate GUID', false);
+    }
+});

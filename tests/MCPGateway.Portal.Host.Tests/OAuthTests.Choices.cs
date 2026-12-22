@@ -196,7 +196,7 @@ public sealed partial class OAuthTests
         Assert.Empty((await WireBackend.SendAsync(a, direct))["result"]!["tools"]!.AsArray());
         await page.GotoAsync(Origin + "connections");
         await page.GetByRole(AriaRole.Radio, new() { Name = Proxy }).CheckAsync();
-        await page.GetByRole(AriaRole.Button, new() { Name = "Confirm selection" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Review access" }).ClickAsync();
         await Screen(page, "40-limit", "Connection limit reached");
         await page.GetByText("Review mynewone", new() { Exact = true }).TapAsync();
         await page.Locator("button[value=approve]").WaitForAsync();

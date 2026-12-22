@@ -203,7 +203,7 @@ internal sealed partial class BackendWizard(InteractionStore interactions, Backe
         var backend = Steps(portal).ElementAt(pending.Step);
         var stage = pending.Step % 2 == 0 ? Step.Consent : Step.Additional;
         var step = pending.Direct == null ? "Portal client" : "Direct application";
-        var title = $"Requested by <bdi>{Client(pending)}</bdi>";
+        var title = $"Requested by <bdi>{Client(portal, pending)}</bdi>";
         await RenderAsync(http, stage, $"{step} · Connection {pending.Step + 1} of {Steps(portal).Count()}",
             "Review access", $"<p class=client>{title}</p>" + Summary(pending.Summary) +
             await ControlsAsync(http, portal, backend, pending), status, form: true);
@@ -581,6 +581,6 @@ internal sealed partial class BackendWizard(InteractionStore interactions, Backe
             await EntraSignIn.FinishPageAsync(http, portal, next, status);
         else
             await RenderAsync(http, Step.Direct, "Direct application", "Review complete",
-                $"<section><h2>{Client(pending)}</h2>{Summary(summary)}<p>List tools again in your client.</p>{Manage}</section>", status);
+                $"<section><h2>{Client(portal, pending)}</h2>{Summary(summary)}<p>List tools again in your client.</p>{Manage}</section>", status);
     }
 }

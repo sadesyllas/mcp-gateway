@@ -137,7 +137,7 @@ internal sealed partial class BackendWizard
         };
         var body = await ControlsAsync(http, portal, backend with { Connection = name }, pending, preference: preference);
         await RenderAsync(http, Step.Consent, "Mapping " + policy.Id, "Review access",
-            $"<p class=client>Requested by <bdi>{Client(pending)}</bdi></p>" + body, form: true);
+            $"<p class=client>Requested by <bdi>{Client(portal, pending)}</bdi></p>" + body, form: true);
     }
 
     private static string ChoiceResult(ConnectionChoices.Preference prior) => prior.Name == null

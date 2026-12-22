@@ -54,7 +54,7 @@ public static partial class ConfigurationLoader
         var lookup = new Dictionary<string, PortalDefinition>(StringComparer.OrdinalIgnoreCase);
         Definitions(directory, "portals", documents, (root, id) =>
         {
-            root.Object("version", "id", "hosts", "origin", "apiAudiences", "policy", "backends", "oauth");
+            root.Object("version", "id", "hosts", "origin", "apiAudiences", "policy", "backends", "oauth", "directApplications");
             var origin = Destination.Https(root["origin"], origin: true);
             var hosts = root["hosts"].List(Destination.Authority);
             if (!hosts.Contains(origin.Authority))
@@ -88,7 +88,10 @@ public static partial class ConfigurationLoader
             }
 
             var portal = new PortalDefinition(id, origin, hosts, audiences, policy, ordered,
-                InteractiveAuthorization.Read(root["oauth"], credentials, audiences, policy));
+                InteractiveAuthorization.Read(root["oauth"], credentials, audiences, policy))
+            {
+                DirectApplications = DirectApplications(root["directApplications"])
+            };
             foreach (var host in hosts)
                 if (!lookup.TryAdd(host, portal))
                     throw root["hosts"].Error("duplicate authority");
@@ -106,6 +109,33 @@ public static partial class ConfigurationLoader
             RegistrationKeys = authority == null ? [] : backends.Values.Where(b => b.Auth is BackendAuthentication.OAuth)
                 .Select(b => BackendReturn.Key(authority, b)).ToImmutableArray()
         };
+    }
+
+    private static ImmutableDictionary<Guid, string> DirectApplications(Field field)
+    {
+        if (field.Missing)
+            return ImmutableDictionary<Guid, string>.Empty;
+        if (field.Element.ValueKind != JsonValueKind.Object)
+            throw field.Error("expected an object");
+
+        var labels = ImmutableDictionary.CreateBuilder<Guid, string>();
+        foreach (var item in field.Element.EnumerateObject())
+        {
+            var entry = new Field(item.Value, $"{field.Path}[{labels.Count}]");
+            entry.Object("displayName");
+            var name = entry["displayName"].Text();
+            try
+            {
+                if (!Guid.TryParseExact(item.Name, "D", out var id) || id == Guid.Empty || item.Name.Length != 36 ||
+                    !labels.TryAdd(id, name))
+                    throw entry.Error("invalid or duplicate application ID");
+            }
+            catch (InvalidOperationException)
+            {
+                throw entry.Error("malformed application ID");
+            }
+        }
+        return labels.ToImmutable();
     }
 
     private static void BindReturns(Field field, Dictionary<string, PortalDefinition> lookup)

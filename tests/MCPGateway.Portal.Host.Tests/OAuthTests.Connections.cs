@@ -129,21 +129,34 @@ public sealed partial class OAuthTests
         Assert.Equal(0, provider.Exchanges);
     }
 
+    private async Task<(string Html, string Cookie, string Csrf)> ApplicationDashboard(HttpClient left, HttpClient right)
+    {
+        var (cookies, html) = await ManageAsync(left, right);
+        return (html, cookies, Field(html));
+    }
+
     [Fact]
     public async Task DirectListingCreatesOneProtectedRequestOnlyTheSameUserCanConfirm()
     {
         _ = await Code();
+        BackendGraph();
+        await using var a = await StartAsync(graph, provider);
+        await using var b = await StartAsync(graph, provider);
+        using var first = Http(a);
+        using var second = Http(b);
+        Task<(string Html, string Cookie, string Csrf)> Dashboard() => ApplicationDashboard(first, second);
         var user = provider.UserId;
-        await Both(provider.AccessToken!, HttpStatusCode.OK);
+        await List(first, provider.AccessToken!, HttpStatusCode.OK);
+        await List(second, provider.AccessToken!, HttpStatusCode.OK);
         var payload = (string)(await Sql("""SELECT "Payload" FROM "Interactions" """))!;
         foreach (var secret in new[] { user, Proxy, provider.AccessToken! })
             Assert.DoesNotContain(secret, payload);
         provider.UserId = Guid.NewGuid().ToString();
-        var other = await Connections();
+        var other = await Dashboard();
         Assert.DoesNotContain(Proxy, other.Html);
-        Assert.Empty(other.Csrf);
+        Assert.DoesNotContain("Review access", other.Html);
         provider.UserId = user;
-        var page = await Connections();
+        var page = await Dashboard();
         Assert.Contains(Proxy, page.Html);
         var handle = Regex.Match(page.Html, "name=\"client\" value=\"([^\"]+)\"").Groups[1].Value;
         Assert.NotEmpty(handle);
@@ -152,13 +165,13 @@ public sealed partial class OAuthTests
         Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
         using var forged = await Send(first, "/connections", page.Cookie, new() { ["csrf"] = page.Csrf, ["client"] = Proxy });
         Assert.Equal(HttpStatusCode.BadRequest, forged.StatusCode);
-        var parallel = await Connections();
+        var parallel = await Dashboard();
         using var confirmed = await Send(first, "/connections", page.Cookie, selection);
         Assert.Equal(HttpStatusCode.OK, confirmed.StatusCode);
-        Assert.Contains("List tools again", await confirmed.Content.ReadAsStringAsync(Ct));
+        Assert.Contains("Allow and connect", await confirmed.Content.ReadAsStringAsync(Ct));
         using var replay = await Send(second, "/connections", page.Cookie, selection);
         Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
-        Assert.Empty((await Connections()).Csrf);
+        Assert.DoesNotContain("Review access", (await Dashboard()).Html);
         await List(first, provider.AccessToken!, HttpStatusCode.OK);
         selection["csrf"] = parallel.Csrf;
         using var stale = await Send(second, "/connections", parallel.Cookie, selection);
@@ -170,17 +183,23 @@ public sealed partial class OAuthTests
     {
         provider.Lifetime = 60;
         _ = await Code();
+        BackendGraph();
+        await using var a = await StartAsync(graph, provider);
+        await using var b = await StartAsync(graph, provider);
+        using var first = Http(a);
+        using var second = Http(b);
+        Task<(string Html, string Cookie, string Csrf)> Dashboard() => ApplicationDashboard(first, second);
         var direct = provider.AccessToken!;
         await List(first, direct, HttpStatusCode.OK);
         var end = new Microsoft.IdentityModel.JsonWebTokens.JsonWebToken(direct).ValidTo;
         Assert.True((DateTime)(await Sql("""SELECT "ExpiresAt" FROM "Interactions" """))! <= end);
-        var page = await Connections();
+        var page = await Dashboard();
         var handle = Regex.Match(page.Html, "name=\"client\" value=\"([^\"]+)\"").Groups[1].Value;
         Assert.NotEmpty(handle);
         await Sql("""UPDATE "Interactions" SET "ExpiresAt"=now()-interval '1 minute' WHERE "Id" LIKE '%.%' """);
         using var late = await Send(first, "/connections", page.Cookie, new() { ["csrf"] = page.Csrf, ["client"] = handle });
         Assert.Equal(HttpStatusCode.BadRequest, late.StatusCode);
-        Assert.Empty((await Connections()).Csrf);
+        Assert.DoesNotContain("Review access", (await Dashboard()).Html);
     }
 
     [Fact]
@@ -356,9 +375,11 @@ public sealed partial class OAuthTests
         }
         else
             Assert.Equal("2026-07-28", Assert.Single(result["supportedVersions"]!.AsArray())!.ToString());
-        Assert.Equal(direct ? 1L : 0L, await Sql("""SELECT count(*) FROM "Interactions" """));
+        Assert.Equal(0L, await Sql("""SELECT count(*) FROM "Interactions" """));
         using var list = await Protocol(second, token, "tools/list", legacy);
         Assert.Equal(HttpStatusCode.OK, list.StatusCode);
         Assert.Contains("\"tools\":[]", await list.Content.ReadAsStringAsync(Ct));
+        Assert.Equal(0L, await Sql("""SELECT count(*) FROM "Interactions" """));
+        Assert.DoesNotContain("Applications requesting access", (await Connections()).Html);
     }
 }

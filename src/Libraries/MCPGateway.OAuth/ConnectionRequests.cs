@@ -19,6 +19,7 @@ public static class ConnectionRequests
         var portal = http.Features.GetRequiredFeature<PortalDefinition>();
         return portal.OAuth is null
             ? "Browser connections require an operator to enable interactive authorization on this portal."
+            : !BackendWizard.Enabled(portal) ? $"Portal sessions and sign-out at {portal.Origin}connections."
             : $"Manage connections at {portal.Origin}connections and then list tools again.";
     }
 
@@ -27,7 +28,7 @@ public static class ConnectionRequests
     public static async Task RecordAsync(HttpContext http, CancellationToken ct)
     {
         if (http.Features.Get<CallerContext>() is not { InteractivePrincipal: not null, OAuthClientId: null } caller ||
-            http.Features.Get<PortalDefinition>() is not { OAuth: not null } portal)
+            http.Features.Get<PortalDefinition>() is not { OAuth: not null } portal || !BackendWizard.Enabled(portal))
             return;
         using var lease = http.RequestServices.GetRequiredKeyedService<ConcurrencyLimiter>(typeof(ConnectionRequests)).AttemptAcquire();
         if (!lease.IsAcquired)

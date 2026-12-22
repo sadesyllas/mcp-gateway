@@ -152,6 +152,7 @@ public sealed partial class OAuthTests
     public async Task PortalArtSeparatesSessionsFromTwoConnectionsToTheSameBackend()
     {
         CloudflareGraph(true);
+        LabelApplication("Engineering desktop");
         graph.Edit("portals/cloudflare-mcp", p => p["backends"] = JsonNode.Parse("""
             ["cloudflare", {"backend":"cloudflare","connection":"work","prefix":"office","allow":["docs"]}]
             """));
@@ -256,7 +257,8 @@ public sealed partial class OAuthTests
         var direct = provider.AccessToken!;
         Assert.Empty((await WireBackend.SendAsync(a, direct))["result"]!["tools"]!.AsArray());
         await ReopenConnections(page);
-        await Screen(page, "05-applications", "active");
+        await Screen(page, "05-applications", "Applications requesting access");
+        Assert.Contains("Engineering desktop", await page.InnerTextAsync("label"));
         Assert.Equal("Sign out", await session.InnerTextAsync());
         Assert.DoesNotContain("Waiting for", await page.InnerTextAsync(".session"));
         Assert.Equal(2, await page.Locator("section.connection").CountAsync());
@@ -278,12 +280,14 @@ public sealed partial class OAuthTests
         async Task Select()
         {
             await page.GetByRole(AriaRole.Radio, new() { Name = Proxy }).CheckAsync();
-            await page.GetByRole(AriaRole.Button, new() { Name = "Confirm selection" }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Review access" }).ClickAsync();
         }
         Task<string[]> VisibleActions(ILocator container) => container.GetByRole(AriaRole.Button)
             .EvaluateAllAsync<string[]>("buttons => buttons.map(button => button.value || button.innerText)");
         await Select();
         await Screen(page, "06-approve", "saved");
+        Assert.Contains("Engineering desktop", await page.InnerTextAsync(".flow"));
+        Assert.Contains(Proxy, await page.InnerTextAsync(".flow"));
         var management = page.Locator("details");
         var manage = management.Locator("summary");
         Assert.Equal("Manage connection", await manage.InnerTextAsync());
@@ -410,7 +414,7 @@ public sealed partial class OAuthTests
         if (mode == "reduced")
         {
             await page.GotoAsync(Origin + "connections");
-            await Screen(page, "33-empty", "No pending direct clients");
+            await Screen(page, "33-empty", "No active or pending sessions");
         }
         await OpenReview(page);
         if (mode == "reduced")
@@ -431,21 +435,16 @@ public sealed partial class OAuthTests
         await page.GotoAsync(Origin + "connections");
         if (mode == "reduced")
             await Screen(page, "15-empty", "No backends are connected");
-        if (mode == "touch")
-        {
-            var label = page.Locator("label");
-            await Feedback(label, "boxShadow", () => label.TapAsync());
-            Assert.True(await page.GetByRole(AriaRole.Radio, new() { Name = Proxy }).IsCheckedAsync());
-        }
+        Assert.Equal(0, await page.GetByRole(AriaRole.Radio).CountAsync());
+        Assert.DoesNotContain("Applications requesting access", await page.InnerTextAsync("main"));
         await page.Locator("button[name=logout]").ClickAsync();
         Assert.Contains("Signed out", await page.InnerTextAsync("main"));
         if (mode == "reduced")
         {
             await List(first, provider.AccessToken!, HttpStatusCode.OK);
             await page.GotoAsync(Origin + "connections");
-            await page.GetByRole(AriaRole.Radio, new() { Name = Proxy }).CheckAsync();
-            await page.GetByRole(AriaRole.Button, new() { Name = "Confirm selection" }).ClickAsync();
-            await Screen(page, "29-direct-empty", "Selection confirmed");
+            await Screen(page, "29-direct-empty", "No active or pending sessions");
+            Assert.DoesNotContain("Review access", await page.InnerTextAsync("main"));
         }
     }
 
@@ -493,7 +492,7 @@ public sealed partial class OAuthTests
         if (flow == "direct")
         {
             await page.GetByRole(AriaRole.Radio, new() { Name = Proxy }).CheckAsync();
-            await page.GetByRole(AriaRole.Button, new() { Name = "Confirm selection" }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Review access" }).ClickAsync();
         }
         var details = page.Locator("details");
         await details.Locator("summary").TapAsync();

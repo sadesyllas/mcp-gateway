@@ -136,6 +136,36 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
             };
         }
 
+        private SigningCredentials Credentials() =>
+            new(new RsaSecurityKey(key) { KeyId = "test" }, SecurityAlgorithms.RsaSha256);
+
+        private JsonObject Claims()
+        {
+            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            return new JsonObject
+            {
+                ["iss"] = Issuer,
+                ["aud"] = Audience,
+                ["sub"] = "subject",
+                ["tid"] = Tenant,
+                ["oid"] = UserId,
+                ["iat"] = now,
+                ["nbf"] = now - 60,
+                ["exp"] = now + 600,
+                ["ver"] = "2.0"
+            };
+        }
+
+        internal string DirectToken(string application)
+        {
+            var claims = Claims();
+            claims["azp"] = application;
+            claims["scp"] = Scope;
+            claims["roles"] = new JsonArray("Operator");
+            claims["groups"] = new JsonArray("22222222-2222-4222-8222-222222222222");
+            return new JsonWebTokenHandler().CreateToken(claims.ToJsonString(), Credentials());
+        }
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             if (request.RequestUri!.AbsoluteUri == Document)
@@ -158,20 +188,9 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
             Assert.Equal(Authority + "/oauth2/v2.0/token", request.RequestUri.AbsoluteUri);
             Assert.Equal(HttpMethod.Post, request.Method);
             var body = QueryHelpers.ParseQuery(await request.Content!.ReadAsStringAsync(ct));
-            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            var common = new JsonObject
-            {
-                ["iss"] = Issuer,
-                ["aud"] = Audience,
-                ["sub"] = "subject",
-                ["tid"] = Tenant,
-                ["oid"] = UserId,
-                ["iat"] = now,
-                ["nbf"] = now - 60,
-                ["exp"] = now + 600,
-                ["ver"] = "2.0"
-            };
-            var credentials = new SigningCredentials(new RsaSecurityKey(key) { KeyId = "test" }, SecurityAlgorithms.RsaSha256);
+            var common = Claims();
+            var now = common["iat"]!.GetValue<long>();
+            var credentials = Credentials();
             if (body["grant_type"] == "client_credentials")
             {
                 Assert.Equal(Proxy, body["client_id"].ToString());

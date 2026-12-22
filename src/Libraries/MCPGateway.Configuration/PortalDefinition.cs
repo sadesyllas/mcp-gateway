@@ -12,6 +12,9 @@ public sealed record PortalDefinition(
     ImmutableArray<BackendDefinition> Backends,
     InteractiveAuthorization? OAuth = null)
 {
+    /// <summary>Local display labels only. Keys are verified direct calling application IDs.</summary>
+    public ImmutableDictionary<Guid, string> DirectApplications { get; internal init; } = ImmutableDictionary<Guid, string>.Empty;
+
     /// <summary>Exact Web redirect for interactive sign-in, assigned after graph validation.</summary>
     public Uri? EntraReturn { get; internal init; }
 
