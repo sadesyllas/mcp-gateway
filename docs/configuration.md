@@ -223,8 +223,11 @@ with 1–64 ASCII letters, digits, hyphens or underscores, starting with a
 letter or digit. Neither names nor codes can end with an underscore or contain
 `__`. Codes must be unique ignoring case. The default name yields
 `code__tool`. Other selections yield `connection_code__tool`, e.g.
-`work_cf__docs`. Fixed mappings reserve their prefixes. Conflicting choices
-and overlong names cannot route a call. A switch invalidates the old route.
+`work_cf__docs`. Compare complete prefixes ignoring case for uniqueness.
+Fixed mappings reserve their prefixes. Different backends cannot select
+overlapping prefixes. Choices on one backend also reserve their selected
+and pending prefixes. Dispatch requires the exact spelling. Conflicting
+choices and overlong names cannot route a call. A switch invalidates the old route.
 
 A mapping may further restrict `tools.allow` and `tools.deny`. It cannot
 set a prefix, endpoint, credentials, scopes or limits. An omitted allowlist

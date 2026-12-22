@@ -10,6 +10,99 @@ namespace MCPGateway.Portal.Host.Tests;
 public sealed partial class OAuthTests
 {
     [Fact]
+    public async Task ChoiceCaseVariantsReserveOneWholePrefixAcrossReplicasAndDispatchExactly()
+    {
+        await Redeem(first, await Code());
+        var token = provider.AccessToken!;
+        SharedGraph();
+        const string portal = "cloudflare-mcp";
+        MapSearch("""
+            [{"name":"alpha","connection":{"mode":"selectable","id":"one","allNames":true,"allowCreate":true}},
+             {"name":"alpha","connection":{"mode":"selectable","id":"two","allNames":true,"allowCreate":true}}]
+            """);
+        graph.Edit("backends/alpha", b =>
+        {
+            b["code"] = "issue_tracker";
+            b["maxUserConnections"] = 3;
+        });
+        await using var target = new WireBackend();
+        await target.StartAsync();
+        await using var left = await StartAsync(graph, provider);
+        await using var right = await StartAsync(graph, provider);
+        target.Attach(left, "alpha");
+        var user = SearchCaller(null);
+        var stores = new[] { left.Services.GetRequiredService<IGrantStore>(), right.Services.GetRequiredService<IGrantStore>() };
+        string[] ids = [":one", ":two"];
+        string[] names = ["work_team", "WORK_team"];
+        async Task<IBackendGrant> Open(int index, string name)
+        {
+            var store = stores[index];
+            var prior = await store.ChoicesAsync(portal, "alpha", user, ids[index], Ct);
+            return store.Open(portal, "alpha", user, name, prior.Current with { Creating = true });
+        }
+        var grants = await Task.WhenAll(Open(0, names[0]), Open(1, names[1]));
+        var starts = await Task.WhenAll(grants.Select(grant => grant.BeginAsync("b", "v", Ct)));
+        var winner = Array.FindIndex(starts, value => value != null);
+        Assert.Single(starts.OfType<string>());
+        var login = (await grants[winner].TakeAsync("b", starts[winner]!, Ct))!;
+        Assert.True(await login.CommitAsync(new BackendTokens("seeded-variant", DateTimeOffset.UtcNow.AddMinutes(10)),
+            ["issues.read"], "test-account", Ct));
+        var loser = 1 - winner;
+        Assert.Null(await grants[loser].BeginAsync("b", "v", Ct));
+        await Replace(await Open(loser, "other_team"));
+        using var http = Http(left);
+        string Tool(string name) => name + "_issue_tracker__search";
+        var list = (await WireBackend.SendAsync(http, token))["result"]!["tools"]!.AsArray();
+        Assert.Equal(2, list.Count);
+        Assert.Contains(list, tool => (string?)tool!["name"] == Tool(names[winner]));
+        Assert.Contains(list, tool => (string?)tool!["name"] == Tool("other_team"));
+        Assert.NotNull((await WireBackend.SendAsync(http, token, Tool(names[loser])))["error"]);
+        Assert.Empty(target.Calls);
+        Assert.NotNull((await WireBackend.SendAsync(http, token, Tool(names[winner])))["result"]);
+        Assert.Equal("Bearer seeded-variant", Assert.Single(target.Calls).Headers["Authorization"]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ChoicePublicationRejectsCaseFoldedCrossBackendPrefixes(bool unrestricted)
+    {
+        SharedGraph();
+        const string portal = "cloudflare-mcp";
+        graph.Edit("backends/alpha", b =>
+        {
+            b["code"] = "issue";
+            b["maxUserConnections"] = 2;
+        });
+        graph.Edit("backends/beta", b => b["code"] = "WORK_issue");
+        graph.Edit("backends/issues", b => b["code"] = "unused");
+        const string alpha = """{"name":"alpha","connection":{"mode":"selectable","id":"one","names":["work","work_team"],"allowCreate":true}}""";
+        MapSearch("[" + alpha + "]");
+        var user = SearchCaller();
+        await using (var app = await StartAsync(graph, provider))
+        {
+            var store = app.Services.GetRequiredService<IGrantStore>();
+            var prior = await store.ChoicesAsync(portal, "alpha", user, ":one", Ct);
+            await Replace(store.Open(portal, "alpha", user, "work", prior.Current with { Creating = true }));
+        }
+        MapSearch("[" + alpha + """,{"name":"beta","connection":{"mode":"selectable","id":"two","names":["default"]}}]""");
+        if (unrestricted)
+            graph.Edit("portals/" + portal, p =>
+            {
+                var policy = p["backends"]![1]!["connection"]!.AsObject();
+                policy.Remove("names");
+                policy["allNames"] = true;
+            });
+        var loaded = graph.Load().Portals[Host];
+        Assert.False(loaded.Eligible(loaded.Backends[0], "work"));
+        Assert.False(loaded.Eligible(loaded.Backends[1], "default"));
+        Assert.True(loaded.Eligible(loaded.Backends[0], "work_team"));
+        Assert.Null(loaded.Candidate(loaded.Backends[0], "work_issue"));
+        Assert.Null(loaded.Candidate(loaded.Backends[1], "WORK_issue"));
+        Assert.Equal(1, (await PublishAsync(graph))["retiredGrants"]);
+    }
+
+    [Fact]
     public async Task ChoiceApprovalOnAnotherPortalCompletesWhileSelectedNameIsBlocked()
     {
         SharedGraph();

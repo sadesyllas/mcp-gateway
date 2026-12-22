@@ -121,7 +121,7 @@ internal sealed partial class BackendWizard
         var name = creating ? form["name"].ToString() :
             action.StartsWith("choose:", StringComparison.Ordinal) ? action[7..] : "";
         var policy = backend.Choice!;
-        if (!portal.Eligible(backend, name) ||
+        if (!portal.Eligible(backend, name) || catalog.OccupiedPrefixes.Contains(backend.PrefixFor(name)) ||
             (creating ? !policy.AllowCreate || catalog.Reserved.Contains(name) || catalog.Available.Contains(name) ||
                 catalog.Used >= backend.MaxUserConnections : !catalog.Available.Contains(name)))
         {

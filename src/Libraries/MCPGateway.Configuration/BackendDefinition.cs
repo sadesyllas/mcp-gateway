@@ -24,9 +24,23 @@ public sealed record BackendDefinition(string Id, string Code, Uri Endpoint, boo
     /// <summary>Derived public prefix, without the delimiter. A choice has a prefix only after selection.</summary>
     public string Prefix => PrefixFor(Connection);
 
-    internal string PrefixFor(string name) => name == "default" || name.StartsWith(':') ? Code : name + "_" + Code;
+    /// <summary>Entire public prefix for one concrete selectable name.</summary>
+    public string PrefixFor(string name) => name == "default" || name.StartsWith(':') ? Code : name + "_" + Code;
 
     internal bool ValidConnection(string name) => ConnectionChoice.ValidName(name) && PrefixFor(name).Length <= 125;
+
+    // Collision checks fold the whole prefix. Dispatch and the special
+    // "default" name remain ordinal, including when a code has underscores.
+    internal bool Reserves(string prefix)
+    {
+        if (Choice == null)
+            return Prefix.Equals(prefix, StringComparison.OrdinalIgnoreCase);
+        if (!Choice.Names.IsEmpty)
+            return Choice.Names.Any(name => PrefixFor(name).Equals(prefix, StringComparison.OrdinalIgnoreCase));
+        return prefix.Equals(Code, StringComparison.OrdinalIgnoreCase) ||
+            prefix.EndsWith("_" + Code, StringComparison.OrdinalIgnoreCase) &&
+            ValidConnection(prefix[..^(Code.Length + 1)]);
+    }
 
     internal string? ChoiceName(string prefix)
     {

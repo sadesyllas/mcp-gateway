@@ -35,9 +35,15 @@ internal sealed partial class PostgresGrant
         var keys = known.Keys.ToArray();
         var rows = await db.Grants.AsNoTracking().Where(g => (g.Directory == directory || keys.Contains(g.Owner)) &&
             g.Binding == binding && g.ExpiresAt > slot.Now).ToArrayAsync(ct);
-        var attempts = await db.Logins.AsNoTracking().Where(l => l.Directory == directory && l.Reservation != null &&
-            l.ExpiresAt > slot.Now).Select(l => l.Owner).ToArrayAsync(ct);
-        var used = attempts.ToHashSet();
+        var assignment = AssignmentId;
+        var local = context.Local.Select(MappingId).ToHashSet();
+        var attempts = await db.Logins.AsNoTracking().Where(l => l.Directory == directory &&
+            l.ExpiresAt > slot.Now).OrderBy(l => l.Id).ToArrayAsync(ct);
+        var used = attempts.Where(l => l.Reservation != null).Select(l => l.Owner).ToHashSet();
+        var occupied = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var login in attempts)
+            if (login.Assignment is { } id && id != assignment && local.Contains(id) && ReadLogin(login).Connection is { } reserved)
+                occupied.Add(backend.PrefixFor(reserved));
         var available = new List<string>();
         var current = new ConnectionChoices.Preference(backend.Choice!.Key, null, null);
         foreach (var row in rows)
@@ -48,17 +54,18 @@ internal sealed partial class PostgresGrant
                 throw new CryptographicException();
             if (record.Created && !context.Fixed.Contains(name))
                 used.Add(row.Owner);
+            if (record.Preferences?.Keys.Any(id => id != revision && context.Local.Contains(id)) == true)
+                occupied.Add(backend.PrefixFor(name));
             if (!MappingRevisions.Eligible(context.Portal, backend, name))
                 continue;
             if (record.Preferences?.TryGetValue(revision, out var stamp) == true)
                 current = current with { Name = name, Stamp = stamp };
-            else if (record.Preferences?.Keys.Any(context.Local.Contains) == true)
-                continue;
             available.Add(name);
         }
-        var assignment = AssignmentId;
-        var pending = await db.Logins.AsNoTracking().Where(l => l.Assignment == assignment && l.ExpiresAt > slot.Now)
-            .OrderBy(l => l.Id).ToArrayAsync(ct);
+        available.RemoveAll(name => occupied.Contains(backend.PrefixFor(name)));
+        if (current.Name != null && !available.Contains(current.Name))
+            throw new GrantStoreException();
+        var pending = attempts.Where(l => l.Assignment == assignment).ToArray();
         var signIns = pending.Select(ReadLogin).ToArray();
         current = current with
         {
@@ -66,7 +73,7 @@ internal sealed partial class PostgresGrant
             Attempts = pending.Select(row => row.Id).ToArray()
         };
         return new(current, available.Order(StringComparer.Ordinal).ToArray(), context.Fixed, used.Count,
-            signIns.Select(l => l.Connection).OfType<string>().Distinct().ToArray());
+            signIns.Select(l => l.Connection).OfType<string>().Distinct().ToArray(), occupied);
     }
 
     // Only the short mutation path serializes quota and uniqueness checks.
@@ -77,11 +84,12 @@ internal sealed partial class PostgresGrant
         if (context.Expected is not { } expected)
             return true;
         var name = backend.Connection;
-        // Reserve or convert a quota slot only after acquiring the target.
-        if (expected.Creating)
-            await slot.Db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({DirectoryId}, 2))", ct);
+        // Serialize both creation and reuse. Distinct case variants lock different
+        // grant rows but compete for the same prefix within this owner's directory.
+        await slot.Db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({DirectoryId}, 2))", ct);
         var catalog = await CatalogAsync(slot, ct);
         if (catalog.Current.Name != expected.Name || catalog.Current.Stamp != expected.Stamp ||
+            catalog.OccupiedPrefixes.Contains(backend.PrefixFor(name)) ||
             !MappingRevisions.Eligible(context.Portal, backend, name))
             return false;
         if (expected.Creating)

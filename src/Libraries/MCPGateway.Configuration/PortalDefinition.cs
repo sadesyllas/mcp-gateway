@@ -19,9 +19,8 @@ public sealed record PortalDefinition(
         if (mapping.Choice == null)
             return mapping.Connection == name;
         var prefix = mapping.PrefixFor(name);
-        return mapping.ChoiceName(prefix) == name && !Backends.Any(other => other.Choice == null
-            ? other.Prefix.Equals(prefix, StringComparison.OrdinalIgnoreCase)
-            : other.Id != mapping.Id && other.ChoiceName(prefix) != null);
+        return mapping.ChoiceName(prefix) == name && !Backends.Any(other =>
+            (other.Choice == null || other.Id != mapping.Id) && other.Reserves(prefix));
     }
 
     /// <summary>Resolve the exact candidate name before checking the owner's current selection.</summary>
