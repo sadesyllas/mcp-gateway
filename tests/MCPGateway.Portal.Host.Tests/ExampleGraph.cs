@@ -11,10 +11,13 @@ internal sealed class ExampleGraph : IDisposable
     internal string Root { get; } = Directory.CreateTempSubdirectory().FullName;
     internal string Secrets => Path.Combine(Root, "secrets");
     internal string Token => Path.Combine(Secrets, "search_token");
+    internal bool OmitProxies { get; set; }
     internal string[] Proxies { get; set; } = [];
     internal string Pruning { get; set; } = "14d";
     internal string[] Arguments => ["--ConfigDirectory", Root, "--SecretDirectory", Secrets,
-        "--OpenIddict:MinimumPruningAge", Pruning, .. Proxies.Select((value, i) => $"--TrustedProxies:{i}={value}")];
+        "--OpenIddict:MinimumPruningAge", Pruning, .. ProxyArguments];
+    private IEnumerable<string> ProxyArguments => OmitProxies ? [] :
+        Proxies.Length == 0 ? ["--TrustedProxies=[]"] : Proxies.Select((value, i) => $"--TrustedProxies:{i}={value}");
 
     internal static JsonArray Mappings(params string[] ids) =>
         new(ids.Select(id => new JsonObject { ["name"] = id }).ToArray());
@@ -48,7 +51,7 @@ internal sealed class ExampleGraph : IDisposable
         File.WriteAllText(Token, "Bearer seeded-credential\n");
     }
 
-    internal PortalConfiguration Load() => ConfigurationLoader.Load(Root, Secrets, Proxies, Pruning);
+    internal PortalConfiguration Load() => ConfigurationLoader.Load(Root, Secrets, OmitProxies ? null : Proxies, Pruning);
 
     internal void Edit(string file, Action<JsonNode> edit)
     {

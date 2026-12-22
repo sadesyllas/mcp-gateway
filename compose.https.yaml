@@ -5,6 +5,7 @@ services:
     environment:
       ConfigDirectory: /app/config
       SecretDirectory: /run/secrets
+      TrustedProxies: '[]'
       ASPNETCORE_HTTPS_PORTS: 8443
       Kestrel__Certificates__Default__Path: /run/secrets/portal.pfx
     # Both portal and callback origins use the same dual-SAN listener via the SSH tunnel.

@@ -37,18 +37,25 @@ internal static class PortalRouting
         var peer = context.Connection.RemoteIpAddress?.MapToIPv6().ToString();
         var authority = request.Host.Value ?? string.Empty;
         var https = request.IsHttps;
-        if (peer is not null && graph.TrustedProxies.Contains(peer))
+        if (peer is not null && (graph.TrustAllProxies || graph.TrustedProxies.Contains(peer)))
         {
             // Accept exactly one hop. The configured proxy must overwrite client-supplied fields.
             // Inspect individual values because joining headers can discard empty duplicates.
             if (headers.TryGetValue("X-Forwarded-Host", out var forwarded))
             {
-                if (forwarded is not [string singleHost])
+                if (forwarded is not [string singleHost] || singleHost.Length == 0 ||
+                    singleHost.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '-' or ':')) ||
+                    !Uri.TryCreate("https://" + singleHost, UriKind.Absolute, out _) || singleHost.EndsWith(':'))
                     return StatusCodes.Status400BadRequest;
                 authority = singleHost;
             }
             if (headers.TryGetValue("X-Forwarded-Proto", out var proto))
-                https = proto is [string scheme] && scheme.Equals("https", StringComparison.OrdinalIgnoreCase);
+            {
+                if (proto is not [string scheme] || !scheme.Equals("https", StringComparison.OrdinalIgnoreCase) &&
+                    !scheme.Equals("http", StringComparison.OrdinalIgnoreCase))
+                    return StatusCodes.Status400BadRequest;
+                https = scheme.Equals("https", StringComparison.OrdinalIgnoreCase);
+            }
         }
 
         if (authority.EndsWith(":443", StringComparison.Ordinal) && authority.IndexOf(':') == authority.Length - 4)

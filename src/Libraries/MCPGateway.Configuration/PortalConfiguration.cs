@@ -9,6 +9,12 @@ public sealed record PortalConfiguration(
     FrozenDictionary<string, PortalDefinition> Portals,
     ImmutableArray<string> Warnings)
 {
+    /// <summary>Only true when all host sources omit the proxy setting.</summary>
+    public bool TrustAllProxies { get; internal init; }
+
+    /// <summary>Null denotes all peers, an empty sequence denotes none.</summary>
+    public IEnumerable<string>? ProxyBinding => TrustAllProxies ? null : TrustedProxies.Order(StringComparer.Ordinal);
+
     /// <summary>Fingerprint of all validated JSON documents, excluding mounted credential values.</summary>
     public string Fingerprint { get; internal init; } = "";
 

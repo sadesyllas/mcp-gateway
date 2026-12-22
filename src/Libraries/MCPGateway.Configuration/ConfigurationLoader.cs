@@ -115,7 +115,8 @@ public static partial class ConfigurationLoader
             (defaults["callbackOrigin"].Missing ? null : new Uri(defaults["callbackOrigin"].Token()).Authority);
         return new(proxies, lookup.ToFrozenDictionary(lookup.Comparer), warnings.ToImmutable())
         {
-            Fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { documents, proxies = proxies.Order(StringComparer.Ordinal), retention }))),
+            TrustAllProxies = trustedProxies == null,
+            Fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { documents, proxies = trustedProxies == null ? null : proxies.Order(StringComparer.Ordinal), retention }))),
             OpenIddictRetention = retention,
             RegistrationKeys = authority == null ? [] : backends.Values.Where(b => b.Auth is BackendAuthentication.OAuth)
                 .Select(b => BackendReturn.Key(authority, b)).ToImmutableArray()

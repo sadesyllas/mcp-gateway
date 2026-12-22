@@ -22,6 +22,11 @@ For existing named storage, [upgrade with the original complete graph](docs/gran
 before restarting the portal, including [final detach](docs/grant-storage.md#disable-the-last-interactive-portal).
 Interactive replicas [clean both stores while idle](docs/grant-storage.md#idle-cleanup).
 
+**Ingress warning.** If all host sources omit [`TrustedProxies`](docs/configuration.md#ingress),
+any peer reaching the listener can select a configured host and claim HTTPS.
+Restrict ingress and set exact proxy addresses or `[]` for direct TLS.
+The loopback-only HTTP example leaves this unset. The HTTPS override sets `[]`.
+
 MCPGateway selects a portal by HTTPS authority and serves stateless MCP
 tool lists and calls at `/mcp`. Authorized clients use direct Entra access
 tokens or [interactive reference tokens](docs/interactive.md). Configure

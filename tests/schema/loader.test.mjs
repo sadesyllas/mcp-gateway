@@ -310,12 +310,28 @@ test('host settings, environment and CLI select one graph and one secret mount',
         return stdout;
     };
     const baseline = invoke(true);
-    // Omitting proxy trust from every host file has exactly the same effect
-    // as explicitly clearing it in the environment-specific file.
+    for (const path of ['src/Hosts/MCPGateway.Portal.Host', 'src/Hosts/MCPGateway.Portal.Host/bin/Release/net11.0'])
+        assert(!Object.hasOwn(json(join(root, path, 'appsettings.json')), 'TrustedProxies'));
     write('appsettings.json', { OpenIddict:{ MinimumPruningAge:'2d' }, OTEL_SDK_DISABLED:true });
     write('appsettings.Fixture.json', {ConfigDirectory:graph, SecretDirectory:secrets});
-    assert.equal(baseline, invoke(true));
+    const omitted = invoke(true);
+    assert.notEqual(baseline, omitted);
+    const exact = invoke(true, {TrustedProxies__0:'192.0.2.1'});
+    assert.notEqual(exact, baseline);
+    assert.notEqual(exact, omitted);
     write('appsettings.json', { TrustedProxies:['192.0.2.1'], OpenIddict:{ MinimumPruningAge:'2d' } });
+    assert.equal(exact, invoke(true));
+    assert.equal(baseline, invoke(true, {TrustedProxies:'[]'}));
+    assert.equal(exact, invoke(true, {TrustedProxies:'[]'}, '--TrustedProxies:0', '192.0.2.1'));
+    const two = {TrustedProxies__0:'192.0.2.2', TrustedProxies__1:'192.0.2.3'};
+    assert.equal(baseline, invoke(true, two, '--TrustedProxies=[]'));
+    assert.equal(exact, invoke(true, two, '--TrustedProxies:0=192.0.2.1'));
+    for (const invalid of [{TrustedProxies:''}, {TrustedProxies:'[ ]'}, {TrustedProxies:'[]', ...two},
+        {TrustedProxies__00:'192.0.2.1'}, {TrustedProxies__0:'192.0.2.0/24'}, {TrustedProxies__0:'*'}])
+        invoke(false, invalid, '--TrustedProxies=[]');
+    for (const args of [['--TrustedProxies'], ['--TrustedProxies=[]', '--TrustedProxies:0=192.0.2.1'],
+        ['--TrustedProxies:0=192.0.2.1', '--TrustedProxies:0=192.0.2.2'], ['--TrustedProxies:1=192.0.2.1']])
+        invoke(false, {}, ...args);
     write('appsettings.Fixture.json', {ConfigDirectory:graph, SecretDirectory:secrets, TrustedProxies:[]});
     assert.equal(baseline, invoke(true));
     assert.equal(baseline, invoke(true, { OpenIddict__MinimumPruningAge:'48h' }));

@@ -180,6 +180,11 @@ internal sealed class MappingRevisions(PortalConfiguration graph) : IMappingRevi
             return value;
         }
 
+        // Preserve the explicit [] baseline for deployments without provider
+        // grants. Provider assignment keys already bind the exact ingress list.
+        if (graph.TrustAllProxies || graph.TrustedProxies.Count > 0 &&
+            !graph.Portals.Values.Any(p => p.OAuth != null && p.Backends.Any(b => b.Auth is BackendAuthentication.OAuth)))
+            Retain("ingress:" + Digest(graph.ProxyBinding));
         foreach (var key in graph.RegistrationKeys)
             Retain("registration:" + key);
         foreach (var portal in graph.Portals.Values.DistinctBy(p => p.Id))

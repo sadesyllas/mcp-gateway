@@ -73,6 +73,25 @@ public sealed partial class OAuthTests
     }
 
     [Fact]
+    public async Task ProxyModesRequirePublicationEvenBeforeAddingProviderGrants()
+    {
+        await one.StopAsync(Ct);
+        await two.StopAsync(Ct);
+        foreach (var mode in new[] { "none", "all", "exact", "all", "none" })
+        {
+            graph.OmitProxies = mode == "all";
+            graph.Proxies = mode == "exact" ? ["127.0.0.1"] : [];
+            await using (var stale = Program.CreateApplication(["--urls", "http://127.0.0.1:0", .. graph.Arguments]))
+                await Assert.ThrowsAsync<InvalidOperationException>(() => stale.StartAsync(Ct));
+            await PublishAsync(graph);
+            await using var ready = await StartAsync(graph, provider);
+            using var http = Http(ready);
+            using var meta = await http.GetAsync("/.well-known/oauth-authorization-server", Ct);
+            Assert.Equal(mode == "none" ? HttpStatusCode.BadRequest : HttpStatusCode.OK, meta.StatusCode);
+        }
+    }
+
+    [Fact]
     public async Task CleanupUnrelatedSettingNeedsNoPublicationOrDrain()
     {
         var generation = await Sql("SELECT generation FROM backend_auth.deployment");

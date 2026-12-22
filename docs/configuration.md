@@ -106,8 +106,13 @@ returns a bounded error with HTTP 503 at `/health/ready` and blocks portal traff
 Host settings load once from [appsettings.json](../src/Hosts/MCPGateway.Portal.Host/appsettings.json)
 in the working directory, then `appsettings.{Environment}.json`, environment
 variables and finally command-line overrides. The same order applies to
-maintenance, validation and service. Optional `TrustedProxies` accepts an array or
-indexed keys such as `TrustedProxies__0` and `--TrustedProxies:0`. Set
+maintenance, validation and service. Each source inherits `TrustedProxies` when
+absent and replaces the whole list when supplied. Use a JSON array in files,
+consecutive keys starting at zero (`TrustedProxies__0=192.0.2.10` in the
+environment or `--TrustedProxies:0=192.0.2.10` on the CLI), or the exact
+scalar `TrustedProxies='[]'` or `'--TrustedProxies=[]'` to clear it. Never mix
+scalar and indexed forms within a source. Nulls, gaps, wildcards, CIDRs
+and malformed values invalidate the source even if superseded. Set
 `OTEL_EXPORTER_OTLP_ENDPOINT` and the Boolean `OTEL_SDK_DISABLED` here too.
 Invalid host bootstrap files can prevent the process from starting.
 These layers select one graph. They never merge graph contents.
@@ -263,11 +268,18 @@ The two health probes work without a public host or TLS. Other traffic requires 
 known authority and HTTPS. A browser's Origin must match the canonical origin.
 An absent Origin is allowed. Aliases always produce canonical public URLs.
 
-**`TrustedProxies` is optional.** Omit it from all host sources or set it
-to `[]` for direct HTTPS and the ordinary local Compose setup. With no
-trusted peers, forwarded headers cannot change the scheme or host. Omission
-in an override file preserves any lower-level setting. Use an explicit
-empty array in that file to clear inherited proxy trust.
+**Warning.** When every source omits `TrustedProxies` (the shipped host
+default), **all immediate peers are trusted**. Anyone reaching the listener
+can select a configured host and claim HTTPS. Restrict network access to a
+dedicated ingress that strips and replaces client forwarding headers. On
+exposed listeners set `[]` for direct HTTPS (as in `compose.https.yaml`) or
+list the exact IP addresses of trusted peers. Publish a trust change
+[offline](grant-storage.md#publish-a-change) for interactive deployments.
+
+For a trusted peer each supplied field independently replaces the transport
+scheme or Host. Empty, repeated and chained values are rejected. Missing
+fields and fields from untrusted peers leave the corresponding request
+value in effect. Other forwarding headers have no routing authority.
 
 If relying on forwarded headers, for example after TLS termination at an
 ingress router, list the immediate proxy's

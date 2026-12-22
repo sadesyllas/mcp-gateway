@@ -52,9 +52,12 @@ public sealed class RoutingTests : IDisposable
         return await client.SendAsync(request, Cancellation);
     }
 
-    [Fact]
-    public async Task TrustedEdgeTerminatesTlsAndPreservesCanonicalIdentity()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TrustedEdgeTerminatesTlsAndPreservesCanonicalIdentity(bool omitted)
     {
+        graph.OmitProxies = omitted;
         graph.Proxies = ["127.0.0.1"];
         await using var app = CreateHost();
         await app.StartAsync(Cancellation);
@@ -66,7 +69,12 @@ public sealed class RoutingTests : IDisposable
         using var unknown = await Route(client, "east.example.org", "unknown.example.org", "https");
         Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
         using var hosts = await Route(client, "ingress", "east.example.org,west.example.org", "https");
-        Assert.Equal(HttpStatusCode.NotFound, hosts.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, hosts.StatusCode);
+        foreach (var (host, scheme) in new[] { ("", "https"), ("west.example.org", ""), ("west.example.org", "ftp") })
+        {
+            using var invalid = await Route(client, "ingress", host, scheme);
+            Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        }
         using var schemes = await Route(client, "ingress", "east.example.org", "http,https");
         Assert.Equal(HttpStatusCode.BadRequest, schemes.StatusCode);
         foreach (var origin in new[] { "null", "http://east.example.org", "https://east.example.org/", "https://west.example.org",
@@ -77,9 +85,12 @@ public sealed class RoutingTests : IDisposable
         }
     }
 
-    [Fact]
-    public async Task UntrustedForwardingCannotUpgradeHttpOrSupplyAnAuthority()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UntrustedForwardingCannotUpgradeHttpOrSupplyAnAuthority(bool empty)
     {
+        graph.Proxies = empty ? [] : ["192.0.2.10"];
         await using var app = CreateHost();
         await app.StartAsync(Cancellation);
         using var client = Client(app);
@@ -115,9 +126,12 @@ public sealed class RoutingTests : IDisposable
         Assert.DoesNotContain("east.example.org", response);
     }
 
-    [Fact]
-    public async Task DirectTlsIgnoresSpoofedForwardingAndRefusesUnknownHosts()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DirectTlsUsesTransportSchemeAndOnlyTrustedForwarding(bool omitted)
     {
+        graph.OmitProxies = omitted;
         using var key = ECDsa.Create();
         var request = new CertificateRequest("CN=localhost", key, HashAlgorithmName.SHA256);
         using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddMinutes(5));
@@ -129,7 +143,14 @@ public sealed class RoutingTests : IDisposable
         {
             ServerCertificateCustomValidationCallback = (_, peer, _, _) => certificate.Equals(peer)
         });
+        using var forwarded = await Route(client, "east.example.org", "west.example.org");
+        Assert.StartsWith(omitted ? "west " : "east ", await forwarded.Content.ReadAsStringAsync(Cancellation));
         using var east = await Route(client, "east.example.org", "west.example.org", "http");
+        if (omitted)
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, east.StatusCode);
+            return;
+        }
         Assert.Equal("east https://east.example.org/mcp https://east.example.org", await east.Content.ReadAsStringAsync(Cancellation));
         foreach (var host in new[] { "evil.example.org", "east.example.org:8443", "east.example.org.evil", "east.example.org." })
         {

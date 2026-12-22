@@ -92,7 +92,7 @@ internal sealed class PostgresGrantStore(DbContextOptions<GrantDatabase> options
         BackendDefinition backend, BackendAuthentication.OAuth oauth) =>
         Digest(new
         {
-            Proxies = graph.TrustedProxies.Order(StringComparer.Ordinal),
+            Proxies = graph.ProxyBinding,
             backend.Endpoint,
             backend.AllowPrivate,
             backend.Options.MaxSessionTime,

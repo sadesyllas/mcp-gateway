@@ -98,7 +98,7 @@ live_compose ps
 Leave Docker ports unpublished. Use a Mac with `socat`, a free port 18443
 and permission to [execute commands in the selected container](https://docs.docker.com/reference/cli/docker/container/exec/).
 Kestrel sees connections from container loopback. Verify the host
-does not trust loopback as a forwarding proxy. The local example has an empty
+does not trust loopback as a forwarding proxy. The direct TLS override in `compose.https.yaml` explicitly sets an empty
 `TrustedProxies` list. If trust must change, follow [offline publication](grant-storage.md#publish-a-change)
 before proceeding.
 
@@ -231,6 +231,9 @@ including failed redirects. Disable automatic transport retries.
 Observe source IPs on the pod side using network flow metadata during a
 synthetic probe through every router replica. Match the IPs to dedicated
 ingress peers and check the namespace and pod labels against the policy.
+**Do not omit proxy settings on exposed listeners.** With every source
+unset, any peer can supply a configured host and claim HTTPS.
+Use [explicit trust](configuration.md#ingress) and restrict listener access.
 Replace `192.0.2.10` in [the portal environment](../deploy/openshift/portal.yaml)
 with the first exact stable address in `TrustedProxies__0`. Add consecutive
 indexed environment variables for additional peers. Keep validation,
