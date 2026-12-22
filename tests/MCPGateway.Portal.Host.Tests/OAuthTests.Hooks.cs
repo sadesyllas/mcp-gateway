@@ -8,8 +8,10 @@ namespace MCPGateway.Portal.Host.Tests;
 
 public sealed partial class OAuthTests
 {
-    [Fact]
-    public async Task HooksExcludeConsentTokenExchangeRefreshAndFormDataFromTrafficAndTelemetry()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HooksExcludeConsentTokenExchangeRefreshAndFormDataFromTrafficAndTelemetry(bool fail)
     {
         BackendGraph();
         HookFixture.Enable(graph);
@@ -17,12 +19,31 @@ public sealed partial class OAuthTests
         await receiver.StartAsync();
         var clock = new RefreshClock();
         using var oauth = new IndependentProvider { Lifetime = 60, Refresh = _ => Task.FromResult(Refreshed()) };
-        await using var target = new WireBackend(https: true) { Reply = AskOnce };
+        const string answer = "IndigoAnswerMarker";
+        const string diagnostic = "raw-hook-diagnostic-marker";
+        await using var target = new WireBackend(https: true)
+        {
+            // Use an open string field so the answer is absent from the prompt.
+            Reply = (m, n) => AskOnce(m, n)?.Replace(""","enum":["red","blue"]""", "", StringComparison.Ordinal),
+            Intercept = async (m, http, n) =>
+            {
+                if (!fail || n != 2 || m.Path != HookFixture.After)
+                    return false;
+                await http.Response.WriteAsync(diagnostic, http.RequestAborted);
+                return true;
+            }
+        };
         await target.StartAsync();
         string reference;
         string handle;
-        await using (var app = await StartAsync(graph, provider, time: clock, endpoint: receiver.Endpoint))
+        var output = Console.Out;
+        var errors = Console.Error;
+        using var capture = new StringWriter();
+        try
         {
+            Console.SetOut(capture);
+            Console.SetError(capture);
+            await using var app = await StartAsync(graph, provider, time: clock, endpoint: receiver.Endpoint);
             target.Attach(app);
             oauth.Attach(app);
             using var http = Http(app);
@@ -36,8 +57,20 @@ public sealed partial class OAuthTests
             Assert.Empty(target.Hooks);
             var prompt = (await Call(http, reference))["result"]!;
             handle = (string)prompt["requestState"]!;
-            Assert.NotNull((await Call(http, reference, prompt, 2))["result"]);
+            Assert.DoesNotContain(answer, prompt.ToJsonString());
+            var reply = await Call(http, reference, prompt, 2,
+                edit: p => p["inputResponses"]!.AsObject().Single().Value!["content"]!["color"] = answer);
+            if (fail)
+                HookFixture.Error(reply, false, false, 2);
+            else
+                Assert.NotNull(reply["result"]);
+            Assert.DoesNotContain(answer, reply.ToJsonString());
+            Assert.DoesNotContain(diagnostic, reply.ToJsonString());
             Assert.Equal(2, target.Calls.Count());
+            var resumed = Assert.Single(target.Messages, m => m.Body.ToJsonString().Contains(answer, StringComparison.Ordinal));
+            Assert.Same(target.Calls.Last(), resumed);
+            Assert.Equal(answer, (string?)resumed.Body["params"]!["inputResponses"]!["seeded-key-0"]!["content"]!["color"]);
+            Assert.All(target.Messages, m => Assert.DoesNotContain(diagnostic, m.Body.ToJsonString()));
             Assert.Equal(4, target.Hooks.Count());
             var hooks = new Queue<WireBackend.Message>(target.Hooks);
             foreach (var call in target.Calls)
@@ -47,9 +80,19 @@ public sealed partial class OAuthTests
                 HookFixture.Check(hooks.Dequeue(), call, call == target.Calls.First() ? HookFixture.Pending : HookFixture.Success, "cloudflare-mcp");
             }
         }
-        Assert.Contains("AfterHook", receiver.Raw);
-        foreach (var marker in new[] { "seeded-", "Choose a color", "found one", reference, handle, NextBearer })
-            Assert.DoesNotContain(marker, receiver.Raw);
+        finally
+        {
+            Console.SetOut(output);
+            Console.SetError(errors);
+        }
+        HookFixture.Signals(receiver, "BeforeHook", "Success");
+        HookFixture.Signals(receiver, "AfterHook", fail ? ["Success", "Error"] : ["Success"]);
+        foreach (var text in new[] { receiver.Raw, capture.ToString() })
+        {
+            Assert.Contains("AfterHook", text);
+            foreach (var marker in new[] { "seeded-", "Choose a color", "found one", reference, handle, NextBearer, answer, diagnostic })
+                Assert.DoesNotContain(marker, text);
+        }
     }
 
     [Theory]
