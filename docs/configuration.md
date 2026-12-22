@@ -256,7 +256,8 @@ on their compatible binaries before changing the layout.
    validation, publication and startup. Split registration, policy and
    client files. Keep only the version in the defaults file if no shared
    overrides are needed. Translate previous all-tool access to `["*"]`.
-   Inspect every derived prefix and callback. Remove duplicated IDs and
+   Inspect every [derived prefix](grant-storage.md#switch-to-derived-prefixes)
+   and callback, including prefixes for saved selections. Remove duplicated IDs and
    replace explicit prefixes and string entries with mapping objects.
    Never assume two grants are equivalent just because the filenames match.
 3. Validate the complete graph and read-only mounts offline. Compare every

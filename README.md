@@ -20,6 +20,8 @@ Users must reconnect and grant access again.
 For existing named storage, [upgrade with the original complete graph](docs/grant-storage.md#upgrade-for-user-managed-connections).
 [Preview and apply changed bindings offline](docs/grant-storage.md#publish-a-change)
 before restarting the portal, including [final detach](docs/grant-storage.md#disable-the-last-interactive-portal).
+When [switching to derived prefixes](docs/grant-storage.md#switch-to-derived-prefixes),
+check the preview for lost selections and approvals even if the public tool names look unchanged.
 Interactive replicas [clean both stores while idle](docs/grant-storage.md#idle-cleanup).
 
 **Ingress warning.** If all host sources omit [`TrustedProxies`](docs/configuration.md#ingress),

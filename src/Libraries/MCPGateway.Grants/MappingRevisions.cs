@@ -1,5 +1,6 @@
 using MCPGateway.Configuration;
 using MCPGateway.Core;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using static MCPGateway.Grants.PostgresGrantStore;
 
@@ -16,15 +17,23 @@ internal sealed class MappingRevisions(PortalConfiguration graph) : IMappingRevi
     private readonly Dictionary<string, Guid> next = [];
     private readonly HashSet<(Guid Revision, string Client)> approvals = [];
     private readonly HashSet<Guid> direct = [];
-    private readonly HashSet<Guid> fixedPrefixChoices = [];
+    private readonly Dictionary<Guid, string> unchangedNames = [];
 
-    internal bool PrefixChanged(Guid revision, string? name) =>
-        name != "default" && fixedPrefixChoices.Contains(revision);
     private readonly Dictionary<Guid, string> oldSlots = [];
 
     private readonly Dictionary<string, string> fixedNames = [];
     private readonly HashSet<(string Slot, Guid Tenant)> fixedTenants = [];
     private readonly Dictionary<Guid, (string Binding, PortalDefinition Portal, BackendDefinition Mapping)> choices = [];
+
+    internal bool PrefixChanged(Guid revision, string? name) =>
+        unchangedNames.TryGetValue(revision, out var unchanged) && name != unchanged;
+
+    internal bool CheckLegacyCollisions => unchangedNames.Count > 1;
+
+    internal string? LegacyPrefix(Guid revision, string binding, string name) =>
+        unchangedNames.ContainsKey(revision) && Eligible(revision, binding, name)
+            ? choices[revision].Portal.Id + ":" + choices[revision].Mapping.PrefixFor(name)
+            : null;
 
     internal bool Eligible(Guid revision, string binding, string name) =>
         choices.TryGetValue(revision, out var item) && item.Binding == binding && Eligible(item.Portal, item.Mapping, name);
@@ -148,7 +157,54 @@ internal sealed class MappingRevisions(PortalConfiguration graph) : IMappingRevi
         return backend.Hooks == null ? key : Digest(new { key, backend.Hooks });
     }
 
-    internal async Task PlanAsync(GrantDatabase db, Deployment current, CancellationToken ct)
+    // A previous selectable assignment advertised one prefix for all owners.
+    // The sealed key includes that prefix, but the database has no plaintext
+    // copy. During offline publication only, try the derived prefixes of live
+    // protected choices. Keep one match per assignment, never a list of owners.
+    private async Task<Dictionary<string, (Guid Revision, string Name)>> PreviousChoicesAsync(GrantDatabase db,
+        Dictionary<string, Guid> previous, IDataProtectionProvider ring, DateTimeOffset now, CancellationToken ct)
+    {
+        var matches = new Dictionary<string, (Guid Revision, string Name)>();
+        if (previous.Keys.Any(id => id.StartsWith("selectable:", StringComparison.Ordinal)) ||
+            !previous.Keys.Any(id => id.StartsWith("mapping:", StringComparison.Ordinal)))
+            return matches;
+
+        var candidates = new List<(string Binding, PortalDefinition Portal, BackendDefinition Mapping, string Key)>();
+        foreach (var portal in graph.Portals.Values.DistinctBy(p => p.Id))
+            foreach (var mapping in portal.Backends.Where(b => b.Choice != null))
+            {
+                var key = AssignmentKey(graph, portal, mapping, false);
+                if (previous.TryGetValue("mapping:" + key, out var revision))
+                    matches.Add(key, (revision, "default"));
+                else
+                    candidates.Add((TrustBinding(graph, portal, mapping, (BackendAuthentication.OAuth)mapping.Auth), portal, mapping, key));
+            }
+        if (candidates.Count == 0)
+            return matches;
+
+        var byBinding = candidates.ToLookup(c => c.Binding);
+        var bindings = byBinding.Select(g => g.Key).ToArray();
+        var rows = db.Grants.AsNoTracking().Where(g => g.ExpiresAt > now && bindings.Contains(g.Binding));
+        await foreach (var row in rows.AsAsyncEnumerable().WithCancellation(ct))
+        {
+            var record = PostgresGrant.ReadForPublication(Protector(ring, row.Owner, row.Binding), row);
+            if (record.Connection is not { } name || record.Preferences is not { Count: > 0 } preferences)
+                continue;
+            foreach (var candidate in byBinding[row.Binding])
+            {
+                if (matches.ContainsKey(candidate.Key) || !Eligible(candidate.Portal, candidate.Mapping, name))
+                    continue;
+                var prior = candidate.Mapping with { Code = candidate.Mapping.PrefixFor(name) };
+                var key = AssignmentKey(graph, candidate.Portal, prior, false);
+                if (previous.TryGetValue("mapping:" + key, out var revision) && preferences.ContainsKey(revision))
+                    matches.Add(candidate.Key, (revision, name));
+            }
+        }
+        return matches;
+    }
+
+    internal async Task PlanAsync(GrantDatabase db, Deployment current, CancellationToken ct,
+        (IDataProtectionProvider Ring, DateTimeOffset Now)? publication = null)
     {
         foreach (var row in await db.Mappings.AsNoTracking().Where(m => m.FixedName != null).ToArrayAsync(ct))
         {
@@ -159,6 +215,9 @@ internal sealed class MappingRevisions(PortalConfiguration graph) : IMappingRevi
         var previous = await db.Mappings.AsNoTracking().ToDictionaryAsync(m => m.Id, m => m.Revision, ct);
         if (current.Accepted != null && current.Accepted != Seal(previous))
             throw new InvalidOperationException("Incomplete database bindings.");
+        var previousChoices = publication is { } offline
+            ? await PreviousChoicesAsync(db, previous, offline.Ring, offline.Now, ct)
+            : [];
         var upgrade = current.Accepted == null && previous.Count > 0;
         // The preceding named-connection migration deliberately emptied all
         // mappings. Its independent OpenIddict sessions still use legacy subjects.
@@ -226,9 +285,10 @@ internal sealed class MappingRevisions(PortalConfiguration graph) : IMappingRevi
                 // Old choices advertised the same code for every selected name.
                 // Keep the assignment (and thus the preference) but require a
                 // publication to retire clients whose actual prefix changed.
-                if (backend.Choice != null && previous.TryGetValue("mapping:" + key, out revision))
+                if (backend.Choice != null && previousChoices.TryGetValue(key, out var prior))
                 {
-                    fixedPrefixChoices.Add(revision);
+                    revision = prior.Revision;
+                    unchangedNames.Add(revision, prior.Name);
                     next.Add("selectable:" + key, revision);
                 }
                 else

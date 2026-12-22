@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15e — Version 1 configuration core
-- **Next action:** Implement the [R90](REVIEW.md#m15e--version-1-configuration-core) fix with a populated previous-format fixture and rerun M15e checks.
-- **Blocker:** Equivalent selectable prefixes lose the saved selection and approval at cutover.
-- **Verification:** Isolated publication at `4fc8019` removed one unchanged selection and permission. Verification must be repeated after the fix.
+- **Next action:** Finish unfiltered Release and packaged deployment checks for [R90](REVIEW.md#m15e--version-1-configuration-core).
+- **Blocker:** None. Independent review remains pending.
+- **Verification:** Five upgrade tests passed using previous-format keys, including per-owner conflicts. The one-row publication check, build, format, dependency scans, 14 schema and guide checks, 31 Python fixtures and offline OpenShift rendering passed.
 
 ## Tracking
 
@@ -45,7 +45,7 @@
 | M15b.1 | Connection management UX simplification | ✅ | ✅ | ✅ |
 | M15c | Direct application names, access review and safe redeployment | ✅ | ✅ | ✅ |
 | M15d | Optional HTTP hooks for tool calls | ✅ | ✅ | ✅ |
-| M15e | Version 1 configuration core | ⬜ | ⬜ | ⬜ |
+| M15e | Version 1 configuration core | ✅ | ⬜ | ⬜ |
 | M15f | Automatic MCP client registration | ⬜ | ⬜ | ⬜ |
 | M15g | OAuth client credentials for backends | ⬜ | ⬜ | ⬜ |
 | M15h | Reusable hooks and upstream authentication combinations | ⬜ | ⬜ | ⬜ |

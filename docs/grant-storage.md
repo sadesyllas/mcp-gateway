@@ -120,15 +120,33 @@ After the final assignment of a given backend and name is removed, all its
 owners must reconnect. Restoring an old configuration allocates fresh
 revisions for retired bindings. It cannot restore access.
 
-Before moving from a single configured prefix per selectable mapping to
-derived prefixes, publish offline even when the JSON change looks equivalent.
-The cutover retires pending wizard work on those portals. An unchanged
-`default` selection keeps its approval. A `work` selection that previously
-exposed `issue__get_issue` now exposes `work_issue__get_issue`. Its saved
-preference and compatible grant keep their deadlines. Every affected client
-must approve again and old continuation handles cannot resume. Do not mix
-old and new hosts. Publish a rollback as another change with compatible
-binaries. It cannot revive a retired permission.
+### Switch to derived prefixes
+
+Publish offline when moving from one configured prefix per selectable
+mapping to derived prefixes, even when the JSON change looks equivalent.
+The cutover retires pending wizard work on those portals. Keep the same
+ingress trust and compare the complete bindings, including each client's
+policy and effective tool list. For a backend with code `issue`, consider
+the following cases.
+
+| Old prefix | Saved connection | New prefix | Effect with otherwise equivalent bindings |
+| --- | --- | --- | --- |
+| `issue` | `default` | `issue` | The selection and approvals stay in place. |
+| `work_issue` | `work` | `work_issue` | The selection and approvals stay in place, including when the old prefix was an explicit override. |
+| `issue` | `work` | `work_issue` | The selection stays in place. Each client needs fresh consent and old continuation handles cannot resume. |
+
+Only a matching previous binding can preserve access. If the previous
+override cannot be matched to the backend code or a saved eligible
+selection, expect to select and approve again. If two old choices for
+one user on the same portal would expose the same prefix ignoring case,
+only a unique unchanged choice stays selected. Otherwise both selections
+and their approvals end. The gateway never chooses a replacement account.
+Reachable compatible grants keep their original deadlines.
+
+Compare `removedSelections`, `removedPermissions` and `retiredGrants` in
+the preview before applying. Check lists and calls for each affected client
+after publication. Keep old and new hosts separate. Publish a rollback as
+another change with compatible binaries. It cannot revive retired access.
 
 ### Publish a change
 

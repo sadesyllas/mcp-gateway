@@ -22,7 +22,6 @@ public static class DatabaseMaintenance
             await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY", ct);
         var current = await Deployment.ReadAsync(db, ct);
         var target = new MappingRevisions(graph);
-        await target.PlanAsync(db, current, ct);
         // Include the effective secret-bound registration slots without emitting them
         // or making fresh random assignment revisions part of a preview.
         var receipt = PostgresGrantStore.Digest(new
@@ -37,6 +36,7 @@ public static class DatabaseMaintenance
             !preview && acknowledgement != receipt)
             throw new InvalidOperationException("Unverified database or stale publication.");
         var now = await db.NowAsync(TimeProvider.System, ct);
+        await target.PlanAsync(db, current, ct, (ring, now));
         if (!preview)
         {
             // The marker commits before any mutation. A crash leaves startup closed,

@@ -1,5 +1,7 @@
+using System.Collections.Frozen;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using MCPGateway.Configuration;
 using MCPGateway.Core;
 using MCPGateway.Grants;
 using Microsoft.AspNetCore.DataProtection;
@@ -13,6 +15,171 @@ namespace MCPGateway.Portal.Host.Tests;
 
 public sealed partial class OAuthTests
 {
+    // Captured from 4afe6db using SharedGraph with the same explicit engineering
+    // callers and alpha/workspace prefixes a and work_a. A tag change alone
+    // misses the old override. These keys also bind the policy and tool list.
+    private const string PreviousBase = "4F5E1C040A548009706D648D71098E28D58275FC1108DE12A4B78F41AC882C7D";
+    private const string PreviousWork = "DB8D741EFD69ED5E87C4A30B335AFA9F8DF4B9B57285EC9C49A86018FD3C7759";
+    private const string PreviousOffice = "75D781083D6B0FA3AC0B2A6DA4CEBDCFAF74608F8BDF1BDF0B9D402EB1B5905B";
+
+    private async Task SealPreviousChoiceAsync(string key, Guid office = default)
+    {
+        // Keep the populated grants, permissions, sessions and pending work.
+        await using var old = new GrantDatabase(GrantDatabase.Options(File.ReadAllText(Path.Combine(graph.Secrets, "oauth_database"))));
+        Assert.Equal(office == default ? 2 : 3, await old.Database.ExecuteSqlAsync($"""
+            UPDATE backend_auth.named_mappings
+            SET "Id" = CASE WHEN "Revision" = {office} THEN 'mapping:' || {PreviousOffice}
+                            WHEN "Id" LIKE 'selectable:%' THEN 'mapping:' || {key}
+                            ELSE replace("Id", 'selection-wizard:', 'portal:') END
+            WHERE "Id" LIKE 'selectable:%' OR "Id" LIKE 'selection-wizard:%'
+            """, Ct));
+        var seal = MappingRevisions.Seal(await old.Mappings.ToDictionaryAsync(m => m.Id, m => m.Revision, Ct));
+        await old.Database.ExecuteSqlAsync($"UPDATE backend_auth.deployment SET accepted = {seal}", Ct);
+    }
+
+    [Fact]
+    public async Task ChoiceUpgradeResolvesCaseConflictsPerOwnerWithoutOrderOrFallback()
+    {
+        SharedGraph();
+        const string portal = "cloudflare-mcp";
+        MapSearch("""
+            [{"name":"alpha","connection":{"mode":"selectable","id":"workspace","allNames":true,"allowCreate":true}},
+             {"name":"alpha","connection":{"mode":"selectable","id":"office","allNames":true,"allowCreate":true}}]
+            """);
+        graph.Edit("backends/alpha", b => b["maxUserConnections"] = 2);
+        var user = SearchCaller();
+        var other = user with { Identity = user.Identity with { ObjectId = Guid.NewGuid() } };
+        Guid office;
+        await using (var app = await StartAsync(graph, provider))
+        {
+            var config = app.Services.GetRequiredService<PortalConfiguration>();
+            office = app.Services.GetRequiredService<MappingRevisions>().Assignment(portal, "alpha", ":office");
+            // Before derived prefixes, workspace exposed work_a and office
+            // exposed a. Seed their independently selectable case variants.
+            async Task Seed(string mapping, CallerContext caller, string name)
+            {
+                var previous = config with
+                {
+                    Portals = config.Portals.ToFrozenDictionary(pair => pair.Key, pair => pair.Value.Id != portal
+                        ? pair.Value
+                        : pair.Value with { Backends = [pair.Value.Backends.Single(b => b.Connection == mapping)] })
+                };
+                var store = ActivatorUtilities.CreateInstance<PostgresGrantStore>(app.Services, previous);
+                var prior = await store.ChoicesAsync(portal, "alpha", caller, mapping, Ct);
+                await Replace(store.Open(portal, "alpha", caller, name, prior.Current with { Creating = true }));
+            }
+            await Seed(":office", user, "WORK");
+            await Seed(":workspace", user, "work");
+            await Seed(":workspace", other, "home");
+            await Seed(":office", other, "HOME");
+        }
+
+        await SealPreviousChoiceAsync(PreviousWork, office);
+        var intended = graph.Load();
+        var preview = await Program.MaintainDatabaseAsync(intended, graph.Secrets, intended.Fingerprint, null, Ct);
+        foreach (var counts in new[] { preview.Counts, await PublishAsync(graph) })
+        {
+            Assert.Equal(3, counts["removedSelections"]);
+            Assert.Equal(3, counts["removedPermissions"]);
+            Assert.Equal(0, counts["retiredGrants"]);
+        }
+        var repeated = await PublishAsync(graph);
+        Assert.Equal(0, repeated["removedSelections"]);
+        Assert.Equal(0, repeated["removedPermissions"]);
+        await using var ready = await StartAsync(graph, provider);
+        var grants = ready.Services.GetRequiredService<IGrantStore>();
+        var kept = (await grants.ChoicesAsync(portal, "alpha", user, ":workspace", Ct)).Current;
+        Assert.Equal("work", kept.Name);
+        Assert.True((await grants.Open(portal, "alpha", user, "work", kept).ReadAsync(Ct))!.Approved);
+        Assert.Null((await grants.ChoicesAsync(portal, "alpha", user, ":office", Ct)).Current.Name);
+        foreach (var mapping in new[] { ":workspace", ":office" })
+        {
+            var choices = await grants.ChoicesAsync(portal, "alpha", other, mapping, Ct);
+            Assert.Null(choices.Current.Name);
+            Assert.Equal(["HOME", "home"], choices.Available);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ChoiceUpgradePreservesEquivalentExplicitPrefixOnlyForItsMatchingSelection(bool allNames)
+    {
+        var bearer = await Redeem(first, await Code());
+        SharedGraph();
+        const string portal = "cloudflare-mcp";
+        MapSearch(allNames
+            ? """[{"name":"alpha","connection":{"mode":"selectable","id":"workspace","allNames":true,"allowCreate":true}}]"""
+            : """[{"name":"alpha","connection":{"mode":"selectable","id":"workspace","names":["work"],"allowCreate":true}}]""");
+        graph.Edit("backends/alpha", b => b["maxUserConnections"] = 2);
+        var user = SearchCaller();
+        var other = user with { Identity = user.Identity with { ObjectId = Guid.NewGuid() } };
+        Task<ConnectionChoices> Current(IGrantStore store, CallerContext caller) =>
+            store.ChoicesAsync(portal, "alpha", caller, ":workspace", Ct);
+        GrantSnapshot live;
+        ConnectionChoices.Preference selected;
+        await using (var app = await StartAsync(graph, provider))
+        {
+            var store = app.Services.GetRequiredService<IGrantStore>();
+            await Replace(store.Open(portal, "alpha", user, "work", (await Current(store, user)).Current with { Creating = true }));
+            selected = (await Current(store, user)).Current;
+            live = (await store.Open(portal, "alpha", user, "work", selected).ReadAsync(Ct))!;
+            Assert.True(live.Approved);
+            if (allNames)
+            {
+                await Replace(store.Open("west", "alpha", other));
+                var original = store.Open(portal, "alpha", other, "default", (await Current(store, other)).Current);
+                Assert.True(await original.ApproveAsync((await original.InspectAsync(Ct))!.Grant!.Generation, Ct));
+            }
+        }
+        await SealPreviousChoiceAsync(PreviousWork);
+        var config = graph.Load();
+        var preview = await Program.MaintainDatabaseAsync(config, graph.Secrets, config.Fingerprint, null, Ct);
+        var changes = await PublishAsync(graph);
+        foreach (var counts in new[] { preview.Counts, changes })
+        {
+            Assert.Equal(0, counts["removedSelections"]);
+            Assert.Equal(allNames ? 1 : 0, counts["removedPermissions"]);
+            Assert.Equal(0, counts["retiredGrants"]);
+        }
+
+        await using var target = new WireBackend();
+        await target.StartAsync();
+        await using (var app = await StartAsync(graph, provider))
+        {
+            var store = app.Services.GetRequiredService<IGrantStore>();
+            var current = (await Current(store, user)).Current;
+            Assert.Equal(("work", selected.Stamp), (current.Name, current.Stamp));
+            var work = (await store.Open(portal, "alpha", user, "work", current).ReadAsync(Ct))!;
+            Assert.Equal((live.Approval, live.Generation, live.StoredUntil, live.Deadline),
+                (work.Approval, work.Generation, work.StoredUntil, work.Deadline));
+            if (allNames)
+            {
+                var changed = (await Current(store, other)).Current;
+                Assert.Equal("default", changed.Name);
+                Assert.False((await store.Open(portal, "alpha", other, "default", changed).ReadAsync(Ct))!.Approved);
+                Assert.True((await store.Open("west", "alpha", other).ReadAsync(Ct))!.Approved);
+            }
+            target.Attach(app, "alpha");
+            using var http = Http(app);
+            var tools = (await WireBackend.SendAsync(http, bearer))["result"]!["tools"]!.AsArray();
+            Assert.Equal("work_a__search", (string)Assert.Single(tools)!["name"]!);
+            Assert.NotNull((await Call(http, bearer, name: "work_a__search"))["result"]);
+            Assert.Single(target.Calls);
+        }
+
+        foreach (var code in new[] { "renamed", "a" })
+        {
+            graph.Edit("backends/alpha", b => b["code"] = code);
+            await using var app = await StartAsync(graph, provider);
+            target.Attach(app, "alpha");
+            using var http = Http(app);
+            Assert.Empty((await WireBackend.SendAsync(http, bearer))["result"]!["tools"]!.AsArray());
+            Assert.NotNull((await Call(http, bearer, name: "work_a__search"))["error"]);
+            Assert.Single(target.Calls);
+        }
+    }
+
     [Fact]
     public async Task ChoiceUpgradeRetiresOnlyChangedLegacyPrefixesAndPendingWork()
     {
@@ -53,18 +220,7 @@ public sealed partial class OAuthTests
             Assert.NotNull(await work.BeginAsync("b", "v", Ct));
         }
 
-        // Recreate the preceding deployment seal. Both stores retain the populated
-        // sessions, grants, preferences, permissions, browser forms and handles.
-        await using (var old = new GrantDatabase(GrantDatabase.Options(File.ReadAllText(Path.Combine(graph.Secrets, "oauth_database")))))
-        {
-            Assert.Equal(2, await old.Database.ExecuteSqlRawAsync("""
-                UPDATE backend_auth.named_mappings
-                SET "Id" = replace(replace("Id", 'selectable:', 'mapping:'), 'selection-wizard:', 'portal:')
-                WHERE "Id" LIKE 'selectable:%' OR "Id" LIKE 'selection-wizard:%'
-                """, Ct));
-            var seal = MappingRevisions.Seal(await old.Mappings.ToDictionaryAsync(m => m.Id, m => m.Revision, Ct));
-            await old.Database.ExecuteSqlAsync($"UPDATE backend_auth.deployment SET accepted = {seal}", Ct);
-        }
+        await SealPreviousChoiceAsync(PreviousBase);
         await using (var stale = Program.CreateApplication(["--urls", "http://127.0.0.1:0", .. graph.Arguments]))
             await Assert.ThrowsAsync<InvalidOperationException>(() => stale.StartAsync(Ct));
         var changes = await PublishAsync(graph);
