@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15e — Version 1 configuration core
-- **Next action:** `spec-exec` to remove only [M15e’s conversion work](#m15e--version-1-configuration-core), verify affected paths and hand off to independent `spec-review` for confirmation and disposition of [R90](REVIEW.md#m15e--version-1-configuration-core) as outside v1 scope. Pause before M15f.
-- **Blocker:** None. [D109](DECISIONS.md) supersedes D108.
-- **Verification:** Linux Release passed 667/667 at `772098f` (recorded in `57221a0`). Targeted verification of the removal is pending.
+- **Next action:** Reviewer: review M15e with `spec-review` and record the disposition of [R90](REVIEW.md#m15e--version-1-configuration-core) under [D109](DECISIONS.md). Pause before M15f.
+- **Blocker:** None.
+- **Verification:** At `8e6e5e8` Linux Release passed both targeted runs (57/57 and 39/39), schema and guide checks (14/14), format, dependency and artifact checks. D109 retains applicable unfiltered and package evidence from `57221a0`.
 
 ## Tracking
 
@@ -45,7 +45,7 @@
 | M15b.1 | Connection management UX simplification | ✅ | ✅ | ✅ |
 | M15c | Direct application names, access review and safe redeployment | ✅ | ✅ | ✅ |
 | M15d | Optional HTTP hooks for tool calls | ✅ | ✅ | ✅ |
-| M15e | Version 1 configuration core | ⬜ | ⬜ | ⬜ |
+| M15e | Version 1 configuration core | ✅ | ✅ | ⬜ |
 | M15f | Automatic MCP client registration | ⬜ | ⬜ | ⬜ |
 | M15g | OAuth client credentials for backends | ⬜ | ⬜ | ⬜ |
 | M15h | Reusable hooks and upstream authentication combinations | ⬜ | ⬜ | ⬜ |
