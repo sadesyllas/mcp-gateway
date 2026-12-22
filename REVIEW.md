@@ -1,9 +1,9 @@
 # REVIEW — open and resolved findings
 
-> **Open findings** None.
+> **Open findings** [R86–R89](#m15d--optional-http-hooks-for-tool-calls) in M15d.
 > The 53 resolved findings remain under [D040](DECISIONS.md), including [R58](#m11f--browser-transaction-isolation), closed as an accepted limitation.
 
-**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `a7bd022`, M11g through `45f68be`, M12 through `3326617`, M13 through `6776494`, M14 through `46c8679`, M15 through `4dcf9a0`, M15a through `5154be3`, M15b through `07464e8`, M15b.1 through `54680ca`, M15c through `8d63e03`
+**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `a7bd022`, M11g through `45f68be`, M12 through `3326617`, M13 through `6776494`, M14 through `46c8679`, M15 through `4dcf9a0`, M15a through `5154be3`, M15b through `07464e8`, M15b.1 through `54680ca`, M15c through `8d63e03`, M15d through `6d24b9c`
 **Reviewer:** Codex
 **Date:** 2026-12-22
 
@@ -472,3 +472,37 @@ Checked the reports for 614/614 Linux tests, packaged HTTPS, Compose redeploymen
 - **Problem:** At 1280 and 390 pixels, starting at 30 and choosing **Allow and replace**, **Finish** and **Client redeems code** showed **Engineering desktop** above the full GUID in the application selector. **Review access** then showed the GUID alone for `search/default`. The summary after **Skip** also dropped the name. The simulated portal configuration had not changed.
 - **Resolution:** Offline Chrome verified the same name and full GUID in the selector, decision and summary after the shared replacement at both widths. The 05 flow retained both through each decision, 40 and 45 showed only the unmapped GUID, and the empty portal offered no application review on 15 or 29.
 - **Status:** resolved
+
+## M15d — Optional HTTP hooks for tool calls
+
+### R86 — The after hook receives nested MCP metadata
+
+- **Severity:** major
+- **Where:** `src/Libraries/MCPGateway.Backends/ToolHooks.cs:37–56`, `tests/MCPGateway.Portal.Host.Tests/EntraTests.Hooks.cs:21–55`.
+- **Problem:** With both negotiated versions, an in-memory Release `BackendClient` exchange sent a synthetic marker at `response.content[0].content[0]._meta` to the after service. The SDK accepted a `tool_result` containing a text block. The projection strips metadata only on top-level blocks and their direct resources. This contradicts the documented disclosure boundary.
+- **Resolution:** Apply [D099](DECISIONS.md) to all accepted MCP blocks and embedded resources. Exclude unsupported content from success and keep business fields in valid structured data intact. Capture the full after request for nested blocks with markers and verify no protocol metadata reaches the service. Keep valid allowed results unchanged.
+- **Status:** open
+
+### R87 — A null content item skips the after decision
+
+- **Severity:** major
+- **Where:** `src/Libraries/MCPGateway.Backends/ToolHooks.cs:28–52`, `src/Libraries/MCPGateway.Backends/BackendClient.cs:152–166`.
+- **Problem:** For a complete correlated result with `content: [null]`, the SDK returned a decoded collection on both versions. The Release client threw `NullReferenceException` while building the after request, before recording the stage or its failure. The gateway withholds the result but skips the configured decision. Other correlated content decoding failures already produce a sanitized error indication.
+- **Resolution:** Handle malformed content consistently without dereferencing null. Test that a correlated failure sends only the safe error indication, never succeeds or resumes, and still respects an after veto with the documented code, telemetry and exactly one dispatch. Preserve unconfigured behavior.
+- **Status:** open
+
+### R88 — The after hook loses the negotiated structured output distinction
+
+- **Severity:** major
+- **Where:** `src/Libraries/MCPGateway.Backends/WireExchange.cs:116–145`, `src/Libraries/MCPGateway.Backends/BackendClient.cs:146–166`, `src/Libraries/MCPGateway.Backends/ToolHooks.cs:53–56`.
+- **Problem:** The in-memory Release client sent a string `structuredContent` as a success on both protocols. On 2026-07-28 an explicit JSON null disappeared from the hook payload, making it indistinguishable from an omitted field. The pinned SDK documents the legacy object envelope in `ShouldWrapValueForLegacyWire` and permits any JSON value, including null, under SEP-2106 in `Tool.OutputSchema`. The two versions require different checks.
+- **Resolution:** Validate the output shape for the negotiated backend version on the configured after path. Verify that legacy non-object output cannot become a successful result, that both versions preserve objects and that modern scalar, array, explicit null and omitted output reach the hook distinctly. Keep errors minimal and unconfigured behavior unchanged. No general tool schema evaluator is required.
+- **Status:** open
+
+### R89 — Telemetry checks omit form answer values and raw hook diagnostics
+
+- **Severity:** minor
+- **Where:** `tests/MCPGateway.Portal.Host.Tests/OAuthTests.Hooks.cs:37–52`, `tests/MCPGateway.Portal.Host.Tests/EntraTests.Hooks.cs:61–105,271–321`.
+- **Problem:** The form test checks the prompt, handle and other markers in OTLP but never checks the answer value. The diagnostic body is used only in the refusal matrix without telemetry capture. The telemetry test covers a valid denial message. An accidental export of an answer alone or a malformed service diagnostic would pass these checks.
+- **Resolution:** Use a distinct synthetic answer and diagnostic in the controlled traffic, including a failed hook on a resumed call. Check the markers against console logs, OTLP logs, traces and metrics, hook requests and client errors. Confirm expected stage outcomes are present and that the backend alone receives the intended answer when dispatched.
+- **Status:** open

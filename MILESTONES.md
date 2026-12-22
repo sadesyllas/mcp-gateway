@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15d — Optional HTTP hooks for tool calls.
-- **Next action:** Reviewer: review M15d with spec-review.
-- **Blocker:** None.
-- **Verification:** At `cd14876`, 641/641 Linux Release tests passed. Format, dependencies, 11 schema checks, 31 Python tests, packaged browser, Compose, HTTPS, OpenShift rendering and 62 desktop/mobile walkthrough pairs passed.
+- **Next action:** Have spec-exec fix [R86–R89](REVIEW.md#m15d--optional-http-hooks-for-tool-calls), repeat verification and request independent re-review.
+- **Blocker:** Open M15d findings.
+- **Verification:** At `6d24b9c`, Release build, 27 hook tests and 11 offline schema checks passed. In-memory backend checks reproduced [R86–R88](REVIEW.md#m15d--optional-http-hooks-for-tool-calls) and review found a telemetry coverage gap.
 
 ## Tracking
 
