@@ -1,11 +1,11 @@
 # REVIEW — open and resolved findings
 
-> **Open finding** [R90 for M15e](#m15e--version-1-configuration-core).
-> The 61 resolved findings remain under [D040](DECISIONS.md), including [R58](#m11f--browser-transaction-isolation), closed as an accepted limitation.
+> **Open findings** None.
+> The 62 resolved findings remain under [D040](DECISIONS.md), including [R58](#m11f--browser-transaction-isolation), closed as an accepted limitation, and [R90](#m15e--version-1-configuration-core), closed by user scope decision.
 
-**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `a7bd022`, M11g through `45f68be`, M12 through `3326617`, M13 through `6776494`, M14 through `46c8679`, M15 through `4dcf9a0`, M15a through `5154be3`, M15b through `07464e8`, M15b.1 through `54680ca`, M15c through `8d63e03`, M15d through `8711cea`, M15e through `57221a0`
+**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `a7bd022`, M11g through `45f68be`, M12 through `3326617`, M13 through `6776494`, M14 through `46c8679`, M15 through `4dcf9a0`, M15a through `5154be3`, M15b through `07464e8`, M15b.1 through `54680ca`, M15c through `8d63e03`, M15d through `8711cea`, M15e through `707a0e5`
 **Reviewer:** Codex
-**Date:** 2026-12-22
+**Date:** 2026-12-23
 
 ## M10 — Refresh and recovery
 
@@ -509,13 +509,15 @@ Checked the reports for 614/614 Linux tests, packaged HTTPS, Compose redeploymen
 
 ## M15e — Version 1 configuration core
 
+Review confirmed that R90 was the only finding left after the earlier whole-milestone review. I checked the removal in `8e6e5e8`, the current v1 tests and the updated guides. The verification handoff records two passing Linux Release runs (57/57 and 39/39), 14/14 schema and guide checks, format, dependency and artifact checks. [D109](DECISIONS.md) retains the applicable unfiltered and packaged checks recorded in `57221a0`.
+
 ### R90 — A formerly fixed grant can block an unchanged selectable prefix at cutover
 
 - **Severity:** major
-- **Where:** `src/Libraries/MCPGateway.Grants/PostgresGrant.Retirement.cs:20–52,99–114`, `src/Libraries/MCPGateway.Grants/PostgresGrant.Choices.cs:31–37,57–67`, `tests/MCPGateway.Portal.Host.Tests/OAuthTests.ChoiceUpgrade.cs:41–101,263–369`.
-- **Problem:** Ordinary equivalent prefixes now survive. Conflict detection skips the [legacy name hints](docs/grant-storage.md#upgrade-for-user-managed-connections) that the live catalog still reads. In a disposable retention-era fixture at `4afe6db`, I upgraded fixed `WORK`, published two selectable mappings on `alpha`, approved the retained `WORK` for `office` with prefix `a` and created `work` for `workspace` with prefix `work_a` as the same user. The previous host listed both tools and recorded `legacy:WORK`. With the same primary, keys and equivalent graph at `57221a0`, preview and apply each removed one permission, zero selections and zero grants. Both conflicting preferences survived. Reading the unchanged `workspace` choice then threw `GrantStoreException` at line 67.
-- **Resolution:** Cover the mixed upgrade in a populated regression. Under [D106](DECISIONS.md) and the [cutover guide](docs/grant-storage.md#switch-to-derived-prefixes), preview and apply must agree on one retired selection and permission, retaining both reachable grants and their deadlines. Verify `work_a__search` still lists and calls with the original approval, `office` requires a new choice, and interruption, rollback and other owners preserve isolation. A legacy name alone cannot establish ownership.
-- **Status:** open
+- **Where:** At `57221a0`, `src/Libraries/MCPGateway.Grants/PostgresGrant.Retirement.cs:20–52` and `src/Libraries/MCPGateway.Grants/PostgresGrant.Choices.cs:31–67`.
+- **Problem:** The earlier upgrade reproduced a conflict between a formerly fixed `WORK` grant and a newer `work` choice. The old host at `4afe6db` listed both tools. Publication at `57221a0` skipped the legacy name hint, left both choices selected and blocked access to the unchanged choice.
+- **Resolution:** The user excluded upgrades from the unreleased format and its published state under [D107 and D109](DECISIONS.md). The legacy migration failed and remains unsupported. The host now assumes a [fresh v1 installation](docs/configuration.md#first-installation-and-redeployment) with an empty database. I confirmed removal of the conversion and conflict resolution. The [v1 publication tests](tests/MCPGateway.Portal.Host.Tests/OAuthTests.Choices.cs) cover equivalent selections, original approvals and deadlines, and rejection of retired tool access after rollback. Independent schema migration checks remain in place.
+- **Status:** resolved
 
 ### R91 — Selectable prefixes can collide when only letter case differs
 
