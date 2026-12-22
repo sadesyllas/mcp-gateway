@@ -310,6 +310,14 @@ test('host settings, environment and CLI select one graph and one secret mount',
         return stdout;
     };
     const baseline = invoke(true);
+    // Omitting proxy trust from every host file has exactly the same effect
+    // as explicitly clearing it in the environment-specific file.
+    write('appsettings.json', { OpenIddict:{ MinimumPruningAge:'2d' }, OTEL_SDK_DISABLED:true });
+    write('appsettings.Fixture.json', {ConfigDirectory:graph, SecretDirectory:secrets});
+    assert.equal(baseline, invoke(true));
+    write('appsettings.json', { TrustedProxies:['192.0.2.1'], OpenIddict:{ MinimumPruningAge:'2d' } });
+    write('appsettings.Fixture.json', {ConfigDirectory:graph, SecretDirectory:secrets, TrustedProxies:[]});
+    assert.equal(baseline, invoke(true));
     assert.equal(baseline, invoke(true, { OpenIddict__MinimumPruningAge:'48h' }));
     assert.notEqual(baseline, invoke(true, { OpenIddict__MinimumPruningAge:'1d' }));
     assert.notEqual(baseline, invoke(true, { TrustedProxies__0:'192.0.2.1' }));

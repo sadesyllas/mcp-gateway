@@ -106,7 +106,7 @@ returns a bounded error with HTTP 503 at `/health/ready` and blocks portal traff
 Host settings load once from [appsettings.json](../src/Hosts/MCPGateway.Portal.Host/appsettings.json)
 in the working directory, then `appsettings.{Environment}.json`, environment
 variables and finally command-line overrides. The same order applies to
-maintenance, validation and service. Set `TrustedProxies` to an array or use
+maintenance, validation and service. Optional `TrustedProxies` accepts an array or
 indexed keys such as `TrustedProxies__0` and `--TrustedProxies:0`. Set
 `OTEL_EXPORTER_OTLP_ENDPOINT` and the Boolean `OTEL_SDK_DISABLED` here too.
 Invalid host bootstrap files can prevent the process from starting.
@@ -263,7 +263,14 @@ The two health probes work without a public host or TLS. Other traffic requires 
 known authority and HTTPS. A browser's Origin must match the canonical origin.
 An absent Origin is allowed. Aliases always produce canonical public URLs.
 
-No proxy is trusted by default. For TLS termination, list the immediate proxy's
+**`TrustedProxies` is optional.** Omit it from all host sources or set it
+to `[]` for direct HTTPS and the ordinary local Compose setup. With no
+trusted peers, forwarded headers cannot change the scheme or host. Omission
+in an override file preserves any lower-level setting. Use an explicit
+empty array in that file to clear inherited proxy trust.
+
+If relying on forwarded headers, for example after TLS termination at an
+ingress router, list the immediate proxy's
 exact IP in `TrustedProxies` and configure it to overwrite `X-Forwarded-Proto`
 and `X-Forwarded-Host` with a single scheme and authority. Alternatively, preserve
 the public Host and remove incoming forwarded hosts. Strip all client-supplied
