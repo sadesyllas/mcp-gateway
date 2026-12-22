@@ -245,6 +245,102 @@ public sealed partial class EntraTests
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HookAfterRejectsMalformedAndSamplingContentOnce(bool legacy)
+    {
+        HookFixture.Enable(graph, before: false);
+        await using var target = new WireBackend(https: true) { Legacy = legacy };
+        await using var receiver = new OtlpReceiver();
+        await receiver.StartAsync();
+        string[] invalid =
+        [
+            "null",
+            """{"type":"tool_result","toolUseId":"one","content":[{"type":"text","text":"x","_meta":{"id":"nested"}}]}""",
+            """{"type":"tool_use","id":"one","name":"read","input":{}}""",
+            """{"type":"text","text":null}""",
+            """{"type":"audio","mimeType":"audio/wav"}""",
+            """{"type":"image","data":"YQ==","mimeType":false}""",
+            """{"type":"resource","resource":null}""",
+            """{"type":"resource","resource":{"uri":"file:///a"}}""",
+            """{"type":"resource_link","name":"a"}"""
+        ];
+        await using (var portal = await StartBackend(target, receiver.Endpoint))
+        {
+            using var client = BackendHttp(portal);
+            var token = Token();
+            foreach (var block in invalid)
+            {
+                target.Reply = (m, _) => m.Method == "tools/call" ? $$$"""
+                    {"content":[{{{block}}}],"structuredContent":{"private":"discard"}}
+                    """ : null;
+                foreach (var veto in new[] { false, true })
+                {
+                    target.EventStream = veto;
+                    target.Messages.Clear();
+                    target.Intercept = async (m, http, _) =>
+                    {
+                        if (!veto || m.Method != "hook")
+                            return false;
+                        await http.Response.WriteAsync(HookFixture.Deny, http.RequestAborted);
+                        return true;
+                    };
+                    var reply = await WireBackend.SendAsync(client, token, "find__search", legacy: legacy);
+                    HookFixture.Check(Assert.Single(target.Hooks), Assert.Single(target.Calls), """{"isError":true}""");
+                    if (veto)
+                        HookFixture.Error(reply, false, true);
+                    else
+                        Assert.Equal("Backend operation failed.", (string?)reply["error"]!["message"]);
+                }
+            }
+        }
+        HookFixture.Signals(receiver, "AfterHook", "Success", "Rejected");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HookAfterPreservesSupportedContentAndNegotiatedStructuredOutput(bool legacy)
+    {
+        HookFixture.Enable(graph, before: false);
+        await using var target = new WireBackend(https: true) { Legacy = legacy };
+        await using var portal = await StartBackend(target);
+        using var client = BackendHttp(portal);
+        var token = Token();
+        var result = JsonNode.Parse("""
+            {"content":[{"type":"text","text":"hello"},{"type":"image","data":"YQ==","mimeType":"image/png"},
+            {"type":"audio","data":"Yg==","mimeType":"audio/wav"},{"type":"resource_link","name":"a","uri":"file:///a"},
+            {"type":"resource","resource":{"uri":"file:///a","text":"hello"}},
+            {"type":"resource","resource":{"uri":"file:///b","blob":"YQ=="}}]}
+            """)!.AsObject();
+        foreach (var json in new[] { null, """{"_meta":{"business":1}}""", "null", "[1,2]", "42", "true", "\"value\"" })
+        {
+            target.Messages.Clear();
+            if (json != null)
+                result["structuredContent"] = JsonNode.Parse(json);
+            var wire = result.DeepClone();
+            foreach (var block in wire["content"]!.AsArray())
+            {
+                block!["_meta"] = new JsonObject { ["private"] = "block" };
+                if (block["resource"] is JsonObject resource)
+                    resource["_meta"] = new JsonObject { ["private"] = "resource" };
+            }
+            target.Reply = (m, _) => m.Method == "tools/call" ? wire.ToJsonString() : null;
+            var reply = await WireBackend.SendAsync(client, token, "find__search", legacy: legacy);
+            var valid = !legacy || json == null || result["structuredContent"] is JsonObject;
+            HookFixture.Check(Assert.Single(target.Hooks), Assert.Single(target.Calls),
+                valid ? result.ToJsonString() : """{"isError":true}""");
+            if (valid)
+            {
+                Assert.True(JsonNode.DeepEquals(wire["content"], reply["result"]!["content"]));
+                Assert.True(JsonNode.DeepEquals(result["structuredContent"], reply["result"]!["structuredContent"]));
+            }
+            else
+                Assert.Equal("Backend operation failed.", (string?)reply["error"]!["message"]);
+        }
+    }
+
     [Fact]
     public async Task HookBudgetAppliesAcrossImmediateContinuationRounds()
     {
@@ -308,18 +404,6 @@ public sealed partial class EntraTests
             foreach (var marker in new[] { "seeded-", "policy.example.org", "release.example.org", token, "found one", "Export is restricted." })
                 Assert.DoesNotContain(marker, text);
         foreach (var name in new[] { "BeforeHook", "AfterHook" })
-        {
-            var duration = Assert.Single(receiver.Records("metrics"), row => OtlpReceiver.Text(row, 1) == "portal.operation.duration");
-            var points = OtlpReceiver.Fields(Assert.Single(OtlpReceiver.Fields(duration, 9)), 1).ToArray();
-            foreach (var outcome in new[] { "Success", "Rejected" })
-            {
-                Assert.Contains(receiver.Records("logs"), r => OtlpReceiver.Attributes(r, 6).GetValueOrDefault("operation") == name &&
-                    OtlpReceiver.Attributes(r, 6)["outcome"] == outcome);
-                Assert.Contains(receiver.Records("traces"), r => OtlpReceiver.Text(r, 5) == name &&
-                    OtlpReceiver.Attributes(r, 9)["outcome"] == outcome);
-                Assert.Contains(points, p => OtlpReceiver.Attributes(p, 9)["operation"] == name &&
-                    OtlpReceiver.Attributes(p, 9)["outcome"] == outcome);
-            }
-        }
+            HookFixture.Signals(receiver, name, "Success", "Rejected");
     }
 }

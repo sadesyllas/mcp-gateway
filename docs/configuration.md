@@ -373,11 +373,26 @@ request. The gateway sends one of these shapes.
 | Backend outcome | `response` |
 | --- | --- |
 | Success | Decoded `content` array and `structuredContent` when present. |
-| Tool failure or complete correlated JSON-RPC error, including on non-2xx | `{"isError":true}` without error content, code or diagnostics. |
+| Malformed tool result, tool failure or complete correlated JSON-RPC error, including on non-2xx | `{"isError":true}` without error content, code or diagnostics. |
 | Input or state needed | `{"resultType":"input_required"}` only. |
 
 For a successful search, the after service receives the same fields
 plus, for example, `"response":{"content":[{"type":"text","text":"One match"}],"structuredContent":{"count":1}}`.
+
+With an after hook, the gateway checks tool output against the negotiated
+backend protocol. Both versions support text, image, audio, resource links
+and embedded resources in tool results. The service receives no MCP
+`_meta` from the result, blocks or embedded resources. A null item,
+sampling-only block or missing required content field fails the call
+even if the service allows the error response.
+
+When present, `structuredContent` must be an object on
+[2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25/schema#calltoolresult).
+On [2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/schema#calltoolresult)
+the hook receives any JSON value, including explicit `null`. Omitted
+output stays absent. Business fields named `_meta` inside that value
+remain intact. This check covers the protocol shape, without validating
+the tool’s own output schema.
 
 The gateway excludes protocol metadata, inbound headers, cookies, credentials,
 continuation state, prompts and form responses. Treat the arguments and

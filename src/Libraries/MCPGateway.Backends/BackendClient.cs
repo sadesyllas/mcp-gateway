@@ -148,20 +148,25 @@ public sealed class BackendClient(IHttpMessageHandlerFactory handlers, TimeProvi
                 throw new InvalidDataException();
             handler.Forms = forms && modern;
             handler.Reauthorize = reauthorize;
+            var after = handler.After;
+            if (after != null)
+                after.Modern = modern;
             CallToolResult value;
+            JsonObject? response;
             try
             {
                 value = await client.CallToolAsync(call, ct);
+                response = after?.Response(value, handler.Pending != null);
             }
-            catch when (handler.Hooks != null && handler.Correlated)
+            catch when (after is { Correlated: true })
             {
-                // A correlated JSON-RPC error faults the SDK task. Do not
-                // disclose its message or confuse it with a lost response.
-                await handler.Hooks.AfterAsync(null, handler, ct);
+                // Only report the outcome of an RPC error or malformed
+                // result. Keep the decision outside the guarded SDK work.
+                await after.AfterAsync(null, handler, ct);
                 throw;
             }
-            if (handler.Hooks != null)
-                await handler.Hooks.AfterAsync(value, handler, ct);
+            if (after != null)
+                await after.AfterAsync(response, handler, ct);
             if (handler.Pending == null)
                 return (value, null);
             if (!modern)

@@ -16,6 +16,9 @@ internal sealed class ToolHooks(string portal, BackendDefinition backend, IHttpM
     internal static string Name(BackendDefinition backend) => $"Hooks:{backend.Id}";
 
     internal McpProtocolException? Failure { get; private set; }
+    internal bool Modern { get; set; }
+    internal bool Correlated { get; set; }
+    private bool hasStructured;
     private JsonObject? payload;
 
     internal async Task BeforeAsync(WireExchange exchange, EndpointHandler owner, CancellationToken ct)
@@ -25,21 +28,50 @@ internal sealed class ToolHooks(string portal, BackendDefinition backend, IHttpM
             await CheckAsync(before, Operation.BeforeHook, owner, ct);
     }
 
-    internal async Task AfterAsync(CallToolResult? result, EndpointHandler owner, CancellationToken ct)
+    internal Task AfterAsync(JsonObject? response, EndpointHandler owner, CancellationToken ct)
     {
-        if (backend.Hooks!.After is { } after && owner.Correlated)
-        {
-            payload!["response"] = Response(result, owner.Pending != null);
-            await CheckAsync(after, Operation.AfterHook, owner, ct);
-        }
+        payload!["response"] = response ?? new JsonObject { ["isError"] = true };
+        return CheckAsync(backend.Hooks!.After!, Operation.AfterHook, owner, ct);
     }
 
-    private static JsonObject Response(CallToolResult? result, bool pending)
+    // The SDK accepts sampling blocks in its general content collection.
+    // Only the tools/call subset may reach the after service. Check required
+    // wire fields before the SDK can normalize missing or null values.
+    internal void Validate(JsonObject result)
+    {
+        hasStructured = result.TryGetPropertyValue("structuredContent", out var structured);
+        if (!Modern && hasStructured && structured is not JsonObject ||
+            result.TryGetPropertyValue("isError", out var error) && error?.GetValueKind() is not (JsonValueKind.True or JsonValueKind.False) ||
+            !ValidMetadata(result) || !result["content"]!.AsArray().All(ValidBlock))
+            throw new InvalidDataException();
+    }
+
+    private static bool ValidMetadata(JsonObject item) =>
+        !item.TryGetPropertyValue("_meta", out var metadata) || metadata is JsonObject;
+
+    private static bool ValidBlock(JsonNode? item)
+    {
+        static bool Text(JsonObject obj, string field) => obj[field]?.GetValueKind() == JsonValueKind.String;
+
+        if (item is not JsonObject block || !ValidMetadata(block))
+            return false;
+        return (string?)block["type"] switch
+        {
+            "text" => Text(block, "text"),
+            "image" or "audio" => Text(block, "data") && Text(block, "mimeType"),
+            "resource_link" => Text(block, "uri") && Text(block, "name"),
+            "resource" => block["resource"] is JsonObject resource && ValidMetadata(resource) && Text(resource, "uri") &&
+                (Text(resource, "text") && !resource.ContainsKey("blob") || Text(resource, "blob") && !resource.ContainsKey("text")),
+            _ => false
+        };
+    }
+
+    internal JsonObject? Response(CallToolResult result, bool pending)
     {
         if (pending)
             return new() { ["resultType"] = "input_required" };
-        if (result == null || result.IsError == true)
-            return new() { ["isError"] = true };
+        if (result.IsError == true)
+            return null;
 
         // Serialize only SDK-decoded output. Content blocks and embedded
         // resources can carry their own MCP metadata, separate from the result.
@@ -51,8 +83,9 @@ internal sealed class ToolHooks(string portal, BackendDefinition backend, IHttpM
                 resource.Remove("_meta");
         }
         var response = new JsonObject { ["content"] = content };
-        if (result.StructuredContent is { } structured)
-            response["structuredContent"] = JsonSerializer.SerializeToNode(structured);
+        // The SDK maps both an absent field and explicit JSON null to null.
+        if (hasStructured)
+            response["structuredContent"] = JsonSerializer.SerializeToNode(result.StructuredContent);
         return response;
     }
 

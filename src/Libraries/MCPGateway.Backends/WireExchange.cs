@@ -73,7 +73,7 @@ internal sealed class WireExchange(JsonObject request, bool dispatching)
             (!message.ContainsKey("params") || message["params"] is JsonObject);
     }
 
-    internal async Task<JsonObject?> ReceiveAsync(HttpResponseMessage response, Stream stream, bool inspectError, CancellationToken ct)
+    internal async Task<JsonObject?> ReceiveAsync(HttpResponseMessage response, Stream stream, ToolHooks? after, CancellationToken ct)
     {
         // Do not act on a prefix. A partial HTTP body, incomplete SSE event,
         // second terminal message or duplicate key invalidates the response.
@@ -108,15 +108,20 @@ internal sealed class WireExchange(JsonObject request, bool dispatching)
         // errors qualify for the hook, never a success body on a failed status.
         if (!response.IsSuccessStatusCode && !envelope.ContainsKey("error"))
             throw new InvalidDataException();
-        if (inspectError && envelope.TryGetPropertyValue("error", out var error) &&
+        if (after != null && envelope.TryGetPropertyValue("error", out var error) &&
             (error is not JsonObject failure || failure["code"]?.GetValue<int>() == null ||
                 failure["message"]?.GetValue<string>() == null))
             throw new InvalidDataException();
 
+        // Correlation precedes content validation. The after service still
+        // decides on a sanitized error if a complete result fails decoding.
+        if (after != null)
+            after.Correlated = true;
+
         JsonObject? pending = null;
         if (envelope.ContainsKey("result"))
         {
-            var result = envelope["result"]!.AsObject();
+            var result = envelope["result"] as JsonObject ?? throw new InvalidDataException();
             // Only an absent discriminator is an implicit legacy completion.
             var type = result.TryGetPropertyValue("resultType", out var discriminator)
                 ? (string?)discriminator : "complete";
@@ -138,6 +143,8 @@ internal sealed class WireExchange(JsonObject request, bool dispatching)
             else if (type != "complete" || result.ContainsKey("requestState") || result.ContainsKey("inputRequests") ||
                 result.ContainsKey("inputResponses") || dispatching && result["content"] is not JsonArray)
                 throw new InvalidDataException();
+            else
+                after?.Validate(result);
         }
         envelope["id"] = sdkId;
         response.Content.Dispose();

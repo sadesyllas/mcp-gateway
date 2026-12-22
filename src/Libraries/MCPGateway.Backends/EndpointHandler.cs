@@ -18,7 +18,7 @@ internal sealed class EndpointHandler(BackendDefinition backend, Dictionary<stri
     internal Func<CancellationToken, Task>? Reauthorize { get; set; }
     private bool Dispatching => Reauthorize != null;
     internal ToolHooks? Hooks { get; } = hooks;
-    internal bool Correlated { get; private set; }
+    internal ToolHooks? After => Dispatching && backend.Hooks?.After != null ? Hooks : null;
     internal bool Forms { get; set; }
     internal JsonObject? Pending { get; private set; }
     internal long Remaining { get => remaining; set => remaining = value; }
@@ -94,14 +94,12 @@ internal sealed class EndpointHandler(BackendDefinition backend, Dictionary<stri
                             f.GetUnescapedValue().Equals("invalid_token", StringComparison.Ordinal))))
                     Reconnect = await access.NeedsReconnectAsync(version, linked.Token);
             }
-            var inspectError = Dispatching && backend.Hooks?.After != null;
             if (response.Content.Headers.ContentLength > remaining)
                 throw new InvalidDataException();
-            if ((response.IsSuccessStatusCode || inspectError) && exchange is { Notification: false })
+            if ((response.IsSuccessStatusCode || After != null) && exchange is { Notification: false })
             {
                 using var stream = new LimitedStream(await response.Content.ReadAsStreamAsync(linked.Token), this);
-                Pending = await exchange.ReceiveAsync(response, stream, inspectError, linked.Token);
-                Correlated = Dispatching;
+                Pending = await exchange.ReceiveAsync(response, stream, After, linked.Token);
             }
             // The after hook may need a sanitized RPC error, but a failed
             // HTTP response must never reach the SDK as an accepted result.

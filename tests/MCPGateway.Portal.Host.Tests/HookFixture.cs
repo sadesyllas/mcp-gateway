@@ -57,4 +57,19 @@ internal static class HookFixture
         };
         Assert.True(JsonNode.DeepEquals(expected, response), response.ToString());
     }
+
+    internal static void Signals(OtlpReceiver receiver, string name, params string[] outcomes)
+    {
+        var duration = Assert.Single(receiver.Records("metrics"), row => OtlpReceiver.Text(row, 1) == "portal.operation.duration");
+        var points = OtlpReceiver.Fields(Assert.Single(OtlpReceiver.Fields(duration, 9)), 1).ToArray();
+        foreach (var outcome in outcomes)
+        {
+            Assert.Contains(receiver.Records("logs"), r => OtlpReceiver.Attributes(r, 6).GetValueOrDefault("operation") == name &&
+                OtlpReceiver.Attributes(r, 6)["outcome"] == outcome);
+            Assert.Contains(receiver.Records("traces"), r => OtlpReceiver.Text(r, 5) == name &&
+                OtlpReceiver.Attributes(r, 9)["outcome"] == outcome);
+            Assert.Contains(points, p => OtlpReceiver.Attributes(p, 9)["operation"] == name &&
+                OtlpReceiver.Attributes(p, 9)["outcome"] == outcome);
+        }
+    }
 }

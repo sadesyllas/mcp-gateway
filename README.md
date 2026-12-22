@@ -173,7 +173,9 @@ A backend can ask a trusted HTTPS service to approve a request before
 dispatch, release a response afterward, or both. Hooks are off by default.
 [Review the data shared and example configurations](docs/configuration.md#http-hooks-for-tool-calls)
 before enabling them. Each service sees tool arguments and an after hook
-also sees successful output. Every continuation requires fresh decisions.
+also sees successful output. If a tool returns malformed content, the
+after service receives only an error indication in place of that output.
+Every continuation requires fresh decisions.
 
 A blocked response can hide an action that already took effect. Check
 [the error code and backend outcome](docs/client-verification.md#investigate-a-hook-error)
