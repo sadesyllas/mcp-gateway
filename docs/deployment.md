@@ -208,8 +208,9 @@ origins together for production. Register the exact proxy Web redirect
 `https://auth.mcpgateway.test/signin-entra` for the local example. In the
 production registration use the configured callback host. The Cloudflare
 return on that same host is `/signin-backend` when response `iss` is
-advertised, otherwise use the exact issuer-specific suffix from
-`--validate`. See [shared backend returns](interactive.md#shared-backend-return).
+advertised. Otherwise use the issuer-specific suffix from `--validate`
+for the shipped explicit issuer or [compute it after discovery](interactive.md#shared-backend-return)
+if your configuration omits the issuer.
 Changing a provider return requires [registration cutover](grant-storage.md#registration-cutover).
 Keep portal issuers, MCP URLs and client redirects separate. Carry the
 original paths and query through without rewriting. The dedicated host also

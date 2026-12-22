@@ -149,6 +149,11 @@ binaries. It cannot revive a retired permission.
    copy the `Receipt` value into `receipt` only if the plan is intended.
    It binds acknowledgement to the graph, effective registration slots,
    database identity and accepted generation. Stop on any discrepancy.
+   Use the service's complete host settings and environment in every step,
+   including [proxy trust](configuration.md#ingress). For direct HTTPS,
+   explicitly configure `TrustedProxies` as `[]` in the host file or set
+   `export TrustedProxies='[]'` for validation, publication and startup.
+   Omitting the setting from all sources trusts every immediate peer.
 
 ```sh
 dotnet MCPGateway.Portal.Host.dll --validate --ConfigDirectory "$intended" --SecretDirectory "$secrets"

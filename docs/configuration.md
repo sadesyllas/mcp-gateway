@@ -250,7 +250,10 @@ on their compatible binaries before changing the layout.
    names, selectable IDs, provider endpoints and credentials. Use the
    original policy ID for the first rule file. Give additional rules their
    own names and preserve their order.
-2. Move host settings out of defaults. Split registration, policy and
+2. Move host settings out of defaults. To preserve the previous no-trust
+   default, explicitly set `TrustedProxies` to `[]`. Omitting it everywhere
+   now trusts every immediate peer. Use identical ingress settings during
+   validation, publication and startup. Split registration, policy and
    client files. Keep only the version in the defaults file if no shared
    overrides are needed. Translate previous all-tool access to `["*"]`.
    Inspect every derived prefix and callback. Remove duplicated IDs and

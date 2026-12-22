@@ -88,8 +88,10 @@ def ready(container, valid):
 
 def path_checks(root, image, network, graph, keys):
     def exercise(config_path="/app/config", secret_path="/run/secrets", env=(), options=(), missing=None):
+        # These projected replicas share the direct TLS primary. Use the same
+        # ingress binding as validation and offline publication in compose.https.
         args = [*DOCKER, "run", "--user", f"{os.getuid()}:0", "--network", network,
-                "-v", f"{root}/graph:{config_path}:ro", "-v", f"{root}/credentials:{secret_path}:ro", *env]
+                "-e", "TrustedProxies=[]", "-v", f"{root}/graph:{config_path}:ro", "-v", f"{root}/credentials:{secret_path}:ro", *env]
         validate = [*args, "--rm", image, "--validate", *options]
         if missing:
             missing.rename(missing.with_suffix(".missing"))
@@ -218,6 +220,8 @@ def smoke(root):
             info, = json.loads(run(*DOCKER, "inspect", name))
             assert not run(*DOCKER, "port", name)
             assert all(WORKLOAD not in value for value in info["Config"]["Env"])
+            if service == "portal":
+                assert "TrustedProxies=[]" in info["Config"]["Env"]
             mounts = [m for m in info["Mounts"] if m["Type"] == "bind"]
             assert {m["Destination"]: Path(m["Source"]) for m in mounts} == sources
             assert not any(m["RW"] for m in mounts)

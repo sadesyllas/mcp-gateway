@@ -9,12 +9,16 @@ Register that exact Web redirect on the proxy app. The
 [supervised trial on 2026-12-21](cloudflare.md#supervised-verification-on-2026-12-21)
 verified both names and a read-only Cloudflare call. The synthetic smoke check below stops
 before live sign-in. The portal and callback host share a TLS listener
-and have separate browser cookies.
+and have separate browser cookies. The direct TLS Compose override sets
+`TrustedProxies` to `[]` for validation, publication and startup. This
+ignores forwarded host and scheme. [Omission](configuration.md#ingress)
+would trust any peer that could reach the listener.
 Backend OAuth uses [separate paths](interactive.md#shared-backend-return)
 on `auth.mcpgateway.test`. With backend assignments,
-`scripts/local_https.py validate` prints both candidate addresses per
-backend without registering a client or contacting the provider. Select
-the address matching the validated issuer metadata. Before upgrading
+`scripts/local_https.py validate` prints the common address and the exact
+fallback for an explicit issuer, without registering a client or contacting
+the provider. For an omitted issuer determine the fallback from the exact
+discovered issuer. Select the address matching the validated issuer metadata. Before upgrading
 an existing stack, read the [registration cutover](grant-storage.md#registration-cutover).
 The API requests use `api://<API-app-guid>/mcp.access`. Keep the HTTPS resource
 in both the MCP authorization and token requests.

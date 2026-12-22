@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15e — Version 1 configuration core
-- **Next action:** Implementer to implement the clarified proxy trust contract and fix [R90–R94](REVIEW.md#m15e--version-1-configuration-core).
-- **Blocker:** None for implementation. M15e review remains open.
-- **Verification:** Pre-clarification results superseded. Revised checks have not run.
+- **Next action:** Implementer to complete the unfiltered Linux Release suite and final checks for the proxy clarification and [R90–R94](REVIEW.md#m15e--version-1-configuration-core).
+- **Blocker:** None. Independent review remains open.
+- **Verification:** Focused fixes, Release build, format, dependency checks, schemas, guide fragments, fixtures, desktop and mobile journeys, packaged portal, Compose, HTTPS, projected mounts and offline OpenShift checks passed. Unfiltered verification underway.
 
 ## Tracking
 

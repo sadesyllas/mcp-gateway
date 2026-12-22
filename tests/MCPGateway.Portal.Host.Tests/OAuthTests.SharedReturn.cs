@@ -298,10 +298,13 @@ public sealed partial class OAuthTests
         await List(restored, token, HttpStatusCode.Unauthorized);
     }
 
-    [Fact]
-    public async Task SharedReturnRejectsForeignBrowsersWrongRoutesAndReplaysBeforeExchange()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SharedReturnRejectsForeignBrowsersWrongRoutesAndReplaysBeforeExchange(bool omitted)
     {
         SharedLogin();
+        graph.OmitProxies = omitted;
         await using var left = await StartAsync(graph, provider);
         await using var right = await StartAsync(graph, provider);
         using var a = Http(left);

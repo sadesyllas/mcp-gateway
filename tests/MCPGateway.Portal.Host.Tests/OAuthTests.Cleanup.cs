@@ -80,11 +80,15 @@ public sealed partial class OAuthTests
         foreach (var mode in new[] { "none", "all", "exact", "all", "none" })
         {
             graph.OmitProxies = mode == "all";
-            graph.Proxies = mode == "exact" ? ["127.0.0.1"] : [];
+            graph.Proxies = mode == "exact" ? ["127.0.0.1", "192.0.2.1"] : [];
             await using (var stale = Program.CreateApplication(["--urls", "http://127.0.0.1:0", .. graph.Arguments]))
                 await Assert.ThrowsAsync<InvalidOperationException>(() => stale.StartAsync(Ct));
             await PublishAsync(graph);
+            var published = await Sql("SELECT generation FROM backend_auth.deployment");
+            Array.Reverse(graph.Proxies);
+            Assert.Equal(graph.Published, graph.Load().Fingerprint);
             await using var ready = await StartAsync(graph, provider);
+            Assert.Equal(published, await Sql("SELECT generation FROM backend_auth.deployment"));
             using var http = Http(ready);
             using var meta = await http.GetAsync("/.well-known/oauth-authorization-server", Ct);
             Assert.Equal(mode == "none" ? HttpStatusCode.BadRequest : HttpStatusCode.OK, meta.StatusCode);
