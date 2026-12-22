@@ -142,7 +142,7 @@ five minutes. Start a fresh login for that client if necessary.
    then reconnect with the same minimum permissions. Do not inspect tokens
    or capture provider responses.
 4. Tear down the trial as below. Start a separate project from fresh copies.
-   Before validation, add `"storageTtl": "00:10:00"` inside `settings` in the
+   Before validation, add `"backendSession": {"storageTtl": "10m"}` at the root in the
    trial's `cloudflare.json`. Keep the same permissions and tool policy.
    Run `python3 tests/https/cloudflare.py --client-id python --check expiry`.
    Connect and finish promptly. Once the list passes, wait ten minutes

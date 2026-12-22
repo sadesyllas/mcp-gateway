@@ -116,7 +116,9 @@ redirect is `https://auth.mcpgateway.test/signin-entra`. Follow the
 before reusing a single-name certificate. For multiple interactive portals,
 configure a [shared Entra return](docs/interactive.md#shared-entra-return)
 in `defaults.json`. The same origin serves [backend OAuth returns](docs/interactive.md#shared-backend-return).
-Run `--validate` to see the two possible paths for each assigned provider.
+Run `--validate` for the common path and, with an explicit issuer, the exact
+fallback. With an implicit issuer, determine the fallback after discovery
+using the [verified issuer](docs/interactive.md#shared-backend-return).
 Portals share compatible provider registrations. For the same Entra user,
 a backend ID and connection name select one retained OAuth grant across
 portals. Each portal keeps its own issuer, clients, sessions and approvals. Before upgrading from

@@ -4,7 +4,7 @@ import { cpSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } fro
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { checkSchema, defaultsDefinitions, examples, guideExamples, json, root } from './fixtures.mjs';
+import { checkSchema, defaultsDefinitions, examples, guideExamples, json, read, root } from './fixtures.mjs';
 
 const host = join(root, 'src/Hosts/MCPGateway.Portal.Host/bin/Release/net11.0/MCPGateway.Portal.Host.dll');
 
@@ -63,6 +63,20 @@ test('validate both graphs, each standalone backend and guide fragments in conte
         const output = validate(id, true, local);
         assert(output.includes(id + ' with advertised response iss: ' + common + '\n'));
         assert(output.includes(id + ' otherwise: ' + common + '/' + hash + '\n'));
+        if (id === 'cloudflare') {
+            const trial = read(join(root, 'docs/cloudflare.md')).match(/Before validation, add `([^`]+)` at the root/);
+            const expiry = { ...json(backend), ...JSON.parse('{' + trial[1] + '}') };
+            assert.equal(expiry.backendSession.storageTtl, '10m');
+            checkSchema('backends/cloudflare.json', expiry);
+            writeFileSync(backend, JSON.stringify(expiry));
+            validate('Cloudflare expiry trial', true, local);
+            delete expiry.auth.issuer;
+            writeFileSync(backend, JSON.stringify(expiry));
+            const discovered = validate('implicit issuer', true, local);
+            assert(discovered.includes(id + ' with advertised response iss: ' + common + '\n'));
+            assert(discovered.includes(id + ' otherwise: issuer-specific path determined during discovery\n'));
+            assert(!discovered.includes(common + '/'));
+        }
         rmSync(backend);
     }
     const shared = join(graph, 'shared');

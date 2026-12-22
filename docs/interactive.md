@@ -121,8 +121,12 @@ without a redirect.
 
 Use the same `callbackOrigin` as Entra. With one interactive portal and no
 explicit origin, use its canonical origin. Run [validation](configuration.md#validate-a-deployment)
-to print the two possible exact URLs for each assigned OAuth backend.
-Validation works offline. Check the trusted issuer metadata before configuring
+to print the common URL and, with an explicit issuer, its exact fallback.
+For an omitted issuer, offline validation reports that the issuer-specific
+path is determined during discovery. Check the resource metadata for the
+single same-origin issuer, including its exact path, and confirm the issuer
+in its authorization server metadata. Use that issuer in the digest below
+or configure it explicitly and rerun validation. Check the metadata before configuring
 an allowlist or pre-registered client. Select **only** the applicable URL.
 
 | Issuer metadata | Return path |
