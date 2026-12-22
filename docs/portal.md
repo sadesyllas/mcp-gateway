@@ -211,6 +211,10 @@ separate simulated events for client and provider activity.
 - On 41, check both clients before switching to `default`. On 42,
   keep access to `beta`. The other portal retains its original approval
   for `default` and the direct application needs its own fresh approval.
+- Repeat 41 → 42 and 40 → 45 → 46. On each second backend, choose
+  **Cancel**. The cancellation summary must show the completed switch
+  or approval for `alpha` exactly once. It must show no decision for
+  `beta`. Cancel before approving anything to check the empty summary.
 
 Inspect 22 for the static callback
 exception. Use the actual controls with test accounts or a sandboxed
