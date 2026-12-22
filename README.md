@@ -1,16 +1,18 @@
 # MCPGateway
 
-**Existing local HTTPS installation?** Follow the [local address cutover](docs/local-https.md#change-the-local-addresses)
-before starting either profile. Preserve the existing projects, volume,
-keys and credentials. Change the proxy Web redirect, both trusted names
-and client resource. Sign in again on changed bindings.
+**Existing local HTTPS installation?** If using former addresses, complete
+the [local address cutover](docs/local-https.md#change-the-local-addresses)
+at its pinned transition revision first. Once on the new addresses, use
+the current host for the [storage upgrade](docs/local-https.md#upgrade-storage-after-the-address-transition)
+with the unchanged graph. Preserve project IDs, volumes, keys and credentials.
+Sign in again on changed bindings.
 
 Upgrading from MCPKoskino? Follow the [rename guide](docs/rename.md)
 before startup to preserve the existing profile, PostgreSQL volume and sessions.
 **Upgrading any interactive deployment from portal-bound grants requires an
 [offline migration](docs/grant-storage.md#named-connection-cutover).**
 Users must reconnect and grant access again.
-For existing named storage, upgrade with the original complete graph.
+For existing named storage, [upgrade with the original complete graph](docs/grant-storage.md#upgrade-for-user-managed-connections).
 [Preview and apply changed bindings offline](docs/grant-storage.md#publish-a-change)
 before restarting the portal, including [final detach](docs/grant-storage.md#disable-the-last-interactive-portal).
 Interactive replicas [clean both stores while idle](docs/grant-storage.md#idle-cleanup).

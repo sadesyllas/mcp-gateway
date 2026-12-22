@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15b — User-managed named connections.
-- **Next action:** Fix and verify [R77–R81](REVIEW.md#m15b--user-managed-named-connections). Pause before M15c.
+- **Next action:** Verify walkthrough cancellation, management and switching to a new name. Pause before M15c.
 - **Blocker:** None.
-- **Verification:** Populated upgrade, lock isolation and walkthrough checks outstanding.
+- **Verification:** Populated upgrade, lock isolation and transition source comparisons passed. Full rerun pending.
 
 ## Tracking
 

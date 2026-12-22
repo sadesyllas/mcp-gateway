@@ -41,6 +41,16 @@ renew volumes or run new-project on a retained project.** Do each step
 separately. Stop on failure or uncertainty. Keep production domains
 configured independently in the host, with their own routing and TLS.
 
+This transition is for installations on the named-grant **Retention**
+schema, before `UserChoices`. For earlier schemas, finish the required
+[storage cutover](grant-storage.md#named-connection-cutover) and
+[retention upgrade](grant-storage.md#mapping-changes) on the original
+graph with the former-address host at `b48bf8e` before proceeding.
+Already on both new addresses? Skip to [upgrade storage](#upgrade-storage-after-the-address-transition).
+If a former-address primary already has `UserChoices` or later changes,
+neither historical pin below can run against it. Stop and prepare a
+compatible address migration for that schema. Never downgrade a primary.
+
 ### Prepare a compatible rollback
 
 Before switching, retain the original graph, profile inventory, TLS,
@@ -49,17 +59,22 @@ host for those addresses. Never downgrade to `93a95ff` or earlier
 binaries once the new cookies have been issued. They hide live sessions
 from [sign-out](rename.md#rollback-compatibility).
 
-For this transition, `b48bf8e` is a source revision on this branch,
-not a published image. Its production host source and build inputs match
-the cutover host. Its launcher, controlled provider and examples still
-use the former addresses. From the repository root, prepare an isolated
-local copy outside all mounts and warm both builds before changing a
-retained project. No remote or previous revision is needed for fresh setups.
+The address transition uses `186c91e`. Its rollback uses `b48bf8e`,
+whose launcher, controlled provider and examples still use the former
+addresses. Both are source revisions on this branch with identical host
+source and build inputs. From the current repository root, prepare isolated
+copies outside all mounts. Fresh setups need neither historical revision.
 
 ```zsh
 umask 077
+current="$(git rev-parse --show-toplevel)" || exit 1
+transition=186c91e9e1774946ca69211e249ccf39047d264d
 pin=b48bf8e1c4e476b2a43d6168b25f95146ab6db54
-git diff --exit-code "$pin" -- src Dockerfile global.json Directory.Build.props Directory.Packages.props
+git diff --exit-code "$pin" "$transition" -- src Dockerfile global.json Directory.Build.props Directory.Packages.props || exit 1
+cutover="$(mktemp -d "$HOME/mcpgateway-cutover.XXXXXX")" || exit 1
+git clone --no-hardlinks --no-checkout . "$cutover" || exit 1
+git -C "$cutover" checkout --detach "$transition" || exit 1
+test "$(git -C "$cutover" rev-parse HEAD)" = "$transition" || exit 1
 rollback="$(mktemp -d "$HOME/mcpgateway-rollback.XXXXXX")" || exit 1
 git clone --no-hardlinks --no-checkout . "$rollback"
 git -C "$rollback" checkout --detach "$pin"
@@ -68,7 +83,13 @@ docker --context colima build --target portal -t mcpgateway-rollback:b48bf8e "$r
 docker --context colima build --target controlled -t mcpgateway-rollback-controlled:b48bf8e "$rollback"
 ```
 
-Keep that exact tree, dependencies and build cache available. The local
+Record the absolute paths to `current`, `cutover` and `rollback` in
+each shell. **Use `cd "$cutover"` in both shells for all address steps
+below**, including drain, validation, publication, startup and integration,
+except where rollback explicitly calls for `"$rollback"`. Keep using
+these instructions from the current guide.
+
+Keep both exact trees, dependencies and build cache available. The local
 launchers rebuild from the selected tree. Use the controlled target only
 for the synthetic project. Stop if the comparison differs, the revision
 is unavailable or your installation has later schema or protection
@@ -110,7 +131,12 @@ volume requires investigation before proceeding. Never guess which to keep.
 project="$(cat "$profile/project")" || exit 1
 docker --context colima ps -a --filter "label=com.docker.compose.project=$project"
 docker --context colima inspect -f '{{range .Mounts}}{{println .Type .Name .Source .Destination}}{{end}}' "$project-postgres-1" "$project-portal-1"
+docker --context colima exec -i "$project-postgres-1" psql -XAt -U postgres -v ON_ERROR_STOP=1 \
+  -c 'SELECT max("MigrationId") FROM backend_auth."__EFMigrationsHistory"'
 ```
+
+Require `20261220123622_Retention` before the address transition.
+If the history differs or cannot be verified, stop before running a pinned host.
 
 Run the matching drain for each existing stack. Skip absent stacks.
 Keep PostgreSQL running. For a separate controlled root, use a clean shell
@@ -336,6 +362,10 @@ on unchanged bindings. Require a [supervised list and read-only call](cloudflare
 before claiming live verification. Retire obsolete redirects only after
 checking every dependent deployment and the rollback plan.
 
+Finish this stage before [upgrading storage](#upgrade-storage-after-the-address-transition).
+Use the following reversal procedure only while **both** historical
+hosts are still compatible with the target database.
+
 ### Revert the graph without downgrading the host
 
 On interruption, leave ingress closed. Restore missing files from matching
@@ -396,7 +426,7 @@ Repeat the [primary check](#publish-each-retained-project) for each
 project. Only after every check passes, repeat [startup](#start-one-tunnel-at-a-time)
 from `"$rollback"` with the original mounts and names. Skip absent
 projects. For a controlled project run the `up` and smoke commands there,
-then use the **current checkout** for `MCPGATEWAY_HOME_DIR="$controlled" scripts/local_https.py drain --controlled`
+then use **`"$cutover"`** for `MCPGATEWAY_HOME_DIR="$controlled" scripts/local_https.py drain --controlled`
 if switching to private. For private, verify the mounted TLS pair against
 the original backup instead of comparing it with the new leaf. Start
 `scripts/local_https.py up --deployment` from `"$rollback"`. Reinstall
@@ -406,6 +436,33 @@ using their restored names. Verify [logout on unchanged
 portals](rename.md#rollback-compatibility). Require fresh authorization
 for changed bindings. Check that obsolete tokens and handoffs stay invalid
 after rollback, even when the previous address is reachable again.
+
+### Upgrade storage after the address transition
+
+For each retained project separately, keep the complete published graph,
+paths, project ID, primary, TLS and protection keys from the working
+new-address deployment. Close ingress, stop the relay and drain all
+writers using the installed launcher. Fence both historical trees before
+starting the current host. From this point, **never run either historical
+host or its maintenance commands against the upgraded primary**.
+
+Return to the current source root (`cd "$current"` after an address
+transition). Repeat the [primary check](#publish-each-retained-project)
+and [start one tunnel at a time](#start-one-tunnel-at-a-time) with this
+source, the same mounted graph and no other replicas. The first startup
+applies [UserChoices](grant-storage.md#upgrade-for-user-managed-connections).
+Before reopening ingress, verify readiness, unchanged mounts and a single
+`t` from the following check on the recorded project.
+
+```zsh
+docker --context colima exec -i "$project-postgres-1" psql -XAt -U postgres -v ON_ERROR_STOP=1 \
+  -c "SELECT EXISTS (SELECT FROM backend_auth.\"__EFMigrationsHistory\" WHERE \"MigrationId\" = '20261221184542_UserChoices')"
+```
+
+Verify existing approvals and tool visibility before any further changes.
+For later graph changes or reversals use [offline publication](grant-storage.md#publish-a-change)
+with compatible current binaries. Old approvals cannot be restored by
+reintroducing a mapping.
 
 ## Test without changing Mac trust or DNS
 

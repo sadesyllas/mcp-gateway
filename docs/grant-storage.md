@@ -493,6 +493,11 @@ python3 tests/https/deployment_smoke.py
 
 ## Upgrade for user-managed connections
 
+Local HTTPS installations still using former addresses must first finish
+the [pinned address transition](local-https.md#prepare-a-compatible-rollback).
+Then [upgrade storage](local-https.md#upgrade-storage-after-the-address-transition)
+on the graph published at the new addresses.
+
 Drain and fence older binaries first. Start one isolated current replica with
 the **original complete graph** to apply `20261221184542_UserChoices` in
 `backend_auth`. Verify readiness and the migration history before changing
