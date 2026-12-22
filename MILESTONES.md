@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15d — Optional HTTP hooks for tool calls.
-- **Next action:** Have spec-exec implement and test M15d.
+- **Next action:** Finish the unfiltered Linux Release and packaged checks for M15d.
 - **Blocker:** None.
-- **Verification:** M15c passed independent review at `8d63e03`. Checked 614/614 Linux tests and packaged deployment evidence. Independent Release build, configuration checks, OpenShift rendering and offline Chrome walkthroughs passed. [R83–R85 resolved](REVIEW.md#m15c--direct-application-names-access-review-and-safe-redeployment).
+- **Verification:** Controlled TLS hook, continuation and publication tests passed. Full verification in progress.
 
 ## Tracking
 

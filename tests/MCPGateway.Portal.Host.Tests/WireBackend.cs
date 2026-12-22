@@ -1,9 +1,12 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http;
@@ -19,7 +22,7 @@ internal sealed class WireBackend : IAsyncDisposable
 {
     internal sealed record Message(string Host, string Path, Dictionary<string, string> Headers, JsonNode Body)
     {
-        internal string Method => (string)Body["method"]!;
+        internal string Method => (string?)Body["method"] ?? "hook";
     }
 
     private readonly WebApplication server;
@@ -27,7 +30,7 @@ internal sealed class WireBackend : IAsyncDisposable
     internal IEnumerable<Message> Calls => Messages.Where(m => m.Method == "tools/call");
     internal int Status { get; set; }
     internal string FailOn { get; set; } = "tools/call";
-    internal bool Legacy { get; init; }
+    internal bool Legacy { get; set; }
     internal Func<Message, CancellationToken, Task<string>>? Page { get; set; }
     internal bool EventStream { get; set; }
     internal Func<Message, int, string?>? Reply { get; set; }
@@ -44,12 +47,23 @@ internal sealed class WireBackend : IAsyncDisposable
          {"name":"new","inputSchema":{"type":"object"}}]
         """;
 
-    internal WireBackend()
+    private readonly X509Certificate2? pin;
+    internal IEnumerable<Message> Hooks => Messages.Where(m => m.Method == "hook");
+
+    internal WireBackend(bool https = false)
     {
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
+        if (https)
+        {
+            using var key = ECDsa.Create();
+            var cert = new CertificateRequest("CN=localhost", key, HashAlgorithmName.SHA256);
+            pin = cert.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddHours(1));
+            builder.WebHost.ConfigureKestrel(o => o.Listen(IPAddress.Loopback, 0, l => l.UseHttps(pin)));
+        }
         server = builder.Build();
-        server.Urls.Add("http://127.0.0.1:0");
+        if (!https)
+            server.Urls.Add("http://127.0.0.1:0");
         server.Run(Respond);
     }
 
@@ -62,12 +76,22 @@ internal sealed class WireBackend : IAsyncDisposable
 
     internal void Attach(WebApplication portal, string id = "search")
     {
+        AttachHandler(portal, "Backend:" + id);
+        if (pin != null)
+            AttachHandler(portal, "Hooks:" + id);
+    }
+
+    private void AttachHandler(WebApplication portal, string name)
+    {
         var address = new Uri(Assert.Single(server.Urls));
-        var options = portal.Services.GetRequiredService<IOptionsMonitor<HttpClientFactoryOptions>>().Get("Backend:" + id);
+        var options = portal.Services.GetRequiredService<IOptionsMonitor<HttpClientFactoryOptions>>().Get(name);
         options.HttpMessageHandlerBuilderActions.Add(builder =>
         {
             var sockets = Assert.IsType<SocketsHttpHandler>(builder.PrimaryHandler);
+            Assert.NotNull(sockets.ConnectCallback);
             sockets.ConnectCallback = null;
+            if (pin != null)
+                sockets.SslOptions.RemoteCertificateValidationCallback = (_, peer, _, _) => pin.Equals(peer);
             builder.AdditionalHandlers.Add(new Loopback(address));
         });
     }
@@ -89,6 +113,8 @@ internal sealed class WireBackend : IAsyncDisposable
         var body = await JsonNode.ParseAsync(request.Body, cancellationToken: ct);
         var message = new Message(request.Host.Value!, request.Path + request.QueryString,
             request.Headers.ToDictionary(h => h.Key, h => h.Value.ToString(), StringComparer.OrdinalIgnoreCase), body!);
+        if (pin != null && (!request.IsHttps || request.Method != "POST" || !request.HasJsonContentType()))
+            throw new InvalidDataException();
         Messages.Enqueue(message);
         http.Response.Headers.SetCookie = "session=seeded-backend-cookie";
         if (message.Method == "tools/call")
@@ -102,6 +128,12 @@ internal sealed class WireBackend : IAsyncDisposable
         }
         if (Intercept != null && await Intercept(message, http, Calls.Count()))
             return;
+        if (message.Method == "hook")
+        {
+            http.Response.ContentType = "application/json";
+            await http.Response.WriteAsync("""{"success":true}""", ct);
+            return;
+        }
         if (message.Method == FailOn && Status != 0)
         {
             http.Response.StatusCode = Status;
@@ -217,5 +249,9 @@ internal sealed class WireBackend : IAsyncDisposable
         return JsonNode.Parse(raw.StartsWith('{') ? raw : raw.Split('\n').Single(line => line.StartsWith("data:"))[5..])!;
     }
 
-    public ValueTask DisposeAsync() => server.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        await server.DisposeAsync();
+        pin?.Dispose();
+    }
 }
