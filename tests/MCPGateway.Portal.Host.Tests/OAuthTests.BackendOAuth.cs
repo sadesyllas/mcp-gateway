@@ -30,8 +30,11 @@ public sealed partial class OAuthTests
         internal bool Cloudflare { get; init; }
         internal bool Offline { get; init; }
         internal string Access { get; set; } = "seeded-independent-access";
-        internal string Endpoint => Cloudflare ? CloudflareIssuer + "/mcp" : BackendResource;
-        internal string ConsentScopes => Cloudflare ? "user:read account:read" + (Offline ? " offline_access" : "") : "issues.read";
+        internal bool Alternate { get; set; }
+        internal string ExpectedSecret { get; set; } = "seeded-secret";
+        internal const string AlternateResource = "https://tickets.example.org/v2/mcp";
+        internal string Endpoint => Alternate ? AlternateResource : Cloudflare ? CloudflareIssuer + "/mcp" : BackendResource;
+        internal string ConsentScopes => Alternate ? "tickets.read" : Cloudflare ? "user:read account:read" + (Offline ? " offline_access" : "") : "issues.read";
         internal string IssuerPath { get; set; } = "";
         private string Authority => Cloudflare ? CloudflareIssuer + IssuerPath : BackendIssuer;
         private string Authorization => Cloudflare ? CloudflareIssuer + "/authorize" : BackendAuthorize;
@@ -104,13 +107,14 @@ public sealed partial class OAuthTests
             switch (request.RequestUri!.AbsoluteUri)
             {
                 case CloudflareIssuer + "/.well-known/oauth-protected-resource/mcp" when Cloudflare:
-                case "https://search.example.org/.well-known/oauth-protected-resource/v2/mcp" when !Cloudflare:
+                case "https://search.example.org/.well-known/oauth-protected-resource/v2/mcp" when !Cloudflare && !Alternate:
+                case "https://tickets.example.org/.well-known/oauth-protected-resource/v2/mcp" when Alternate:
                     Assert.Equal(HttpMethod.Get, request.Method);
                     return Reply(new
                     {
                         resource = Fault == "resource" ? Resource : Endpoint,
                         authorization_servers = Fault == "multiple" ? new[] { Authority, Authority + "/another" } : [Authority],
-                        scopes_supported = Cloudflare ? new[] { "user:read", "account:read" } : ["issues.read"]
+                        scopes_supported = Cloudflare ? new[] { "user:read", "account:read" } : [ConsentScopes]
                     });
                 case CloudflareIssuer + "/.well-known/oauth-authorization-server/tenant" when Cloudflare && IssuerPath == "/tenant":
                 case CloudflareIssuer + "/.well-known/oauth-authorization-server" when Cloudflare && IssuerPath == "":
@@ -179,7 +183,7 @@ public sealed partial class OAuthTests
                     if (Method != "client_secret_basic")
                         Assert.Equal(ClientId, form["client_id"].ToString());
                     if (Method == "client_secret_post")
-                        Assert.Equal("seeded-secret", form["client_secret"].ToString());
+                        Assert.Equal(ExpectedSecret, form["client_secret"].ToString());
                     Assert.Equal(Endpoint, form["resource"].ToString());
                     if (form["grant_type"] == "refresh_token")
                     {

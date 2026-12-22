@@ -381,7 +381,10 @@ Credential files contain printable ASCII with at most one final line ending.
 A confidential pre-registered OAuth client or Entra proxy uses exactly one
 of `clientSecretFile` and `clientSecretEnv`. Use a bare mounted filename or
 the name of a provisioned process variable respectively. Missing inputs fail
-closed. Keep values out of commands and logs. Restart to rotate them.
+closed. Keep values out of commands and logs. Restart to rotate fixed headers.
+For a provider client secret rotation, [publish offline](grant-storage.md#publish-a-change)
+before restarting, even if the public graph fingerprint is unchanged.
+Every backend using that registration must reconnect.
 Dynamic registration takes no client credentials.
 
 A fixed credential gives every authorized caller access as the same service
