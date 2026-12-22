@@ -36,7 +36,7 @@ public static class DatabaseMaintenance
             !preview && acknowledgement != receipt)
             throw new InvalidOperationException("Unverified database or stale publication.");
         var now = await db.NowAsync(TimeProvider.System, ct);
-        await target.PlanAsync(db, current, ct, (ring, now));
+        await target.PlanAsync(db, current, ct);
         if (!preview)
         {
             // The marker commits before any mutation. A crash leaves startup closed,

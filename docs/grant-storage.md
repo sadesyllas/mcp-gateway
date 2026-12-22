@@ -8,7 +8,8 @@ alone does not enable provider sign-in.
 
 ## Provision and migrate
 
-Use one dedicated database on a writable PostgreSQL primary. Keep application
+Start the [first v1 installation](configuration.md#first-installation-and-redeployment)
+with an empty, dedicated database on a writable PostgreSQL primary. Keep application
 and primary clocks synchronized. In deployment require authenticated TLS
 (`SSL Mode=VerifyFull` with the primary's DNS name and trusted CA), restrict
 network and database access to the portal and administrators, and encrypt
@@ -26,6 +27,10 @@ Readiness checks the required tables. Inspect migration failures and
 dependency telemetry before reopening traffic.
 
 ### Registration cutover
+
+**Historical storage migrations.** This section and the named connection
+cutover below describe earlier schemas on compatible releases. Neither
+provides an upgrade path to v1. For a v1 graph, see [Mapping changes](#mapping-changes).
 
 Before upgrading from portal-specific provider callbacks, close ingress,
 drain all writers and fence old binaries. Start one new replica with the
@@ -98,14 +103,6 @@ an edit outside these bindings, such as a retention interval adjustment,
 can start normally. Ordinary startup refuses a different binding set.
 Validation only inspects the mounted files.
 
-For an upgrade from named storage, drain first. Start one isolated replica
-with the **original complete configuration**, keys and primary before making
-changes. Check readiness and the two retention migrations
-(`20261220123621_Retention` in the default history and
-`20261220123622_Retention` in `backend_auth`). Older portal-bound stores
-require the [named connection cutover](#named-connection-cutover) first.
-Use only binaries that enforce the new publication checks afterwards.
-
 The database stores opaque revisions for portals, clients, assignments,
 shared connection slots and provider registrations. Changing the ordered
 wizard, its trust or clients retires pending browser work. A prefix, tool
@@ -119,34 +116,6 @@ Other clients and portals can still use their continuously assigned grants.
 After the final assignment of a given backend and name is removed, all its
 owners must reconnect. Restoring an old configuration allocates fresh
 revisions for retired bindings. It cannot restore access.
-
-### Switch to derived prefixes
-
-Publish offline when moving from one configured prefix per selectable
-mapping to derived prefixes, even when the JSON change looks equivalent.
-The cutover retires pending wizard work on those portals. Keep the same
-ingress trust and compare the complete bindings, including each client's
-policy and effective tool list. For a backend with code `issue`, consider
-the following cases.
-
-| Old prefix | Saved connection | New prefix | Effect with otherwise equivalent bindings |
-| --- | --- | --- | --- |
-| `issue` | `default` | `issue` | The selection and approvals stay in place. |
-| `work_issue` | `work` | `work_issue` | The selection and approvals stay in place, including when the old prefix was an explicit override. |
-| `issue` | `work` | `work_issue` | The selection stays in place. Each client needs fresh consent and old continuation handles cannot resume. |
-
-Only a matching previous binding can preserve access. If the previous
-override cannot be matched to the backend code or a saved eligible
-selection, expect to select and approve again. If two old choices for
-one user on the same portal would expose the same prefix ignoring case,
-only a unique unchanged choice stays selected. Otherwise both selections
-and their approvals end. The gateway never chooses a replacement account.
-Reachable compatible grants keep their original deadlines.
-
-Compare `removedSelections`, `removedPermissions` and `retiredGrants` in
-the preview before applying. Check lists and calls for each affected client
-after publication. Keep old and new hosts separate. Publish a rollback as
-another change with compatible binaries. It cannot revive retired access.
 
 ### Publish a change
 
@@ -556,35 +525,18 @@ python3 tests/https/smoke.py
 python3 tests/https/deployment_smoke.py
 ```
 
-## Upgrade for user-managed connections
+<a id="upgrade-for-user-managed-connections"></a>
+<a id="switch-to-derived-prefixes"></a>
 
-Local HTTPS installations still using former addresses must first finish
-the [pinned address transition](local-https.md#prepare-a-compatible-rollback).
-Then [upgrade storage](local-https.md#upgrade-storage-after-the-address-transition)
-on the graph published at the new addresses.
+## Publish changes to user-managed connections
 
-Drain and fence older binaries first. If your graph predates the new layout,
-perform this storage upgrade with the original graph at `8711cea` before
-[reauthoring](configuration.md#reauthor-an-existing-graph). Start one isolated
-replica of the compatible host with the **original complete graph** to apply `20261221184542_UserChoices` in
-`backend_auth`. Verify readiness and the migration history before changing
-any mappings. The additive migration preserves fixed approvals. The first
-startup records the configured fixed names alongside their assignment
-hashes. These administrator names are visible to database administrators.
-An older grant has no owner directory. When publishing a change, the
-adapter retains a configured-name hint for that grant until replacement
-or expiry. This lets its owner locate a retained account after the last
-fixed mapping disappears. Keep the existing precautions for ambiguous
-legacy grants. Never use a user's choice of name as proof of ownership.
-
-If interrupted, keep ingress closed. Resolve the cause and retry the
-same startup with the unchanged graph and protection keys. A failed
-migration rolls back its schema changes. If migration completed before
-interruption, the startup can still finish registering fixed names.
-The [populated upgrade test](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.ChoiceUpgrade.cs)
-checks that the earlier record shape, approvals, tool filters and
-deadlines survive this procedure. It also checks that changing a fixed
-assignment to a selectable one requires fresh consent for that mapping.
+A fresh v1 installation applies `20261221184542_UserChoices` in
+`backend_auth` during startup. The [migration test](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.ChoiceUpgrade.cs)
+checks schema interruption and recovery independently of graph publication.
+The [selection tests](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.Choices.cs)
+check that equivalent v1 mappings retain selections, approvals and original
+deadlines. Changing a backend code changes the derived tool names. Verify
+that stale names no longer dispatch, even after rolling back the code.
 
 Follow [offline publication](#publish-a-change) to change a selection
 policy, reserved names, creation limit or mapping. An eligibility change

@@ -45,7 +45,7 @@ redirect shown above and that the private service files already exist.
 Use a fresh shell in the checkout, or continue in the same shell after
 the temporary TLS setup. The commands below assume the default private
 paths. Only configuration is copied. The deployment mounts the existing
-secrets read-only. Use a [reauthored profile](configuration.md#reauthor-an-existing-graph)
+secrets read-only. Use a [v1 profile](configuration.md#first-installation-and-redeployment)
 with the current addresses and layout.
 
 ```zsh
@@ -227,11 +227,9 @@ installation. Never print private configuration or certificate material.
 
 ### Resume a staged trial
 
-Use this only for projects **already migrated** to the new names and
-matching leaf. For an older isolated root such as `~/.mcpgateway-https`,
-leave it intact and use a fresh temporary installation above, or follow
-[the retained cutover](local-https.md#change-the-local-addresses)
-with that root selected. Never reuse old registrations as evidence.
+Resume only a v1 project with the current names and matching leaf.
+Leave any earlier installation intact and use a fresh temporary profile
+for a new trial. Never reuse old registrations as evidence.
 
 The two-name leaf lasts 30 days. Stopping the controlled project leaves
 its files available for reuse. If a separate installation and two private

@@ -459,6 +459,90 @@ public sealed partial class OAuthTests
         Assert.Contains("west.example.org", await page.InnerTextAsync("main"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ChoicePublicationRetainsEquivalentSelectionsAndRejectsRenamedToolsAfterRollback(bool allNames)
+    {
+        var bearer = await Redeem(first, await Code());
+        SharedGraph();
+        const string portal = "cloudflare-mcp";
+        MapSearch(allNames
+            ? """[{"name":"alpha","connection":{"mode":"selectable","id":"workspace","allNames":true,"allowCreate":true}}]"""
+            : """[{"name":"alpha","connection":{"mode":"selectable","id":"workspace","names":["work"],"allowCreate":true}}]""");
+        graph.Edit("backends/alpha", b => b["maxUserConnections"] = 2);
+        var user = SearchCaller();
+        var other = user with { Identity = user.Identity with { ObjectId = Guid.NewGuid() } };
+        Task<ConnectionChoices> Current(IGrantStore store, CallerContext caller) =>
+            store.ChoicesAsync(portal, "alpha", caller, ":workspace", Ct);
+        GrantSnapshot live;
+        ConnectionChoices.Preference selected;
+        await using (var app = await StartAsync(graph, provider))
+        {
+            var store = app.Services.GetRequiredService<IGrantStore>();
+            await Replace(store.Open(portal, "alpha", user, "work", (await Current(store, user)).Current with { Creating = true }));
+            selected = (await Current(store, user)).Current;
+            live = (await store.Open(portal, "alpha", user, "work", selected).ReadAsync(Ct))!;
+            Assert.True(live.Approved);
+            if (allNames)
+            {
+                await Replace(store.Open("west", "alpha", other));
+                var original = store.Open(portal, "alpha", other, "default", (await Current(store, other)).Current);
+                Assert.True(await original.ApproveAsync((await original.InspectAsync(Ct))!.Grant!.Generation, Ct));
+            }
+        }
+        graph.Edit("backends/alpha", backend =>
+        {
+            graph.Write("auth/shared", backend["auth"]!.DeepClone().AsObject());
+            backend["auth"] = "shared";
+        });
+        var config = graph.Load();
+        var preview = await Program.MaintainDatabaseAsync(config, graph.Secrets, config.Fingerprint, null, Ct);
+        var changes = await PublishAsync(graph);
+        foreach (var counts in new[] { preview.Counts, changes })
+        {
+            Assert.Equal(0, counts["removedSelections"]);
+            Assert.Equal(0, counts["removedPermissions"]);
+            Assert.Equal(0, counts["retiredGrants"]);
+        }
+
+        await using var target = new WireBackend();
+        await target.StartAsync();
+        await using (var app = await StartAsync(graph, provider))
+        {
+            var store = app.Services.GetRequiredService<IGrantStore>();
+            var current = (await Current(store, user)).Current;
+            Assert.Equal(("work", selected.Stamp), (current.Name, current.Stamp));
+            var work = (await store.Open(portal, "alpha", user, "work", current).ReadAsync(Ct))!;
+            Assert.Equal((live.Approval, live.Generation, live.StoredUntil, live.Deadline),
+                (work.Approval, work.Generation, work.StoredUntil, work.Deadline));
+            if (allNames)
+            {
+                var retained = (await Current(store, other)).Current;
+                Assert.Equal("default", retained.Name);
+                Assert.True((await store.Open(portal, "alpha", other, "default", retained).ReadAsync(Ct))!.Approved);
+                Assert.True((await store.Open("west", "alpha", other).ReadAsync(Ct))!.Approved);
+            }
+            target.Attach(app, "alpha");
+            using var http = Http(app);
+            var tools = (await WireBackend.SendAsync(http, bearer))["result"]!["tools"]!.AsArray();
+            Assert.Equal("work_a__search", (string)Assert.Single(tools)!["name"]!);
+            Assert.NotNull((await Call(http, bearer, name: "work_a__search"))["result"]);
+            Assert.Single(target.Calls);
+        }
+
+        foreach (var code in new[] { "renamed", "a" })
+        {
+            graph.Edit("backends/alpha", b => b["code"] = code);
+            await using var app = await StartAsync(graph, provider);
+            target.Attach(app, "alpha");
+            using var http = Http(app);
+            Assert.Empty((await WireBackend.SendAsync(http, bearer))["result"]!["tools"]!.AsArray());
+            Assert.NotNull((await Call(http, bearer, name: "work_a__search"))["error"]);
+            Assert.Single(target.Calls);
+        }
+    }
+
     [Fact]
     public async Task ChoicePublicationRetiresOnlyUnreachableGrantsAndNeverRestoresAuthority()
     {

@@ -1,27 +1,13 @@
 # MCPGateway
 
-**Configuration changed.** The [version 1 file layout](docs/configuration.md#file-layout)
-replaces the unreleased format. Only `defaults.json` carries a version.
-The host rejects old and mixed files. [Reauthor private graphs](docs/configuration.md#reauthor-an-existing-graph)
-separately after completing applicable historical transitions.
+**First installation.** Use the [version 1 file layout](docs/configuration.md#file-layout).
+Only `defaults.json` carries a version. The host rejects old and mixed files.
+Start interactive deployments with an empty, dedicated PostgreSQL database.
+There is no upgrade path from the unreleased format or its published state.
 
-**Existing local HTTPS installation?** If using former addresses, complete
-the [local address cutover](docs/local-https.md#change-the-local-addresses)
-at its pinned transition revision first. Once on the new addresses, use
-the compatible revision for the [storage upgrade](docs/local-https.md#upgrade-storage-after-the-address-transition)
-with the unchanged graph. Preserve project IDs, volumes, keys and credentials.
-Sign in again on changed bindings.
-
-Upgrading from MCPKoskino? Follow the [rename guide](docs/rename.md)
-before startup to preserve the existing profile, PostgreSQL volume and sessions.
-**Upgrading any interactive deployment from portal-bound grants requires an
-[offline migration](docs/grant-storage.md#named-connection-cutover).**
-Users must reconnect and grant access again.
-For existing named storage, [upgrade with the original complete graph](docs/grant-storage.md#upgrade-for-user-managed-connections).
-[Preview and apply changed bindings offline](docs/grant-storage.md#publish-a-change)
+For [later v1 deployments](docs/configuration.md#first-installation-and-redeployment),
+keep the same primary and protection keys. [Preview and apply changed bindings offline](docs/grant-storage.md#publish-a-change)
 before restarting the portal, including [final detach](docs/grant-storage.md#disable-the-last-interactive-portal).
-When [switching to derived prefixes](docs/grant-storage.md#switch-to-derived-prefixes),
-check the preview for lost selections and approvals even if the public tool names look unchanged.
 Interactive replicas [clean both stores while idle](docs/grant-storage.md#idle-cleanup).
 
 **Ingress warning.** If all host sources omit [`TrustedProxies`](docs/configuration.md#ingress),
@@ -113,9 +99,8 @@ metrics and configure safe ingress logging.
 
 For an interactive empty catalog at `https://cloudflare-mcp.mcpgateway.test/mcp`,
 use the [local HTTPS setup on Colima](docs/local-https.md). Its proxy Web
-redirect is `https://auth.mcpgateway.test/signin-entra`. Follow the
-[upgrade steps](docs/local-https.md#change-the-local-addresses)
-before reusing a single-name certificate. For multiple interactive portals,
+redirect is `https://auth.mcpgateway.test/signin-entra`. Use a certificate
+covering both names. For multiple interactive portals,
 configure a [shared Entra return](docs/interactive.md#shared-entra-return)
 in `defaults.json`. The same origin serves [backend OAuth returns](docs/interactive.md#shared-backend-return).
 Run `--validate` for the common path and, with an explicit issuer, the exact
@@ -123,12 +108,11 @@ fallback. With an implicit issuer, determine the fallback after discovery
 using the [verified issuer](docs/interactive.md#shared-backend-return).
 Portals share compatible provider registrations. For the same Entra user,
 a backend ID and connection name select one retained OAuth grant across
-portals. Each portal keeps its own issuer, clients, sessions and approvals. Before upgrading from
-portal-specific callbacks, follow the [registration cutover](docs/grant-storage.md#registration-cutover).
+portals. Each portal keeps its own issuer, clients, sessions and approvals.
 Follow the [offline cutover](docs/grant-storage.md#disable-the-last-interactive-portal)
 before disabling the last interactive portal.
 The [private environment](docs/local-https.md#private-local-environment) guide
-covers migration and hidden credential prompts. For [OpenShift deployment](docs/deployment.md#openshift), render the versioned
+covers setup and hidden credential prompts. For [OpenShift deployment](docs/deployment.md#openshift), render the versioned
 ConfigMap, Vault references, restricted Deployment and separate TLS Routes.
 Read the [offline upgrade and rotation procedure](docs/deployment.md#change-a-deployment)
 before switching writers or credentials.
@@ -150,7 +134,7 @@ before changing mappings or registrations.
 ## Choose a saved account
 
 Administrators can [enable named choices](docs/configuration.md#selectable-connections)
-on individual OAuth mappings after the [storage upgrade](docs/grant-storage.md#upgrade-for-user-managed-connections).
+on individual OAuth mappings.
 Fixed mappings keep their current behavior. During [client authorization](docs/interactive.md#choose-a-named-connection),
 review a saved account or, when allowed, enter a new name and sign in
 independently. A switch changes one mapping for your clients on this portal.

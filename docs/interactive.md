@@ -162,8 +162,8 @@ deadline, restart sign-in. A consumed handoff cannot be used again.
 After an upgrade, restart any pending backend login whose protected state
 predates this deadline check.
 Use one browser throughout. Incompatible or lost registrations require a
-fresh connection. Follow the [cutover](grant-storage.md#registration-cutover)
-before replacing an installation with portal-specific redirects.
+fresh connection. [Verify affected registrations](deployment.md#verify-access-after-a-change)
+before changing a provider return.
 
 ## MCP client contract
 
@@ -555,5 +555,5 @@ tools, open Connections, select the application and choose **Review access**.
 To replace a saved account on every portal, review its selected name and
 open **Manage connection**. Global replacement and **Disconnect everywhere**
 affect every approval on that named connection. A mapping switch never
-replaces that account. The [storage guide](grant-storage.md#upgrade-for-user-managed-connections)
+replaces that account. The [storage guide](grant-storage.md#publish-changes-to-user-managed-connections)
 explains expiry, policy changes and recovery.

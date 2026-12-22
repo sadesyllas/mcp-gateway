@@ -235,39 +235,25 @@ adds no constraint. An empty one hides everything. The original tool name
 must match both allowlists and neither denylist. Use `["*"]` to explicitly
 allow all at a given level. Keep the narrowest useful permissions.
 
-## Reauthor an existing graph
+## First installation and redeployment
 
-The previous layout also used version 1. Its repeated IDs, string mappings,
-inline policies and old settings are incompatible. There is no automatic
-conversion. Keep a protected copy of the complete working graph, key
-material and database. Finish any [rename](rename.md), [address](local-https.md#change-the-local-addresses)
-and [storage](grant-storage.md#upgrade-for-user-managed-connections) transitions
-on their compatible binaries before changing the layout.
+Start with a new [v1 graph](#file-layout) and [validate the complete deployment](#validate-a-deployment)
+with its intended host settings and read-only mounts. Check the effective
+[ingress trust](#ingress), callbacks, [tool prefixes](#portal-mappings)
+and all consumers of shared references. The earlier layout also used
+version 1. Its repeated IDs, string mappings, inline policies and old
+settings are incompatible. The host rejects old and mixed files.
 
-1. Work outside the checkout in a fresh directory. Compare every effective
-   binding with the original. Preserve portal and backend IDs, exact origins,
-   caller lists, audiences, proxy and client IDs, redirect URIs, fixed
-   names, selectable IDs, provider endpoints and credentials. Use the
-   original policy ID for the first rule file. Give additional rules their
-   own names and preserve their order.
-2. Move host settings out of defaults. To preserve the previous no-trust
-   default, explicitly set `TrustedProxies` to `[]`. Omitting it everywhere
-   now trusts every immediate peer. Use identical ingress settings during
-   validation, publication and startup. Split registration, policy and
-   client files. Keep only the version in the defaults file if no shared
-   overrides are needed. Translate previous all-tool access to `["*"]`.
-   Inspect every [derived prefix](grant-storage.md#switch-to-derived-prefixes)
-   and callback, including prefixes for saved selections. Remove duplicated IDs and
-   replace explicit prefixes and string entries with mapping objects.
-   Never assume two grants are equivalent just because the filenames match.
-3. Validate the complete graph and read-only mounts offline. Compare every
-   consumer of shared references, including newly enabled interactions.
-   A changed or unrepresentable previous binding requires a planned cutover.
-   Drain replicas, preserve protective keys and [publish changes](grant-storage.md#publish-a-change)
-   before reopening traffic. Preview effects on approvals, active sessions and
-   pending actions. Recheck client-specific listing and calls. Roll back by
-   publishing an equivalent earlier **version 1** graph with compatible
-   binaries. Retired bindings stay retired.
+For an interactive installation, provision an empty, dedicated database.
+The first startup [creates both stores](grant-storage.md#provision-and-migrate)
+and publishes the initial bindings. There is no conversion of earlier
+published mappings, selections or approvals.
+
+For later v1 deployments, keep the same primary and protection keys.
+Equivalent bindings preserve selections, client approvals and deadlines.
+For a binding change, drain the replicas, [preview and publish](grant-storage.md#publish-a-change),
+then recheck lists and calls for each affected client. Roll back by publishing
+the previous v1 graph as a new change. Retired approvals stay retired.
 
 ## Ingress
 

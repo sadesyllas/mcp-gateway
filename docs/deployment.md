@@ -1,5 +1,10 @@
 # Deliver the portal image
 
+For the [first v1 installation](configuration.md#first-installation-and-redeployment),
+use an empty, dedicated database wherever storage is required. There is no
+upgrade from an earlier graph or its published state. For an existing v1
+installation, follow [Change a deployment](#change-a-deployment).
+
 ## Docker only
 
 Use Docker with [Compose supporting `!override`](https://docs.docker.com/reference/compose-file/merge/) (tested with 5.8.1). On Colima,
@@ -211,7 +216,7 @@ return on that same host is `/signin-backend` when response `iss` is
 advertised. Otherwise use the issuer-specific suffix from `--validate`
 for the shipped explicit issuer or [compute it after discovery](interactive.md#shared-backend-return)
 if your configuration omits the issuer.
-Changing a provider return requires [registration cutover](grant-storage.md#registration-cutover).
+Changing a provider return requires [checking the registration and affected grants](#verify-access-after-a-change).
 Keep portal issuers, MCP URLs and client redirects separate. Carry the
 original paths and query through without rewriting. The dedicated host also
 needs `/entra/setup`, `/entra/challenge`, `/backend/setup` and
@@ -287,9 +292,9 @@ maintenance_job --validate
 
 Compare `Graph` to the independently validated release. A timeout does
 not prove maintenance stopped. Keep traffic closed and check for remaining
-workers. Do not retry apply blindly. With a fresh database or unchanged
-upgrade graph, start one replica for automatic migrations. For a binding
-change on an already migrated database, complete publication first.
+workers. Do not retry apply blindly. With an empty database or unchanged
+v1 bindings, start one replica for automatic migrations. For a binding
+change on an existing v1 database, complete publication first.
 
 ```sh
 oc scale deployment/mcpgateway --replicas=1
@@ -298,10 +303,8 @@ oc exec deployment/mcpgateway -- wget -qO- http://127.0.0.1:8080/health/ready
 ```
 
 Expect `MCPGateway ready`. Check the [migration histories](grant-storage.md#mapping-changes)
-and accepted generation on the designated primary. Require the
-[offline retirement query](grant-storage.md#named-connection-cutover)
-when upgrading a portal-bound database. Check unrelated sessions and key
-continuity. Verify release digest and file modes on each pod using `id`
+and accepted generation on the designated primary. On redeployment, check
+unrelated sessions and key continuity. Verify release digest and file modes on each pod using `id`
 and `stat` without reading credentials. Scale to two and confirm both are
 ready. Expose the Service and Routes behind a **closed upstream traffic
 gate**, test via restricted probes, then admit traffic.
@@ -337,7 +340,7 @@ out. Repeat on the second replica before reopening ingress.
 |---|---|
 | Unchanged restart, equivalent omitted or explicit default connection, or [application label](configuration.md#direct-application-names) only | Restart without cleanup. Even if the file fingerprint changes, authorization revisions, approvals, pending reviews and deadlines stay the same. |
 | Add or reorder mappings | Publish offline. Start discovery and review again. Unchanged approvals and selections survive. New OAuth mappings need separate consent from each direct application and proxy client. |
-| Change prefix, effective tool rules or choice eligibility | Publish offline. Relist from page one. Verify old cursors and affected continuations fail. Renew approval for changed access. An ineligible selection must clear without fallback. |
+| Change a backend code, effective tool rules or choice eligibility | Publish offline. Relist from page one. Verify old cursors and affected continuations fail. Renew approval for changed access. An ineligible selection must clear without fallback. |
 | Remove a proxy client or change the portal origin or proxy application | Publish offline. Verify affected codes and references fail and unchanged client bindings still work. Reinstating an ID must never restore retired approvals or sessions. |
 | Change a shared backend destination or incompatible provider registration | Publish offline. Check every dependent portal for loss of old credentials and approvals before reconnecting. No request should use old credentials at the new destination. |
 
@@ -401,15 +404,11 @@ psql -X -v retired=gateway_a -v successor=gateway_b -f scripts/check-cutover.sql
    database login. In local development, replace an older shared superuser
    login setup with dedicated database ownership before relying on this gate.
 
-3. For an older database, first [stage](#stage-with-traffic-closed) one
-   isolated replica with the complete original bindings, matching keys
-   and successor login. It migrates both schemas. Portal-bound ownership
-   requires [offline reconnect](grant-storage.md#named-connection-cutover),
-   even for the implicit default connection. Previous grants, approvals,
-   leases and in-flight backend work cannot be reused. Preserve unrelated
-   sessions, registration compatibility and the protected key ring. Verify
-   both histories and migration-specific checks before moving on. Drain
-   this replica again before publishing a different graph.
+3. If a v1 release needs a schema migration, first [stage](#stage-with-traffic-closed)
+   one isolated replica with the complete original bindings, matching
+   keys and successor login. Verify both histories and migration-specific
+   checks before moving on. Drain this replica again before publishing a
+   different graph.
 4. Stage new projections at zero replicas. Validate again. For any binding
    change, including proxy trust, portal removal or final detach, follow
    [offline publication](grant-storage.md#publish-a-change). Pass the

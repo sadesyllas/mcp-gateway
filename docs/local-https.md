@@ -18,8 +18,7 @@ on `auth.mcpgateway.test`. With backend assignments,
 `scripts/local_https.py validate` prints the common address and the exact
 fallback for an explicit issuer, without registering a client or contacting
 the provider. For an omitted issuer determine the fallback from the exact
-discovered issuer. Select the address matching the validated issuer metadata. Before upgrading
-an existing stack, read the [registration cutover](grant-storage.md#registration-cutover).
+discovered issuer. Select the address matching the validated issuer metadata.
 The API requests use `api://<API-app-guid>/mcp.access`. Keep the HTTPS resource
 in both the MCP authorization and token requests.
 
@@ -30,6 +29,11 @@ or live account is needed for the Compose checks.
 
 ## Select the installation
 
+For a [first v1 installation](configuration.md#first-installation-and-redeployment)
+use a fresh project and empty database. Skip the historical address
+transition and proceed to [test setup](#test-without-changing-mac-trust-or-dns)
+or the [private environment](#private-local-environment).
+
 Run `scripts/local_https.py home` to print the selected installation directory.
 Examples below show fresh paths. A sole `~/.mcpkoskino` installation stays there,
 including the older `atlassian-mcp-live/` migration source. When both roots exist,
@@ -37,6 +41,9 @@ export `MCPGATEWAY_HOME_DIR` with the intended absolute path. Read the
 [rename guide](rename.md) before upgrading. Keep the same settings for teardown.
 
 ## Change the local addresses
+
+**Historical procedure.** These steps apply only to the compatible releases
+named below. They do not transfer a project or its published state to v1.
 
 Use this procedure for the former `atlassian-mcp.mcpkoskino.test` portal,
 `auth.mcpkoskino.test` callback or a single-name leaf. It is separate from
@@ -50,7 +57,7 @@ schema, before `UserChoices`. For earlier schemas, finish the required
 [storage cutover](grant-storage.md#named-connection-cutover) and
 [retention upgrade](grant-storage.md#mapping-changes) on the original
 graph with the former-address host at `b48bf8e` before proceeding.
-Already on both new addresses? Skip to [upgrade storage](#upgrade-storage-after-the-address-transition).
+Already on both new addresses? [Stop here](#end-of-the-historical-transition).
 If a former-address primary already has `UserChoices` or later changes,
 neither historical pin below can run against it. Stop and prepare a
 compatible address migration for that schema. Never downgrade a primary.
@@ -366,7 +373,7 @@ on unchanged bindings. Require a [supervised list and read-only call](cloudflare
 before claiming live verification. Retire obsolete redirects only after
 checking every dependent deployment and the rollback plan.
 
-Finish this stage before [upgrading storage](#upgrade-storage-after-the-address-transition).
+This completes the [historical transition](#end-of-the-historical-transition).
 Use the following reversal procedure only while **both** historical
 hosts are still compatible with the target database.
 
@@ -441,35 +448,12 @@ portals](rename.md#rollback-compatibility). Require fresh authorization
 for changed bindings. Check that obsolete tokens and handoffs stay invalid
 after rollback, even when the previous address is reachable again.
 
-### Upgrade storage after the address transition
+### End of the historical transition
 
-For each retained project separately, keep the complete published graph,
-paths, project ID, primary, TLS and protection keys from the working
-new-address deployment. Close ingress, stop the relay and drain all
-writers using the installed launcher. Fence both historical trees before
-starting the current host. From this point, **never run either historical
-host or its maintenance commands against the upgraded primary**.
-
-For a retained pre-replacement graph, use the compatible M15d source
-at `8711cea` for this storage step. Keep the graph unchanged. Repeat the [primary check](#publish-each-retained-project)
-and [start one tunnel at a time](#start-one-tunnel-at-a-time) with this
-source, the same mounted graph and no other replicas. The first startup
-applies [UserChoices](grant-storage.md#upgrade-for-user-managed-connections).
-Before reopening ingress, verify readiness, unchanged mounts and a single
-`t` from the following check on the recorded project.
-
-```zsh
-docker --context colima exec -i "$project-postgres-1" psql -XAt -U postgres -v ON_ERROR_STOP=1 \
-  -c "SELECT EXISTS (SELECT FROM backend_auth.\"__EFMigrationsHistory\" WHERE \"MigrationId\" = '20261221184542_UserChoices')"
-```
-
-Verify existing approvals and tool visibility before any further changes.
-Drain the compatible host before returning to the current source.
-[Reauthor the graph](configuration.md#reauthor-an-existing-graph) in a
-separate directory. Do not mount the old layout on the current host.
-For later graph changes or reversals use [offline publication](grant-storage.md#publish-a-change)
-with compatible current binaries. Old approvals cannot be restored by
-reintroducing a mapping.
+The address transition ends on the compatible historical release.
+Keep that installation and its backups separate. The current host supports
+[fresh v1 installations and subsequent v1 redeployments](configuration.md#first-installation-and-redeployment)
+only. Do not mount an earlier project's graph or database on this host.
 
 ## Test without changing Mac trust or DNS
 
@@ -596,10 +580,9 @@ continue to work. Only its `portal.pfx` is shared with the normal container.
 
 ### Move an older profile
 
-For an old-format profile run this historical move from the compatible
-revision `8711cea`, retaining its original inputs. The current launcher
-only updates credential references in the current layout. It cannot
-convert a legacy graph.
+This historical move preserves an installation on its compatible release.
+The current launcher cannot convert an earlier layout. For v1, skip to
+[creating a private graph](#create-a-private-graph).
 
 Stop the relay, drain writers with the original project and back up the
 installation as [above](#identify-and-drain). Leave the database container
@@ -618,6 +601,8 @@ file inventory without displaying values. A completed move can be rerun.
 The script refuses conflicting destinations, backups, links or proxy files.
 It preserves the old addresses. Continue with the [local address cutover](#change-the-local-addresses)
 before using that profile.
+
+### Create a private graph
 
 For a new installation, create the private graph directly under `config/`.
 Use the [graph layout](configuration.md#file-layout), including
