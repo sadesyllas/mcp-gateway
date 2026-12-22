@@ -4,10 +4,10 @@
 
 ## Current work
 
-- **Milestone:** M15b.1 — Connection management UX simplification.
-- **Next action:** Reviewer: review M15b.1 with spec-review and verify [R82](REVIEW.md#m15b1--connection-management-ux-simplification). Pause before M15c until the user resumes.
-- **Blocker:** R82 awaits independent verification.
-- **Verification:** Offline Chrome passed both removal paths, custom names and all 62 gallery pairs at 1280 and 390 pixels. Service and test inputs are unchanged since `ed79e79` (604/604 Release and packaged HTTPS passed).
+- **Milestone:** M15c — Direct application names, access review and safe redeployment.
+- **Next action:** Paused at the user's request. Wait for the user to resume before starting M15c with spec-exec.
+- **Blocker:** None.
+- **Verification:** M15b.1 [re-review](REVIEW.md#m15b1--connection-management-ux-simplification) passed at `54680ca`. Offline Chrome passed R82 and all 62 gallery pairs. The recorded 604/604 Release tests and packaged HTTPS check cover unchanged service and test inputs.
 
 ## Tracking
 
@@ -42,7 +42,7 @@
 | M15 | Animated portal controls and interaction feedback | ✅ | ✅ | ✅ |
 | M15a | Cloudflare portal and MCPGateway local names | ✅ | ✅ | ✅ |
 | M15b | User-managed named connections | ✅ | ✅ | ✅ |
-| M15b.1 | Connection management UX simplification | ✅ | ✅ | ⬜ |
+| M15b.1 | Connection management UX simplification | ✅ | ✅ | ✅ |
 | M15c | Direct application names, access review and safe redeployment | ⬜ | ⬜ | ⬜ |
 | M15d | Optional HTTP hooks for tool calls | ⬜ | ⬜ | ⬜ |
 | M15e | Final configuration schema and examples | ⬜ | ⬜ | ⬜ |

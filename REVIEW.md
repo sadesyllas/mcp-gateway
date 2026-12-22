@@ -1,9 +1,9 @@
 # REVIEW — open and resolved findings
 
-> **Open findings** [R82 in M15b.1](#m15b1--connection-management-ux-simplification).
-> The forty-nine resolved findings remain under [D040](DECISIONS.md), including [R58](#m11f--browser-transaction-isolation), closed as an accepted limitation.
+> **Open findings** None.
+> The fifty resolved findings remain under [D040](DECISIONS.md), including [R58](#m11f--browser-transaction-isolation), closed as an accepted limitation.
 
-**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `a7bd022`, M11g through `45f68be`, M12 through `3326617`, M13 through `6776494`, M14 through `46c8679`, M15 through `4dcf9a0`, M15a through `5154be3`, M15b through `07464e8`, M15b.1 through `ed79e79`
+**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `a7bd022`, M11g through `45f68be`, M12 through `3326617`, M13 through `6776494`, M14 through `46c8679`, M15 through `4dcf9a0`, M15a through `5154be3`, M15b through `07464e8`, M15b.1 through `54680ca`
 **Reviewer:** Codex
 **Date:** 2026-12-22
 
@@ -442,5 +442,5 @@ The handoff at `ed79e79` reports 604/604 unfiltered Release tests. Checked the p
 - **Severity:** major
 - **Where:** Local `portal-tour/journey.html:430–471,493–496` (`namedStep`), [screen 48 walkthrough](docs/portal.md#repeat-the-browser-checks).
 - **Problem:** At 1280 and 390 pixels, disconnecting `alpha/mynewone` on 48 cleared the selection. After **List tools in app**, **reopen Connections** and **Confirm selection**, the walkthrough started the original 40 scenario with the deleted name selected and its slot occupied. After **Remove portal access** instead, the next dialog on 45 again showed the withdrawn `oauth:cli` approval. Switching to `projectY` from 49 also left the guidance on 48 naming `mynewone`. This affects the simulation only.
-- **Resolution:** Carry the actual names, selection, usage and approvals from management into the next review and its guidance. At both widths repeat both removals with a new listing. Verify the disconnected name stays absent and frees its slot, portal removal retains the name without its former approval, and the other portal and backend keep their own access. Check a custom name through 49 → 50 → 51 → Cancel → Manage connections.
-- **Status:** open
+- **Resolution:** Offline Chrome verified the [repeat visits](docs/portal.md#repeat-the-browser-checks) at 1280 and 390 pixels. Portal removal kept the name and slot without the withdrawn approval. Global disconnect cleared the selection and released the slot. The guidance and dialogs followed `projectY` from 49 through cancellation and management. After a fresh direct approval and disconnect, a second name used the freed slot. The other portal and backend retained their approvals throughout.
+- **Status:** resolved
