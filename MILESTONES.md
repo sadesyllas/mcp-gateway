@@ -4,10 +4,10 @@
 
 ## Current work
 
-- **Milestone:** M15c — Direct application names, access review and safe redeployment.
-- **Next action:** Reviewer: review M15c with spec-review. Recheck [R83–R85](REVIEW.md#m15c--direct-application-names-access-review-and-safe-redeployment).
-- **Blocker:** None for re-review.
-- **Verification:** Fixes through `6b77bea` passed 614/614 Linux Release tests, build, format, dependency and 10 schema checks. Packaged HTTPS, Compose redeployment, offline OpenShift rendering, 21 synthetic HTTPS checks and 62 walkthrough pairs passed, including the shared replacement journey at both widths.
+- **Milestone:** M15d — Optional HTTP hooks for tool calls.
+- **Next action:** Have spec-exec implement and test M15d.
+- **Blocker:** None.
+- **Verification:** M15c passed independent review at `8d63e03`. Checked 614/614 Linux tests and packaged deployment evidence. Independent Release build, configuration checks, OpenShift rendering and offline Chrome walkthroughs passed. [R83–R85 resolved](REVIEW.md#m15c--direct-application-names-access-review-and-safe-redeployment).
 
 ## Tracking
 
@@ -43,7 +43,7 @@
 | M15a | Cloudflare portal and MCPGateway local names | ✅ | ✅ | ✅ |
 | M15b | User-managed named connections | ✅ | ✅ | ✅ |
 | M15b.1 | Connection management UX simplification | ✅ | ✅ | ✅ |
-| M15c | Direct application names, access review and safe redeployment | ✅ | ✅ | ⬜ |
+| M15c | Direct application names, access review and safe redeployment | ✅ | ✅ | ✅ |
 | M15d | Optional HTTP hooks for tool calls | ⬜ | ⬜ | ⬜ |
 | M15e | Final configuration schema and examples | ⬜ | ⬜ | ⬜ |
 | M16 | Illustrated README, operator runbook and source documentation | ⬜ | ⬜ | ⬜ |
