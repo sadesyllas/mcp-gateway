@@ -76,7 +76,7 @@ public sealed partial class OAuthTests
     public async Task CleanupUnrelatedSettingNeedsNoPublicationOrDrain()
     {
         var generation = await Sql("SELECT generation FROM backend_auth.deployment");
-        graph.Edit("defaults", f => f["openIddictRetention"] = "00:00:01");
+        graph.Pruning = "1s";
         await using var replica = Program.CreateApplication(["--urls", "http://127.0.0.1:0", .. graph.Arguments]);
         await replica.StartAsync(Ct);
         Assert.Equal(generation, await Sql("SELECT generation FROM backend_auth.deployment"));
@@ -157,7 +157,7 @@ public sealed partial class OAuthTests
         var code = await Code();
         var retained = await Redeem(first, await Code(Document), Document);
         var generation = await Sql("SELECT generation FROM backend_auth.deployment");
-        graph.Edit("portals/cloudflare-mcp", p => p["oauth"]!["clients"]!.AsArray().RemoveAt(0));
+        graph.Edit("portals/cloudflare-mcp", p => p["clients"]!["registered"]!.AsArray().RemoveAt(0));
         var after = graph.Load();
         Task<(string Receipt, Dictionary<string, long> Counts)> Maintain(string? receipt = null) =>
             Program.MaintainDatabaseAsync(after, graph.Secrets, after.Fingerprint, receipt, Ct);
@@ -186,12 +186,7 @@ public sealed partial class OAuthTests
             await List(client, retained, HttpStatusCode.OK);
         }
 
-        graph.Edit("portals/cloudflare-mcp", p => p["oauth"]!["clients"]!.AsArray().Insert(0, new JsonObject
-        {
-            ["id"] = Client,
-            ["registration"] = "preRegistered",
-            ["redirectUris"] = new JsonArray(Redirect, WebRedirect, "http://127.0.0.1/callback", "http://localhost:37841/callback")
-        }));
+        graph.Edit("portals/cloudflare-mcp", p => p["clients"]!["registered"]!.AsArray().Insert(0, Client));
         await using var reattached = await StartAsync(graph, provider);
         using var http = Http(reattached);
         await List(http, retained, HttpStatusCode.OK);
@@ -204,7 +199,7 @@ public sealed partial class OAuthTests
     public async Task CleanupPreservesDirectApprovalWhenSameTextOAuthIdIsRetired()
     {
         BackendGraph();
-        void Rename(string id) => graph.Edit("portals/cloudflare-mcp", p => p["oauth"]!["clients"]![0]!["id"] = id);
+        void Rename(string id) => graph.Edit("clients/cli", p => p["clientId"] = id);
         Rename(Proxy);
         await using (var app = await StartAsync(graph, provider))
         {
@@ -233,9 +228,7 @@ public sealed partial class OAuthTests
     public async Task CleanupScopePreservesSharedOwnersNamesAndClientsAcrossPortalCutovers(bool rename)
     {
         SharedBackends();
-        graph.Edit("portals/west", p => p["backends"]!.AsArray().Add(JsonNode.Parse("""
-            {"backend":"search","connection":"archive","prefix":"arch"}
-            """)));
+        graph.Edit("portals/west", p => p["backends"]!.AsArray().Add(JsonNode.Parse("""{"name":"search","connection":"archive"}""")));
         var user = SearchCaller();
         var other = user with { Identity = user.Identity with { ObjectId = Guid.NewGuid() } };
         IBackendGrant Open(WebApplication app, CallerContext caller, string portal = "west", string name = "default") =>
@@ -268,15 +261,14 @@ public sealed partial class OAuthTests
             Assert.NotNull(await east.TryLeaseAsync(live.Version, TimeSpan.FromMinutes(1), Ct));
         }
         var original = Path.Combine(graph.Root, "portals/cloudflare-mcp.json");
-        File.Move(original, original + ".away");
+        File.Move(original, Path.Combine(graph.Root, "removed.json"));
         const string previous = "atlassian-mcp";
         var alternate = Path.Combine(graph.Root, "portals", previous + ".json");
         if (rename)
         {
-            File.Copy(original + ".away", alternate);
+            File.Copy(Path.Combine(graph.Root, "removed.json"), alternate);
             graph.Edit("portals/" + previous, p =>
             {
-                p["id"] = previous;
                 p["hosts"] = new JsonArray("atlassian-mcp.mcpkoskino.test");
                 p["origin"] = "https://atlassian-mcp.mcpkoskino.test";
             });
@@ -300,7 +292,7 @@ public sealed partial class OAuthTests
             Assert.True((await Open(b, user, previous).ReadAsync(Ct))!.Approved);
             File.Delete(alternate);
         }
-        File.Move(original + ".away", original);
+        File.Move(Path.Combine(graph.Root, "removed.json"), original);
         await using (var restored = await StartAsync(graph, provider))
         {
             Assert.False((await Open(restored, user, "cloudflare-mcp").ReadAsync(Ct))!.Approved);
@@ -309,12 +301,12 @@ public sealed partial class OAuthTests
             Assert.True((await Open(restored, user with { OAuthClientId = Document }).ReadAsync(Ct))!.Approved);
             Assert.True((await Open(restored, other).InspectAsync(Ct))!.LoginPending);
         }
-        graph.Edit("portals/west", p => p["oauth"]!["clients"]!.AsArray().RemoveAt(1));
+        graph.Edit("portals/west", p => p["clients"]!["registered"]!.AsArray().RemoveAt(1));
         Assert.Equal(1L, (await PublishAsync(graph))["removedPermissions"]);
         graph.Edit("portals/west", p => p["backends"]!.AsArray().RemoveAt(0));
         MapSearch("[]");
         Assert.Equal(2L, (await PublishAsync(graph))["retiredGrants"]);
-        MapSearch("""["search"]""");
+        MapSearch("""[{"name":"search"}]""");
         await using (var restored = await StartAsync(graph, provider))
         {
             Assert.Null(await Open(restored, user, "cloudflare-mcp").ReadAsync(Ct));
@@ -377,7 +369,7 @@ public sealed partial class OAuthTests
     public async Task CleanupAdoptsPopulatedNamedStoreAndRequiresProofForUnapprovedLegacyName()
     {
         BackendGraph();
-        MapSearch("""["search",{"backend":"search","connection":"archive","prefix":"archive"}]""");
+        MapSearch("""[{"name":"search"},{"name":"search","connection":"archive"}]""");
         var config = graph.Load();
         var options = GrantDatabase.Options(File.ReadAllText(Path.Combine(graph.Secrets, "oauth_database")));
         await using var storage = new GrantDatabase(options);
@@ -413,7 +405,7 @@ public sealed partial class OAuthTests
         var changed = graph.Load();
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Program.MaintainDatabaseAsync(changed, graph.Secrets, changed.Fingerprint, null, Ct));
-        MapSearch("""["search",{"backend":"search","connection":"archive","prefix":"archive"}]""");
+        MapSearch("""[{"name":"search"},{"name":"search","connection":"archive"}]""");
         await using (var original = await StartAsync(graph, provider))
         {
             var alternate = original.Services.GetRequiredService<IGrantStore>().Open("cloudflare-mcp", "search", SearchCaller(), "archive");
@@ -514,9 +506,9 @@ public sealed partial class OAuthTests
         foreach (var id in new[] { "cloudflare-mcp", "east", "west" })
             graph.Edit("portals/" + id, p => p["backends"] = new JsonArray());
         Assert.Equal(0L, (await PublishAsync(graph))["obsoleteRegistrations"]);
-        File.Move(file, file + ".away");
+        File.Move(file, Path.Combine(graph.Root, "removed.json"));
         Assert.Equal(1L, (await PublishAsync(graph))["obsoleteRegistrations"]);
-        File.Move(file + ".away", file);
+        File.Move(Path.Combine(graph.Root, "removed.json"), file);
         EnableForms();
         await using var restored = await StartAsync(graph, provider);
         Assert.Null(await restored.Services.GetRequiredService<IBackendRegistrationStore>().ReadAsync(key, Ct));
@@ -536,7 +528,7 @@ public sealed partial class OAuthTests
             INSERT INTO "OpenIddictTokens" ("Id","AuthorizationId","ApplicationId","Status","CreationDate","ExpirationDate")
             VALUES ('retired','family','app','revoked',now()-interval '2 hours',now() + interval '1 hour');
             """);
-        graph.Edit("defaults", f => f["openIddictRetention"] = "01:00:00");
+        graph.Pruning = "1h";
         var config = graph.Load();
         var preview = await Program.MaintainDatabaseAsync(config, graph.Secrets, config.Fingerprint, null, Ct);
         foreach (var category in new[] { "tokens", "authorizations", "applications" })

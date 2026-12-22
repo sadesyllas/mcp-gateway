@@ -32,7 +32,8 @@ public sealed partial class OAuthTests
         internal string Access { get; set; } = "seeded-independent-access";
         internal string Endpoint => Cloudflare ? CloudflareIssuer + "/mcp" : BackendResource;
         internal string ConsentScopes => Cloudflare ? "user:read account:read" + (Offline ? " offline_access" : "") : "issues.read";
-        private string Authority => Cloudflare ? CloudflareIssuer : BackendIssuer;
+        internal string IssuerPath { get; init; } = "";
+        private string Authority => Cloudflare ? CloudflareIssuer + IssuerPath : BackendIssuer;
         private string Authorization => Cloudflare ? CloudflareIssuer + "/authorize" : BackendAuthorize;
         private string Token => Cloudflare ? CloudflareIssuer + "/token" : "https://login.example.org/token";
         private string Registration => Cloudflare ? CloudflareIssuer + "/register" : "https://login.example.org/register";
@@ -108,10 +109,11 @@ public sealed partial class OAuthTests
                     return Reply(new
                     {
                         resource = Fault == "resource" ? Resource : Endpoint,
-                        authorization_servers = new[] { Authority },
+                        authorization_servers = Fault == "multiple" ? new[] { Authority, Authority + "/another" } : [Authority],
                         scopes_supported = Cloudflare ? new[] { "user:read", "account:read" } : ["issues.read"]
                     });
-                case CloudflareIssuer + "/.well-known/oauth-authorization-server" when Cloudflare:
+                case CloudflareIssuer + "/.well-known/oauth-authorization-server/tenant" when Cloudflare && IssuerPath == "/tenant":
+                case CloudflareIssuer + "/.well-known/oauth-authorization-server" when Cloudflare && IssuerPath == "":
                 case "https://login.example.org/.well-known/oauth-authorization-server/tenant" when !Cloudflare:
                     Assert.Equal(HttpMethod.Get, request.Method);
                     if (OnMetadata != null)
@@ -223,13 +225,13 @@ public sealed partial class OAuthTests
 
     private void BackendGraph()
     {
-        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = new JsonArray("search"));
+        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = ExampleGraph.Mappings("search"));
         graph.Edit("backends/search", b =>
         {
             b["endpoint"] = BackendResource;
             b["auth"] = new JsonObject
             {
-                ["mode"] = "interactiveOAuth",
+                ["mode"] = "oauth",
                 ["registration"] = "dynamic",
                 ["issuer"] = BackendIssuer,
                 ["scopes"] = new JsonArray("issues.read")
@@ -456,9 +458,9 @@ public sealed partial class OAuthTests
     [Fact]
     public async Task BackendOAuthAtlassianExampleValidatesWithExistingMountsAndSingleReadOnlyTool()
     {
-        graph.Edit("defaults", d => d["settings"]!["allowAll"] = true);
+        graph.Edit("defaults", d => d["tools"]!["allow"] = new JsonArray("*"));
         File.Copy(Path.Combine(graph.Root, "atlassian/atlassian.json"), Path.Combine(graph.Root, "backends/atlassian.json"));
-        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = new JsonArray("atlassian"));
+        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = ExampleGraph.Mappings("atlassian"));
         Assert.Equal(0, await Program.Main(["--validate", .. graph.Arguments]));
         var backend = Assert.Single(graph.Load().Portals[Host].Backends);
         Assert.Equal("https://mcp.atlassian.com/v2/mcp", backend.Endpoint.AbsoluteUri);
@@ -481,7 +483,7 @@ public sealed partial class OAuthTests
             auth["registration"] = oauth.Metadata ? "clientMetadata" : "preRegistered";
             auth["clientId"] = oauth.Metadata ? Document : "controlled-client";
             if (!oauth.Metadata)
-                auth["clientSecret"] = "test_secret";
+                auth["clientSecretFile"] = "test_secret";
         });
         var clock = new RefreshClock();
         oauth.Lifetime = 60;

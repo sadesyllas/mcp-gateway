@@ -14,6 +14,40 @@ namespace MCPGateway.Portal.Host.Tests;
 
 public sealed partial class EntraTests
 {
+    [Fact]
+    public async Task CatalogIntersectsWholeNamePatternsAndKeepsProfileAdditionsLocal()
+    {
+        graph.Edit("backends/search", b =>
+        {
+            graph.Write("auth/common", b["auth"]!.DeepClone());
+            b["auth"] = JsonNode.Parse("""{"use":"common","headers":[{"name":"X-Tenant","value":"east"}]}""");
+            b["tools"] = JsonNode.Parse("""{"allow":["r*","find?"],"deny":["*private"]}""");
+            b["code"] = "find_site";
+        });
+        graph.UseIssueHeaders("common");
+        graph.Edit("backends/issues", b => b["tools"]!["allow"] = new JsonArray("read"));
+        graph.Edit("portals/east", p => p["backends"] = JsonNode.Parse("""
+            [{"name":"search","tools":{"allow":["*ead","r*private","*ind?"],"deny":["*0"]}},{"name":"issues"}]
+            """));
+        await using var peer = new WireBackend { Tools = WireBackend.ToolData("read", "r_private", "Read", "find1", "find0", "find11", "head") };
+        await peer.StartAsync();
+        await using var app = Create();
+        peer.Attach(app);
+        peer.Attach(app, "issues");
+        await app.StartAsync(Cancellation);
+        using var client = BackendHttp(app);
+        var token = Token();
+        foreach (var denied in new[] { "r_private", "Read", "find0", "find11", "head", "readx" })
+            Assert.NotNull((await WireBackend.SendAsync(client, token, "find_site__" + denied))["error"]);
+        Assert.Empty(peer.Messages);
+        foreach (var name in new[] { "find_site__find1", "issue__read" })
+            Assert.NotNull((await WireBackend.SendAsync(client, token, name))["result"]);
+        Assert.Equal(["find_site__find1", "find_site__read", "issue__read"], Names(await WireBackend.SendAsync(client, token)));
+        Assert.All(peer.Messages, request => Assert.Equal("Bearer seeded-credential", request.Headers["Authorization"]));
+        Assert.Equal("east", peer.Calls.First().Headers["X-Tenant"]);
+        Assert.False(peer.Calls.Last().Headers.ContainsKey("X-Tenant"));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -22,8 +56,7 @@ public sealed partial class EntraTests
         var longest = new string('x', 122);
         graph.Edit("backends/search", f =>
         {
-            f["settings"]!["allowAll"] = allowAll;
-            f["settings"]!["allow"] = new JsonArray("search", "delete", "repeated", longest, longest + "x");
+            f["tools"]!["allow"] = allowAll ? new JsonArray("*") : new JsonArray("search", "delete", "repeated", longest, longest + "x");
         });
         var first = WireBackend.ToolData("search", "delete", "repeated", longest, longest + "x", "bad/name", "bad name", "é");
         var second = WireBackend.ToolData("Search", "repeated", "new", "nested__part");
@@ -52,7 +85,7 @@ public sealed partial class EntraTests
     [Fact]
     public async Task CatalogDefaultDenyRejectsEveryToolBeforeDispatch()
     {
-        graph.Edit("backends/search", f => f["settings"]!.AsObject().Remove("allow"));
+        graph.Edit("backends/search", f => f["tools"]!.AsObject().Remove("allow"));
         await using var target = new WireBackend();
         await using var portal = await StartCatalog(target, "search");
         using var client = BackendHttp(portal);
@@ -66,8 +99,9 @@ public sealed partial class EntraTests
     public async Task CatalogPagesAreBoundToPortalPrincipalClientCredentialsAndEffectiveTools()
     {
         WireBackend.Relay(graph);
-        graph.Edit("portals/west", p => p["apiAudiences"] = new JsonArray(Api));
-        graph.Edit("backends/search", f => f["settings"]!["allowAll"] = true);
+        graph.Edit("policies/engineering", p => p["clientIds"]!.AsArray().Add(Other));
+        graph.Edit("entra/west", p => p["apiAudiences"] = new JsonArray(Api));
+        graph.Edit("backends/search", f => f["tools"]!["allow"] = new JsonArray("*"));
         var tools = Enumerable.Range(0, 201).Select(i => $"item{i:D3}").ToArray();
         await using var target = new WireBackend { Tools = WireBackend.ToolData(tools.Reverse()) };
         await using var portal = await StartCatalog(target, "search");
@@ -115,7 +149,7 @@ public sealed partial class EntraTests
     [Fact]
     public async Task CatalogCursorExpiresAtTheDeadline()
     {
-        graph.Edit("backends/search", f => f["settings"]!["allowAll"] = true);
+        graph.Edit("backends/search", f => f["tools"]!["allow"] = new JsonArray("*"));
         await using var target = new WireBackend { Tools = WireBackend.ToolData(Enumerable.Range(0, 101).Select(i => "tool" + i)) };
         await using var portal = await StartCatalog(target, "search");
         var context = new DefaultHttpContext();
@@ -139,8 +173,8 @@ public sealed partial class EntraTests
     {
         AddBackend("second", "s", "read");
         WireBackend.Relay(graph);
-        graph.Edit("backends/search", f => f["settings"]!["allowAll"] = true);
-        graph.Edit("portals/east", p => p["backends"] = new JsonArray("search", "second"));
+        graph.Edit("backends/search", f => f["tools"]!["allow"] = new JsonArray("*"));
+        graph.Edit("portals/east", p => p["backends"] = ExampleGraph.Mappings("search", "second"));
         await using var target = new WireBackend { Tools = WireBackend.ToolData(Enumerable.Range(0, 101).Select(i => "private-tool" + i)) };
         await using var failing = new WireBackend { FailOn = "tools/list", Status = 503 };
         await using var receiver = new OtlpReceiver();

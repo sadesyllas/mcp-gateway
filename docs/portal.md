@@ -5,7 +5,7 @@
 Check the portal at the top and the client on the decision. For each
 connection, read the backend ID and name together. For example, on one
 portal, `cloudflare/default` might provide `cf__search` while
-`cloudflare/work` provides `office__docs`. Names can point at the same
+`cloudflare/work` provides `work_cf__docs`. Names can point at the same
 destination. Neither the name nor the prefix verifies which account you
 selected. If the label is **Unknown**, check the provider.
 

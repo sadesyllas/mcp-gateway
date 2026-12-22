@@ -37,6 +37,7 @@ public sealed partial class OAuthTests
             .WithImagePullPolicy(PullPolicy.Never)
             .WithCreateParameterModifier(c => c.HostConfig!.NetworkMode = "host")
             .WithResourceMapping(DirectoryPath.Of(graph.Root), DirectoryPath.Of("/fixture/"))
+            .WithEnvironment("TrustedProxies__0", Assert.Single(graph.Proxies))
             .WithEnvironment("ConfigDirectory", "/fixture")
             .WithEnvironment("SecretDirectory", "/fixture/secrets")
             .WithEnvironment("ASPNETCORE_URLS", origin.GetLeftPart(UriPartial.Authority))

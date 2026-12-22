@@ -178,7 +178,7 @@ internal sealed class WireBackend : IAsyncDisposable
     internal static void Relay(ExampleGraph graph)
     {
         graph.Edit("backends/search", f => f["auth"] = JsonNode.Parse("""
-            {"mode":"opaqueHeaderRelay","headers":[{"name":"X-Mode","value":"read,only"}],
+            {"mode":"relay","headers":[{"name":"X-Mode","value":"read,only"}],
              "mappings":[{"from":"X-Backend-Token","to":"Authorization","prefix":"Bearer ","required":true},
                          {"from":"X-Workspace","to":"X-Site","required":false}]}
             """));

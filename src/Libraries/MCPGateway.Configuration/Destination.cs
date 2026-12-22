@@ -9,7 +9,7 @@ public static class Destination
     internal static Uri Https(Field field, bool origin = false, bool allowPrivate = false)
     {
         var value = field.Token();
-        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
+        if (value.Contains('$') || !Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
             !uri.IsWellFormedOriginalString() || uri.Port == 0 || uri.UserInfo.Length != 0 ||
             value.IndexOfAny(['?', '#', '\\']) >= 0 || !uri.Host.All(char.IsAscii) || uri.Host.EndsWith('.'))
             throw field.Error("expected an absolute HTTPS URL");

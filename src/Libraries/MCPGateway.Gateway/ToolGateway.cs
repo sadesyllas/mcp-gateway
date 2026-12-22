@@ -104,19 +104,28 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
     /// <summary>Resolve the exact original tool for this request. A call never depends on a prior client list.</summary>
     public async ValueTask<CallToolResult> CallAsync(CallToolRequestParams? call, JsonRpcRequest message, CancellationToken ct)
     {
-        if (call?.Name != null)
+        if (call?.Name is { Length: <= 128 } && call.Name.IndexOf("__", StringComparison.Ordinal) is > 0 and var separator)
         {
+            var started = time.GetUtcNow();
+            var prefix = call.Name[..separator];
+            var name = call.Name[(separator + 2)..];
             foreach (var backend in Portal.Backends)
             {
-                var prefix = backend.Code + "__";
-                if (!call.Name.StartsWith(prefix, StringComparison.Ordinal))
+                if (Portal.Candidate(backend, prefix) is not { } connection)
                     continue;
-                var name = call.Name[prefix.Length..];
-                if (!backend.Permits(name))
-                    break;
+                if (!(backend with { Connection = connection }).Permits(name))
+                    continue;
                 var request = new Request(Portal, Http.Features.GetRequiredFeature<CallerContext>(), Http.Request.Headers, Http.RequestAborted);
-                var invocation = new ToolOperation(Http, Portal, backend, name, call, message, time);
+                var invocation = new ToolOperation(Http, Portal, backend, name, call, message, time, started);
                 var result = await ExecuteAsync(request, backend, invocation, ct);
+                if (result.Unselected)
+                {
+                    // Once discovery has succeeded this operation belongs to that
+                    // mapping. A switch between rounds cannot start a second call.
+                    if (invocation.Discovered)
+                        break;
+                    continue;
+                }
                 if (result.Limited)
                     Busy();
                 if (result.HookFailure != null)
@@ -155,7 +164,7 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
 
     private sealed record Result(ICollection<Tool>? Tools = null, byte[]? Binding = null,
         CallToolResult? Call = null, bool Failed = false, bool HeaderMismatch = false,
-        McpProtocolException? HookFailure = null, bool Continue = false, InputRequiredException? Input = null, bool Reconnect = false, bool Limited = false);
+        McpProtocolException? HookFailure = null, bool Continue = false, InputRequiredException? Input = null, bool Reconnect = false, bool Limited = false, bool Unselected = false);
 
     // The timer API has a maximum representable delay, even for a larger configured limit.
     internal static TimeSpan Timeout(BackendDefinition backend) =>
@@ -213,8 +222,10 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
                     return Limited(request, backend, invocation);
                 }
                 // Only consume a one-use form handle after admission succeeds.
-                if (invocation == null || limited)
+                if (invocation == null)
                     deadline.CancelAfter(Timeout(backend));
+                else if (limited || backend.Choice != null)
+                    invocation.Arm(deadline);
                 else
                     await invocation.BeginRoundAsync(deadline);
                 session = await clients.SelectAsync(request.Portal, request.Caller, backend, request.Headers, token);
@@ -223,18 +234,26 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
             if (session == null)
             {
                 operation?.Complete(Outcome.Rejected);
-                return new(Reconnect: backend.Auth is BackendAuthentication.OAuth);
+                return new(Reconnect: backend.Auth is BackendAuthentication.OAuth, Unselected: backend.Choice != null);
             }
             if (limited)
             {
                 operation?.Complete(Outcome.RateLimited);
                 return Limited(request, backend, invocation);
             }
+            if (invocation != null && backend.Choice != null)
+            {
+                // Multiple selectable mappings can admit this name. Only the current
+                // selection may consume a handle, discover tools or dispatch.
+                if (!invocation.Selected(session.Mapping))
+                    return new(Unselected: true);
+                await invocation.BeginRoundAsync(deadline);
+            }
             var call = invocation == null ? null : await invocation.PrepareAsync(session, token);
             token.ThrowIfCancellationRequested();
             discovering = true;
             await using var client = await session.ConnectAsync(token);
-            var tools = await ToolCatalog.DiscoverAsync(client, backend, token);
+            var tools = await ToolCatalog.DiscoverAsync(client, session.Mapping, token);
             token.ThrowIfCancellationRequested();
             discovering = false;
             operation?.Complete(Outcome.Success);

@@ -18,9 +18,9 @@ public sealed partial class OAuthTests
 
     private void AddFixedBackend()
     {
-        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = new JsonArray("issues", "search"));
+        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = ExampleGraph.Mappings("issues", "search"));
         graph.UseIssueHeaders();
-        graph.Edit("backends/issues", f => f["settings"]!["allow"] = new JsonArray("search"));
+        graph.Edit("backends/issues", f => f["tools"]!["allow"] = new JsonArray("search"));
     }
 
     // Distinct pool keys model two processes while the test can still observe both EF pipelines.

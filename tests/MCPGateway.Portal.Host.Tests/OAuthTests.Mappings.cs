@@ -18,13 +18,13 @@ public sealed partial class OAuthTests
         var token = relay ? reference : provider.AccessToken!;
         if (relay)
             WireBackend.Relay(graph);
-        graph.Edit("backends/search", b => b["settings"]!["allowAll"] = true);
-        const string original = """[{"backend":"search","prefix":"query"}]""";
+        graph.Edit("backends/search", b => b["tools"]!["allow"] = new JsonArray("*"));
+        const string original = """[{"name":"search"}]""";
         MapSearch(original);
         await using var target = new WireBackend { Reply = AskOnce };
         target.Tools = target.Tools[..^1] + "," + WireBackend.ToolData(Enumerable.Range(0, 110).Select(i => "tool" + i))[1..];
         await target.StartAsync();
-        const string name = "query__search";
+        const string name = "find__search";
         string cursor;
         JsonNode pending;
         await using (var app = await StartAsync(graph, provider))
@@ -39,7 +39,7 @@ public sealed partial class OAuthTests
 
         // Even a deny of a future tool changes the allow-all policy. Returning to
         // the old graph must not resurrect either handle.
-        foreach (var mappings in new[] { """[{"backend":"search","prefix":"query","deny":["future"]}]""", original })
+        foreach (var mappings in new[] { """[{"name":"search","tools":{"deny":["future"]}}]""", original })
         {
             MapSearch(mappings);
             await using var next = await StartAsync(graph, provider);
@@ -58,7 +58,7 @@ public sealed partial class OAuthTests
     public async Task MappingChangesRequireNewConsentButPreserveTheGrantAndRejectStaleForms()
     {
         BackendGraph();
-        const string narrow = """[{"backend":"search","allow":["search"]}]""";
+        const string narrow = """[{"name":"search","tools":{"allow":["search"]}}]""";
         MapSearch(narrow);
         await using var target = new WireBackend { Tools = WireBackend.ToolData("search", "read") };
         await target.StartAsync();
@@ -163,7 +163,7 @@ public sealed partial class OAuthTests
             Assert.Contains("connection attempt is pending", active.Html);
         }
 
-        foreach (var assignments in new[] { """["search","issues"]""", """["search"]""" })
+        foreach (var assignments in new[] { """[{"name":"search"},{"name":"issues"}]""", """[{"name":"search"}]""" })
         {
             MapSearch(assignments);
             await using var a = await StartAsync(graph, provider);
@@ -197,7 +197,7 @@ public sealed partial class OAuthTests
             Assert.True((await SearchGrant(original).InspectAsync(Ct))!.LoginPending);
         }
 
-        MapSearch("""["search","issues"]""");
+        MapSearch("""[{"name":"search"},{"name":"issues"}]""");
         await using var a = await StartAsync(graph, provider);
         await using var b = await StartAsync(graph, provider);
         oauth.Attach(a);
@@ -225,13 +225,13 @@ public sealed partial class OAuthTests
     }
 
     [Theory]
-    [InlineData("[\"search\"]", "[\"search\",\"issues\"]")]
-    [InlineData("[\"search\",\"issues\"]", "[\"issues\",\"search\"]")]
-    [InlineData("[\"search\",\"issues\"]", "[\"search\"]")]
+    [InlineData("""[{"name":"search"}]""", """[{"name":"search"},{"name":"issues"}]""")]
+    [InlineData("""[{"name":"search"},{"name":"issues"}]""", """[{"name":"issues"},{"name":"search"}]""")]
+    [InlineData("""[{"name":"search"},{"name":"issues"}]""", """[{"name":"search"}]""")]
     public async Task MappingPortalRollbackDoesNotRestoreCursors(string before, string changed)
     {
         var token = await Redeem(first, await Code());
-        graph.Edit("backends/search", b => b["settings"]!["allowAll"] = true);
+        graph.Edit("backends/search", b => b["tools"]!["allow"] = new JsonArray("*"));
         await using var target = new WireBackend { Tools = WireBackend.ToolData(Enumerable.Range(0, 101).Select(i => "tool" + i)) };
         await target.StartAsync();
         MapSearch(before);

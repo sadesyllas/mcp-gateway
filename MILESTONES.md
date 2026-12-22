@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15e — Version 1 configuration core
-- **Next action:** Implementer using `spec-exec` to replace the host and graph loaders under the [approved contract](SPEC.md#final-configuration-schema-and-examples).
+- **Next action:** Implementer to repeat isolated Linux Release and packaged browser verification after the host and graph replacement.
 - **Blocker:** None
-- **Verification:** M15d passed independent review at `8711cea` with [R86–R89](REVIEW.md#m15d--optional-http-hooks-for-tool-calls) resolved. M15e checks have not run.
+- **Verification:** Focused Linux, 13 schema and host checks, deployment and HTTPS passed. Repeat the full suite after an admission timeout, and the packaged browser check with host networking.
 
 ## Tracking
 

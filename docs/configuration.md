@@ -1,7 +1,7 @@
 # Configure MCPGateway
 
 Start with the [examples](../config/examples) and the [version 1 JSON Schema](../config/schema.json).
-Every file must have `"version": 1`. The loader also checks references, secret files,
+Only `defaults.json` has `"version": 1`. The loader also checks references, secret files,
 header safety and other rules that a schema cannot enforce. The default graph
 uses sample hosts and registrations. The standalone examples reference real
 services. No backend requests are made during validation.
@@ -13,14 +13,18 @@ The [workspace settings](../.vscode/settings.json) select a local schema
 by path, including for new files. Save a file in the [layout below](#file-layout)
 and request completion inside `{}`. Hover over a field for its meaning.
 For example, choose `auth.mode` and `auth.registration` for an OAuth backend
-or `anyOf[].kind` in a policy. Completion follows those selections. For a fixed
-`Authorization` header, choose `secret` and supply the mounted filename.
+or `kind` in a policy. Completion follows those selections. For a fixed
+`Authorization` header, choose `secretFile` and supply the mounted filename.
 A missing required field, unknown name or out-of-range limit produces a diagnostic.
 
 | File in the workspace | Local schema |
 | --- | --- |
 | Graph root `defaults.json` | [Defaults](../config/defaults.schema.json) |
 | `backends/*.json`, `cloudflare/cloudflare.json`, `atlassian/atlassian.json` | [Backend](../config/backend.schema.json) |
+| Graph root `identities.json` | [Identities](../config/identities.schema.json) |
+| `entra/*.json` | [Entra](../config/entra.schema.json) |
+| `clients/*.json` | [Client](../config/client.schema.json) |
+| `auth/*.json` | [Authentication](../config/auth.schema.json) |
 | `policies/*.json` | [Policy](../config/policy.schema.json) |
 | `portals/*.json` | [Portal](../config/portal.schema.json) |
 
@@ -38,7 +42,7 @@ printf '%s\n' "$workspace"
 ```
 
 In an existing workspace, merge the `json.schemas` entries into its settings
-and adjust the relative URLs if necessary. Keep all five schemas together.
+and adjust the relative URLs if necessary. Keep all schema files together.
 Other editors supporting JSON Schema draft 2020-12 can associate the same
 local files. The draft URI identifies the vocabulary. All application
 references resolve locally. Never add `$schema` to an application file.
@@ -64,7 +68,7 @@ They require no live tenant, provider account or running database.
 - To try one standalone backend, copy [cloudflare.json](../config/examples/cloudflare/cloudflare.json)
   or [atlassian.json](../config/examples/atlassian/atlassian.json) into the local
   graph's `backends/`. In `portals/cloudflare-mcp.json`, change `backends` to
-  `["cloudflare"]` or `["atlassian"]` respectively. The tests validate each
+  `[{"name":"cloudflare"}]` or `[{"name":"atlassian"}]` respectively. The tests validate each
   combination separately with the local synthetic secrets.
 
 Schema checks cover structure, choices and ranges. **Always validate the
@@ -95,9 +99,18 @@ dotnet run --project src/Hosts/MCPGateway.Portal.Host -- \
 
 The command exits with 0 for success or 1 for invalid configuration. File indices
 in diagnostics start at zero in ordinal filename order within each directory.
-For example, `portals[0].policy` identifies the policy reference in the first
+For example, `portals[0].policies[0]` identifies the policy reference in the first
 portal file. Startup uses the same loader. A failure keeps liveness available,
 returns a bounded error with HTTP 503 at `/health/ready` and blocks portal traffic.
+
+Host settings load once from [appsettings.json](../src/Hosts/MCPGateway.Portal.Host/appsettings.json)
+in the working directory, then `appsettings.{Environment}.json`, environment
+variables and finally command-line overrides. The same order applies to
+maintenance, validation and service. Set `TrustedProxies` to an array or use
+indexed keys such as `TrustedProxies__0` and `--TrustedProxies:0`. Set
+`OTEL_EXPORTER_OTLP_ENDPOINT` and the Boolean `OTEL_SDK_DISABLED` here too.
+Invalid host bootstrap files can prevent the process from starting.
+These layers select one graph. They never merge graph contents.
 
 Resolve each path independently. Explicit `--ConfigDirectory` and
 `--SecretDirectory` arguments override the corresponding `ConfigDirectory`
@@ -116,68 +129,133 @@ complete source configuration. A validation run makes no database changes.
 
 ## File layout
 
-- `defaults.json` supplies shared backend settings, optional trusted ingress IPs
-  and the origin for the [shared Entra return](interactive.md#shared-entra-return)
-  and [backend callbacks](interactive.md#shared-backend-return).
-  Set top-level `callbackOrigin` for multiple interactive portals or a dedicated host.
-  Durations use `[days.]hh:mm:ss[.fffffff]`. The session cap defaults to 24 hours.
-  If no storage TTL is supplied at either level, it follows the effective cap.
-- `backends/<id>.json` defines one endpoint and authentication mode. Each omitted
-  setting inherits from defaults. A list replaces the whole inherited list.
-  Empty tool lists clear inherited entries. Only `allowAll: true` explicitly allows
-  every tool. Denies win. Use unique tool codes without `__` or a trailing underscore.
-  Use canonical HTTPS URLs without user information, query strings or fragments.
-  Private destinations require explicit `allowPrivate` on that backend.
-- `policies/<id>.json` defines alternatives with explicit tenants. Each delegated
-  alternative requires scopes. Each application alternative requires roles.
-  Optional filters must be nonempty when present. Audience filters can only narrow
-  a referencing portal's API registrations.
-- `portals/<id>.json` lists exact DNS authorities, a canonical HTTPS origin on
-  one of those authorities, trusted API application GUIDs, a named policy and
-  ordered [backend mappings](#portal-mappings). Use `[]` for a portal with no backends. East and west in
-  the examples share a backend and a policy. Internal uses a single tenant.
+Build **one complete tree per deployment**. Only `defaults.json` contains
+`"version": 1`. Every named definition uses its filename stem as its ID.
+Use 1–64 lowercase letters, digits and single internal hyphens. References
+use that exact stem without a path, extension or dollar sign. Omit optional
+fields instead of using null. Keep unused definitions valid and supply their
+secret inputs. The host checks them too.
 
-All three definition directories must exist. IDs match their filenames exactly.
-Unknown or repeated properties and explicit nulls fail validation.
+| File | Purpose |
+| --- | --- |
+| `defaults.json` | Shared `callbackOrigin` for interactive returns and inherited backend settings. |
+| `identities.json` | Optional tenant, application and group GUID aliases. |
+| `entra/<id>.json` | API audiences and optional Entra proxy registration. |
+| `policies/<id>.json` | One complete delegated or workload rule. |
+| `clients/<id>.json` | One known MCP client, including its allowed redirects. |
+| `auth/<id>.json` | One outbound authentication profile. |
+| `backends/<id>.json` | An HTTPS endpoint, authentication, optional code, limits, filters, connection cap and inline hooks. Private addresses require explicit `allowPrivate`. |
+| `portals/<id>.json` | Canonical HTTPS `origin`, optional additional `hosts`, `entra`, nonempty `policies`, ordered `backends` (possibly empty), optional `directApplications`, `oauth` and `clients`. |
+
+For a complete interactive example, open [Engineering](../config/examples/shared/portals/engineering.json)
+and [Partners](../config/examples/shared/portals/partners.json). Both use
+[corporate](../config/examples/shared/entra/corporate.json) and the same
+backend definitions. Each chooses its own rules, MCP clients, connections and
+tool filters. Validate with the synthetic setup in [Check the examples](#check-the-examples).
+The shared graph requires the proxy environment variable `EXAMPLE_ENTRA_PROXY_SECRET`,
+the file `issues_client_secret` and the broker database and key files.
+With only Engineering, the callback is `https://auth.example.org/signin-entra`.
+Adding Partners changes **both** paths. Register the exact returns printed by
+`--validate` before reopening access.
+
+Use literal GUIDs or matching [typed aliases](../config/examples/shared/identities.json).
+For example, `$corporate` names a tenant and `$platform-team` names a group.
+Each alias has one type. Supported URI positions include the tenant in
+`https://login.microsoftonline.com/$corporate/v2.0`, the application in
+`api://$mcpgateway-api` and the application segment of API scopes.
+The loader does no general string substitution.
+
+A token must satisfy one complete rule from the portal's `policies` list.
+Each rule supplies `kind`, `tenants` and any narrower `audiences`, `clientIds`,
+`anyRole` and `anyGroup`. Delegated rules require `requiredScopes`.
+Workload rules require `anyRole` and cannot request delegated scopes.
+On a broker-enabled portal, omitted delegated callers mean just the proxy.
+In an explicit list include `$proxy` to allow it. Direct-only portals need
+explicit delegated caller IDs. Keep display names in the portal.
+
+The trusted audience set combines `apiAudiences` with the API GUID from an
+`api://` proxy Application ID URI. A canonical HTTPS identifier contributes
+no GUID. Use `proxy.audience` to choose among several when the URI supplies
+no GUID. The proxy client must be distinct from the API. Enable the broker
+with `oauth: true`, compatible delegated scopes and
+`clients.registered` referencing known client files. Keep `allowRegistration`
+absent or false. A configured proxy alone leaves the portal direct-only.
+
+### Inheritance and units
+
+Each backend overrides individual fields of `defaults.json`. Lists replace
+whole lists, including empty tool lists. The built-in values are below.
+
+| Group | Fields and defaults |
+| --- | --- |
+| `backendSession` | `maxDuration` is `24h`. With no `storageTtl` at either level, storage uses the effective duration. A shorter TTL caps storage. |
+| `limits` | `operationTimeout` is `30s`, `maxTotalResponseSize` is `4MiB`, `maxPages` is 20 and `maxTools` is 1000. |
+| `continuations` | `maxRounds` is 4 and `maxInputs` is 16. |
+| `tools` | `allow` and `deny` are both empty. This exposes nothing. |
+
+Use positive whole numbers without leading zeroes, followed by `ms`, `s`,
+`m`, `h` or `d` for durations and `B`, `KiB` or `MiB` for bytes. Counts
+are JSON integers. The operation timeout fits a timer (at most 4294967294 ms)
+and total bytes fit a signed 32-bit integer. The [Issues example](../config/examples/shared/backends/issues.json)
+uses an eight-hour cap, a four-hour storage TTL and a two-minute operation budget.
 
 ## Database retention
 
-Set `openIddictRetention` in `defaults.json` to a positive
-`[days.]hh:mm:ss[.fffffff]` duration. The default `14.00:00:00` retains eligible
-OpenIddict tokens and authorizations for at least 14 days from creation.
-This setting changes neither the validity of any credential nor the lifetime
-of backend grants. See [cleanup](grant-storage.md#idle-cleanup).
+Set `OpenIddict.MinimumPruningAge` in the host settings, or use the
+`OpenIddict__MinimumPruningAge` environment variable. The default `14d`
+controls eligibility for OpenIddict housekeeping independently of valid
+session lifetimes and [backend grant deadlines](grant-storage.md).
 
 ## Portal mappings
 
-Use a backend ID and connection name pair at most once per portal.
-For header modes use each ID once and omit the connection field.
-An ID such as `"search"` and the object `{"backend":"search"}` both use
-the backend's code and effective policy. You can mix either form with
-[more restrictive assignments](../README.md#choose-the-tools-for-each-portal).
-The [internal portal](../config/examples/portals/internal.json) explicitly selects
-`default` and uses `tracker__get_issue` for the same backend that east assigns as `issue__get_issue`.
-An interactive backend needs [interactive sign-in](interactive.md#connect-backends)
-on that portal to contribute any tools.
+Write each entry as an object, e.g. `{"name":"cloudflare"}`. Use a fixed
+`connection` string only for interactive OAuth backends. Omission selects
+`default`. Other names identify independent grants for that backend and owner.
+See [selectable connections](#selectable-connections) for user choice.
 
-| Field | Rule |
-| --- | --- |
-| `backend` | Required exact ID from `backends/`. The definition owns destination, trust, credentials and limits. |
-| `connection` | Fixed interactive OAuth mapping. Exact case-sensitive ID, 1–64 ASCII letters, digits, hyphens or underscores, starting with a letter or digit. String shorthand and mappings without either `connection` or `choice` use `default`. |
-| `choice` | [User-managed connection](#selectable-connections) on an interactive OAuth mapping. Mutually exclusive with `connection`. |
-| `prefix` | Optional public code for this portal. Use 1–64 ASCII letters, digits, hyphens or underscores, starting with a letter or digit. No `__` or trailing underscore. Default codes must be unique across definitions. Effective prefixes must be unique within the portal, ignoring case. |
-| `allow` | Optional additional list of exact, case-sensitive original names. A tool must pass both allowlists, even when the backend allows all. Omit for no additional restriction. An empty list permits nothing. |
-| `deny` | Optional additional list of original names to exclude. A deny on either side wins. An empty list leaves all backend exclusions in place. |
+The backend code defaults to the filename stem. The backend may override it
+with 1–64 ASCII letters, digits, hyphens or underscores, starting with a
+letter or digit. Neither names nor codes can end with an underscore or contain
+`__`. Codes must be unique ignoring case. The default name yields
+`code__tool`. Other selections yield `connection_code__tool`, e.g.
+`work_cf__docs`. Fixed mappings reserve their prefixes. Conflicting choices
+and overlong names cannot route a call. A switch invalidates the old route.
 
-Use unique nonblank entries without whitespace. Unknown properties, nulls and
-overrides such as `allowAll`, `auth` and `settings` fail validation. Mappings
-keep the same backend ID for [capacity limits](capacity.md) across portals.
-A single URL can host several IDs with separate credentials. Matching backend
-IDs and connection names share a user's OAuth grant across portals.
-Select distinct names and prefixes for independent logins, as in the
-[example](../README.md#choose-the-tools-for-each-portal). A prefix alone
-cannot separate accounts. Each portal and client needs its own approval. Follow the [cutover procedure](grant-storage.md#mapping-changes)
-when changing assignments or filters.
+A mapping may further restrict `tools.allow` and `tools.deny`. It cannot
+set a prefix, endpoint, credentials, scopes or limits. An omitted allowlist
+adds no constraint. An empty one hides everything. The original tool name
+must match both allowlists and neither denylist. Use `["*"]` to explicitly
+allow all at a given level. Keep the narrowest useful permissions.
+
+## Reauthor an existing graph
+
+The previous layout also used version 1. Its repeated IDs, string mappings,
+inline policies and old settings are incompatible. There is no automatic
+conversion. Keep a protected copy of the complete working graph, key
+material and database. Finish any [rename](rename.md), [address](local-https.md#change-the-local-addresses)
+and [storage](grant-storage.md#upgrade-for-user-managed-connections) transitions
+on their compatible binaries before changing the layout.
+
+1. Work outside the checkout in a fresh directory. Compare every effective
+   binding with the original. Preserve portal and backend IDs, exact origins,
+   caller lists, audiences, proxy and client IDs, redirect URIs, fixed
+   names, selectable IDs, provider endpoints and credentials. Use the
+   original policy ID for the first rule file. Give additional rules their
+   own names and preserve their order.
+2. Move host settings out of defaults. Split registration, policy and
+   client files. Keep only the version in the defaults file if no shared
+   overrides are needed. Translate previous all-tool access to `["*"]`.
+   Inspect every derived prefix and callback. Remove duplicated IDs and
+   replace explicit prefixes and string entries with mapping objects.
+   Never assume two grants are equivalent just because the filenames match.
+3. Validate the complete graph and read-only mounts offline. Compare every
+   consumer of shared references, including newly enabled interactions.
+   A changed or unrepresentable previous binding requires a planned cutover.
+   Drain replicas, preserve protective keys and [publish changes](grant-storage.md#publish-a-change)
+   before reopening traffic. Preview effects on approvals, active sessions and
+   pending actions. Recheck client-specific listing and calls. Roll back by
+   publishing an equivalent earlier **version 1** graph with compatible
+   binaries. Retired bindings stay retired.
 
 ## Ingress
 
@@ -186,7 +264,7 @@ known authority and HTTPS. A browser's Origin must match the canonical origin.
 An absent Origin is allowed. Aliases always produce canonical public URLs.
 
 No proxy is trusted by default. For TLS termination, list the immediate proxy's
-exact IP in `trustedProxies` and configure it to overwrite `X-Forwarded-Proto`
+exact IP in `TrustedProxies` and configure it to overwrite `X-Forwarded-Proto`
 and `X-Forwarded-Host` with a single scheme and authority. Alternatively, preserve
 the public Host and remove incoming forwarded hosts. Strip all client-supplied
 forwarding fields at ingress. Never trust a shared client network. Untrusted peers
@@ -196,9 +274,9 @@ cannot set the external scheme or select a portal through forwarding headers.
 
 Follow [Microsoft's MCP API registration guidance](https://learn.microsoft.com/en-us/entra/agent-id/secure-mcp-server-with-entra-id).
 Configure **v2 access tokens** on the API. List the API application GUID in
-`apiAudiences`. This GUID is the trusted JWT audience. The Application ID
+the Entra file’s `apiAudiences`. This GUID is the trusted JWT audience. The Application ID
 URI qualifies Entra scopes and can differ from the portal's MCP URL.
-For the [local example](../config/examples/local/portals/cloudflare-mcp.json)
+For the [local example](../config/examples/local/entra/local.json)
 it is `api://<API-app-guid>`. An interactive portal must use the same
 identifier for [proxy sign-in](interactive.md#entra-setup). Use separate registrations when
 the same access token must never work on two portals.
@@ -245,7 +323,7 @@ the portal shows the local name above the full GUID or just the GUID when
 unmapped. It treats names as plain text and ignores MCP client names.
 No Microsoft Graph lookup is involved. Keep these labels free of secrets.
 They neither register clients nor change policy, permissions or routing.
-In particular, an identical `oauth.clients` ID still refers to a separate
+In particular, an identical registered MCP client ID still refers to a separate
 proxy client. East is direct-only as shipped. To see the labels, enable
 [interactive sign-in](interactive.md) and map an OAuth backend.
 
@@ -255,10 +333,28 @@ accepted authorization bindings and needs no offline publication.
 
 ## Credentials and relay risk
 
-Use `secret` for a mounted filename containing the complete fixed header value.
+Use a backend's inline `auth` object or a plain name referring to an
+`auth/<id>.json` profile. A `use` object can replace an OAuth profile's entire
+`scopes` list or add distinct fixed `headers` to a headers or relay profile.
+Keep issuer, registration, credentials and relay sources in the profile.
+A header destination can occur only once, ignoring case.
+
+Use `mode: "oauth"` for interactive upstream authorization. Omitting `issuer`
+requires one advertised issuer on the resource origin. Configure a separate
+trusted issuer explicitly. Without a client ID, dynamic registration requires
+an advertised registration endpoint. A configured `clientId` infers
+`preRegistered`. For `registration: "clientMetadata"`, supply the approved
+HTTPS document URL as the ID and no secret. Discovery is online. Validation
+can only print the exact issuer-specific fallback path for explicit issuers.
+
+Use `mode: "headers"` and either `secretFile` or `secretEnv` for the
+complete credential header value.
 Reserve `value` for public literals. Never put secrets in tracked files.
 Credential files contain printable ASCII with at most one final line ending.
-For pre-registered OAuth clients, `clientSecret` is also a mounted filename.
+A confidential pre-registered OAuth client or Entra proxy uses exactly one
+of `clientSecretFile` and `clientSecretEnv`. Use a bare mounted filename or
+the name of a provisioned process variable respectively. Missing inputs fail
+closed. Keep values out of commands and logs. Restart to rotate them.
 Dynamic registration takes no client credentials.
 
 A fixed credential gives every authorized caller access as the same service
@@ -271,7 +367,7 @@ original name only when both the current catalog and policy permit it.
 Workloads use fixed or explicitly mapped fields only. The portal does not
 acquire backend tokens for them.
 
-Prefer interactive OAuth. The optional `opaqueHeaderRelay` mode is a deliberate
+Prefer interactive OAuth. The optional `relay` mode is a deliberate
 exception to MCP authorization security requirements. It sends a caller-supplied
 credential to the configured backend. It cannot detect a caller copying the portal
 token into another header. Only enable it with trusted clients and destinations.
@@ -281,7 +377,7 @@ mappings must use distinct destinations.
 
 ```json
 {
-  "mode": "opaqueHeaderRelay",
+  "mode": "relay",
   "headers": [{ "name": "X-Client", "value": "portal" }],
   "mappings": [
     { "from": "X-Backend-Token", "to": "Authorization", "prefix": "Bearer ", "required": true },
@@ -411,8 +507,8 @@ question marks, apostrophes, parentheses, hyphens and periods at the
 end of a word. Avoid sensitive details, links, instructions to retry
 and claims about whether a change was committed.
 
-Each reply body is limited to 8 KiB and consumes the original `maxBytes`.
-The original `timeout` and cancellation apply throughout both stages
+Each reply body is limited to 8 KiB and consumes the original `limits.maxTotalResponseSize`.
+The original `limits.operationTimeout` and cancellation apply throughout both stages
 and all rounds. Budget for the extra TLS connections and service latency.
 Invalid or oversized replies, non-2xx, timeouts and transport errors stop
 progress. A before failure prevents that dispatch. An after failure
@@ -455,17 +551,17 @@ processing. Each response map belongs to this step alone. The gateway
 restores the original backend keys and echoes only the most recent backend
 state, when present. A replica change does not require starting over.
 
-Set these optional fields in `settings` in `defaults.json` or override
+Set these optional fields in `continuations` in `defaults.json` or override
 either in a backend file.
 
 | Setting | Default | Range | Counts |
 | --- | ---: | ---: | --- |
-| `maxContinuationRounds` | 4 | 1–32 | Additional calls after the first dispatch |
-| `maxRequestedInputs` | 16 | 1–256 | Individual requested inputs across all rounds |
+| `maxRounds` | 4 | 1–32 | Additional calls after the first dispatch |
+| `maxInputs` | 16 | 1–256 | Individual requested inputs across all rounds |
 
-The backend `timeout` starts before credential selection. It covers grant
+The backend `limits.operationTimeout` starts before credential selection. It covers grant
 lookups, discovery, dispatch and all continuations, including time spent
-waiting for the user. The original `maxBytes` counts all backend response
+waiting for the user. The original `limits.maxTotalResponseSize` counts all backend response
 bytes including repeated negotiation, lists, hook replies and results. Neither budget
 resets on another request or replica. Each individual HTTP exchange also
 has a [60-second host ceiling](capacity.md#replica-local-admission).
@@ -481,7 +577,7 @@ The portal lists tools in ordinal order by public name. It excludes names
 that are empty, contain characters outside ASCII letters, digits, dot, dash
 and underscore, or exceed 128 characters including the effective prefix and `__` separator.
 If a backend repeats a name, all copies from that backend are excluded.
-Allow and deny entries match the original name exactly, including case.
+Patterns match the whole original name with case preserved. A `*` matches zero or more characters and a `?` matches one. Every other character is literal.
 For two OAuth accounts under one trusted backend, select separate
 [connection names and prefixes](#portal-mappings), as in the
 [two-account example](../README.md#choose-the-tools-for-each-portal).
@@ -491,8 +587,8 @@ settings, provider registrations or header credentials must be independent.
 Assign each mapping only to the intended portals.
 
 Each list request runs up to four backend discoveries concurrently for up to
-30 seconds in total. Each backend also has its own `timeout`, `maxPages`,
-`maxBytes` and `maxTools` settings. The byte limit covers backend responses
+30 seconds in total. Each backend also has its own `limits.operationTimeout`, `maxPages`,
+`limits.maxTotalResponseSize` and `maxTools` settings. The byte limit covers backend responses
 including negotiation. The tool count includes excluded tools. The total
 budget for pages, bytes and tools is the sum of the assigned backend limits.
 These limits apply per request on one replica. Concurrent requests and other
@@ -533,19 +629,21 @@ and a namespaced [Vault SecretStore](https://external-secrets.io/latest/provider
 named `portal-vault` authorized to read the portal's KV path.
 
 1. Prepare an immutable revision of the nonsecret graph. The example uses
-   the local filenames, a portal whose `oauth.clientSecret` is
+   the local filenames, an Entra file whose `proxy.clientSecretFile` is
    `entra_proxy_secret` and an empty backend list. Substitute the deployment
    origin and exact ingress trust settings. Set `graph` to its source directory.
 
    ```sh
    oc create configmap mcpgateway-graph-v1 \
      --from-file="$graph/defaults.json" \
+     --from-file=entra-local.json="$graph/entra/local.json" \
+     --from-file="$graph/clients/cli.json" \
      --from-file="$graph/policies/local.json" \
      --from-file="$graph/portals/cloudflare-mcp.json" \
      --from-literal=empty=
    ```
 
-   The `empty` key projects as `backends/.keep` to create the required
+   The `empty` key projects as `backends/.gitkeep` to create the required
    directory. Add separate keys and item paths for additional JSON files.
 2. Apply the first document as an [ExternalSecret](https://external-secrets.io/latest/api/externalsecret/).
    Vault KV entry `mcpgateway/portal` holds text properties `proxy` and
@@ -578,16 +676,16 @@ named `portal-vault` authorized to read the portal's KV path.
 
 ## Selectable connections
 
-Keep strings and `connection` for administrator-assigned names. For an
+Keep a string `connection` for administrator-assigned names. For an
 interactive portal and OAuth backend, replace the fixed assignment with
 a [choice mapping](../config/examples/selectable/portals/cloudflare-mcp.json).
-Its `id` must stay unique in that portal even if the prefix changes.
+Its `connection.id` must stay unique in that portal even if the prefix changes.
 Require exactly one of `allNames: true` or a nonempty `names` list.
 Names are case-sensitive, 1–64 ASCII letters, digits, underscores or
 hyphens, beginning with a letter or digit. The policy covers reuse
 and creation. Prefix and tool filters still apply separately.
 
-To let users type a new name, set `choice.allowCreate` to true and
+To let users type a new name, set `connection.allowCreate` to true and
 set [maxUserConnections](../config/examples/selectable/backends/issues.json)
 on the backend to an integer from 1 through 2147483647. There is no
 default cap and creation is off by default. For a test graph, copy

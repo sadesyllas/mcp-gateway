@@ -13,7 +13,7 @@ public sealed class HostTests
     {
         var ct = TestContext.Current.CancellationToken;
         using var graph = new ExampleGraph();
-        graph.Edit("defaults", f => f["trustedProxies"] = new System.Text.Json.Nodes.JsonArray("127.0.0.1"));
+        graph.Proxies = ["127.0.0.1"];
         await using var app = Program.CreateApplication(["--environment", "Development",
             "--urls", "http://127.0.0.1:0", .. graph.Arguments]);
         app.MapGet("/failure", () => Task.FromException(new Exception("seeded-exception")));

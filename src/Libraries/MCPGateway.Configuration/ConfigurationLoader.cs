@@ -1,50 +1,59 @@
 using System.Collections.Frozen;
 using System.Collections.Immutable;
-using System.Globalization;
 using System.Net;
 using System.Text.Json;
-using System.Text.RegularExpressions;
+using static MCPGateway.Configuration.Quantities;
 
 namespace MCPGateway.Configuration;
 
 /// <summary>Reads version 1 JSON and mounted secret files into a validated startup snapshot.</summary>
 public static partial class ConfigurationLoader
 {
-    // TimeSpan's "c" parser also accepts bare days and incomplete clock components.
-    [GeneratedRegex(@"\A(?:[0-9]+\.)?[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,7})?\z")]
-    private static partial Regex DurationSyntax();
+    /// <summary>Validate the host ingress list and pruning age separately from the graph.</summary>
+    public static (FrozenSet<string> Proxies, TimeSpan Retention) Host(string[] proxies, string minimumPruningAge)
+    {
+        var addresses = new Field(JsonSerializer.SerializeToElement(proxies), "TrustedProxies");
+        var age = new Field(JsonSerializer.SerializeToElement(minimumPruningAge), "OpenIddict.MinimumPruningAge");
+        return (addresses.List(ProxyAddress, allowEmpty: true).ToFrozenSet(), Duration(age, default));
+    }
 
     /// <summary>Loads the whole graph or throws a sanitized <see cref="ConfigurationException"/>. No files are watched.</summary>
-    public static PortalConfiguration Load(string directory, string secretDirectory)
+    public static PortalConfiguration Load(string directory, string secretDirectory, string[]? trustedProxies = null,
+        string minimumPruningAge = "14d")
     {
+        var (proxies, retention) = Host(trustedProxies ?? [], minimumPruningAge);
         var defaults = Document(Path.Combine(directory, "defaults.json"), "defaults");
-        var documents = new List<JsonElement> { defaults.Element };
-        defaults.Object("version", "trustedProxies", "settings", "callbackOrigin", "openIddictRetention");
-        var proxies = defaults["trustedProxies"].List(ProxyAddress, optional: true, allowEmpty: true);
-
-        var shared = defaults["settings"];
-        ValidateSettings(shared);
-        // Validate even settings overridden by every backend.
-        _ = Settings(shared, shared);
-
-        var policies = Definitions(directory, "policies", documents, ReadPolicy);
+        var documents = new Dictionary<string, JsonElement> { ["defaults"] = defaults.Element };
+        defaults.Object("version", "callbackOrigin", "limits", "backendSession", "continuations", "tools");
+        var version = defaults["version"];
+        if (version.Element.ValueKind != JsonValueKind.Number || !version.Element.TryGetInt32(out var number) || number != 1)
+            throw version.Error("expected version 1");
+        _ = Settings(defaults, defaults);
+        var names = Path.Combine(directory, "identities.json");
+        var aliases = File.Exists(names) ? Document(names, "identities") : default;
+        var identities = new Identities(aliases);
+        if (!aliases.Missing)
+            documents.Add("identities", aliases.Element);
+        var credentials = new AuthenticationReader(secretDirectory, identities);
+        _ = Definitions<object>(directory, "hooks", documents, (root, _) => throw root.Error("named hooks are not supported"));
+        var profiles = Definitions(directory, "auth", documents, credentials.Profile);
+        var entra = Definitions(directory, "entra", documents, (root, _) => InteractiveAuthorization.Read(root, credentials, identities));
+        var clients = Definitions(directory, "clients", documents, InteractiveAuthorization.ReadClient);
+        var policies = Definitions(directory, "policies", documents, identities.Rule);
         var codes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var credentials = new AuthenticationReader(secretDirectory);
         var backends = Definitions(directory, "backends", documents, (root, id) =>
         {
-            root.Object("version", "id", "code", "endpoint", "allowPrivate", "auth", "settings", "maxUserConnections", "hooks");
-            var code = ToolCode(root["code"]);
+            root.Object("code", "endpoint", "allowPrivate", "auth", "limits", "backendSession", "continuations", "tools", "maxUserConnections", "hooks");
+            var code = root["code"].Missing ? id : ToolCode(root["code"]);
             if (!codes.Add(code))
                 throw root["code"].Error("ambiguous tool code");
             var allowPrivate = !root["allowPrivate"].Missing && root["allowPrivate"].Boolean();
             var endpoint = Destination.Https(root["endpoint"], allowPrivate: allowPrivate);
-            var settings = root["settings"];
-            ValidateSettings(settings);
-            var auth = credentials.Read(root["auth"]);
+            var auth = credentials.Read(root["auth"], endpoint, profiles);
             var limit = root["maxUserConnections"];
             if (!limit.Missing && auth is not BackendAuthentication.OAuth)
                 throw limit.Error("only interactive OAuth backends support creation");
-            return new BackendDefinition(id, code, endpoint, allowPrivate, auth, Settings(settings, shared))
+            return new BackendDefinition(id, code, endpoint, allowPrivate, auth, Settings(root, defaults))
             {
                 Hooks = ReadHooks(root["hooks"], allowPrivate),
                 MaxUserConnections = limit.Missing ? null : Positive(limit)
@@ -55,26 +64,27 @@ public static partial class ConfigurationLoader
         var lookup = new Dictionary<string, PortalDefinition>(StringComparer.OrdinalIgnoreCase);
         Definitions(directory, "portals", documents, (root, id) =>
         {
-            root.Object("version", "id", "hosts", "origin", "apiAudiences", "policy", "backends", "oauth", "directApplications");
+            root.Object("hosts", "origin", "entra", "policies", "backends", "oauth", "clients", "directApplications");
             var origin = Destination.Https(root["origin"], origin: true);
-            var hosts = root["hosts"].List(Destination.Authority);
-            if (!hosts.Contains(origin.Authority))
-                throw root["origin"].Error("canonical authority must be listed in hosts");
-            var audiences = root["apiAudiences"].Guids();
-            var policy = Resolve(policies, root["policy"]);
-            if (policy.AnyOf.Any(rule => rule.Audiences.Any(a => !audiences.Contains(a))))
-                throw root["policy"].Error("audience filter exceeds trusted registrations");
+            var canonical = Destination.Authority(new(JsonSerializer.SerializeToElement(origin.Authority), root["origin"].Path));
+            var extra = root["hosts"].List(Destination.Authority, optional: true, allowEmpty: true);
+            var hosts = extra.Contains(canonical) ? extra : extra.Insert(0, canonical);
+            var registration = Resolve(entra, root["entra"]);
+            var audiences = registration.Audiences;
+            var proxy = !root["oauth"].Missing && root["oauth"].Boolean()
+                ? registration.Proxy ?? throw root["oauth"].Error("missing Entra proxy") : null;
+            var policy = Identities.Bind(root["policies"], policies, audiences, proxy?.ClientId);
             var choices = new HashSet<string>();
             var assigned = new HashSet<(string Backend, string Connection)>();
             var prefixes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var ordered = root["backends"].List(item =>
             {
                 var mapping = MapBackend(item, backends);
-                if (mapping.Choice != null && (!choices.Add(mapping.Choice.Id) || root["oauth"].Missing))
+                if (mapping.Choice != null && (!choices.Add(mapping.Choice.Id) || proxy == null))
                     throw item.Error("choice requires portal OAuth and a unique ID");
                 if (!assigned.Add((mapping.Id, mapping.Connection)))
                     throw item.Error("duplicate backend assignment");
-                if (!prefixes.Add(mapping.Code))
+                if (mapping.Choice == null && !prefixes.Add(mapping.Prefix))
                     throw item.Error("ambiguous tool prefix");
                 return mapping;
             }, allowEmpty: true);
@@ -85,13 +95,13 @@ public static partial class ConfigurationLoader
                     continue;
                 if (relay.Mappings.Any(mapping => !sources.Add(mapping.From)))
                     throw root["backends"].Error("relay source reused across backends");
-                warnings.Add($"Warning: {id}/{backend.Id} enables nonstandard opaqueHeaderRelay");
+                warnings.Add($"Warning: {id}/{backend.Id} enables nonstandard relay");
             }
 
             var portal = new PortalDefinition(id, origin, hosts, audiences, policy, ordered,
-                InteractiveAuthorization.Read(root["oauth"], credentials, audiences, policy))
+                InteractiveAuthorization.Bind(root["clients"], proxy, policy, clients))
             {
-                DirectApplications = DirectApplications(root["directApplications"])
+                DirectApplications = DirectApplications(root["directApplications"], identities)
             };
             foreach (var host in hosts)
                 if (!lookup.TryAdd(host, portal))
@@ -103,16 +113,16 @@ public static partial class ConfigurationLoader
         BindReturns(defaults["callbackOrigin"], lookup);
         var authority = lookup.Values.FirstOrDefault(p => p.EntraReturn != null)?.EntraReturn?.Authority ??
             (defaults["callbackOrigin"].Missing ? null : new Uri(defaults["callbackOrigin"].Token()).Authority);
-        return new(proxies.ToFrozenSet(), lookup.ToFrozenDictionary(lookup.Comparer), warnings.ToImmutable())
+        return new(proxies, lookup.ToFrozenDictionary(lookup.Comparer), warnings.ToImmutable())
         {
-            Fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(documents))),
-            OpenIddictRetention = Duration(defaults["openIddictRetention"], TimeSpan.FromDays(14)),
+            Fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { documents, proxies = proxies.Order(StringComparer.Ordinal), retention }))),
+            OpenIddictRetention = retention,
             RegistrationKeys = authority == null ? [] : backends.Values.Where(b => b.Auth is BackendAuthentication.OAuth)
                 .Select(b => BackendReturn.Key(authority, b)).ToImmutableArray()
         };
     }
 
-    private static ImmutableDictionary<Guid, string> DirectApplications(Field field)
+    private static ImmutableDictionary<Guid, string> DirectApplications(Field field, Identities identities)
     {
         if (field.Missing)
             return ImmutableDictionary<Guid, string>.Empty;
@@ -130,10 +140,8 @@ public static partial class ConfigurationLoader
                 throw entry["displayName"].Error();
             try
             {
-                // TryParseExact also accepts signed and 0x-prefixed components.
-                var key = item.Name;
-                if (!Guid.TryParseExact(key, "D", out var id) || id == Guid.Empty ||
-                    !key.Equals(id.ToString("D"), StringComparison.OrdinalIgnoreCase) || !labels.TryAdd(id, name))
+                var id = identities.Resolve(entry, item.Name, Identities.Applications);
+                if (!labels.TryAdd(id, name))
                     throw entry.Error("invalid or duplicate application ID");
             }
             catch (InvalidOperationException)
@@ -193,41 +201,28 @@ public static partial class ConfigurationLoader
 
     private static BackendDefinition MapBackend(Field item, Dictionary<string, BackendDefinition> backends)
     {
-        if (item.Element.ValueKind == JsonValueKind.String)
-            return Resolve(backends, item);
-
-        item.Object("backend", "choice", "connection", "prefix", "allow", "deny");
-        var backend = Resolve(backends, item["backend"]);
-        if (!item["choice"].Missing)
+        item.Object("name", "connection", "tools");
+        var backend = Resolve(backends, item["name"]);
+        var field = item["connection"];
+        if (field.Element.ValueKind == JsonValueKind.Object)
         {
-            if (!item["connection"].Missing)
-                throw item.Error("choose either connection or choice");
-            var choice = ConnectionChoice.Read(item["choice"], backend);
+            var choice = ConnectionChoice.Read(field, backend);
             backend = backend with { Choice = choice, Connection = choice.Key };
         }
-        else if (!item["connection"].Missing)
+        else if (!field.Missing)
         {
             if (backend.Auth is not BackendAuthentication.OAuth)
-                throw item["connection"].Error("only interactive OAuth backends have named connections");
-            backend = backend with { Connection = item["connection"].Identifier() };
+                throw field.Error("only interactive OAuth backends have named connections");
+            backend = backend with { Connection = field.Identifier() };
+            if (!backend.ValidConnection(backend.Connection))
+                throw field.Error("ambiguous or oversized connection prefix");
         }
-        if (item["prefix"].Missing && item["allow"].Missing && item["deny"].Missing)
-            return backend;
 
-        var settings = backend.Options;
-        var restrict = !item["allow"].Missing;
-        var allow = item["allow"].List(f => f.Token(), optional: true, allowEmpty: true);
-        var deny = item["deny"].List(f => f.Token(), optional: true, allowEmpty: true);
-        return backend with
-        {
-            Code = item["prefix"].Missing ? backend.Code : ToolCode(item["prefix"]),
-            Options = settings with
-            {
-                AllowAll = settings.AllowAll && !restrict,
-                Allow = !restrict ? settings.Allow : settings.AllowAll ? allow : [.. settings.Allow.Intersect(allow)],
-                Deny = [.. settings.Deny.Union(deny)]
-            }
-        };
+        var tools = item["tools"];
+        if (tools.Missing)
+            return backend;
+        tools.Object("allow", "deny");
+        return backend.Restrict(Patterns(tools["allow"]), Patterns(tools["deny"]));
     }
 
     private static string ProxyAddress(Field field)
@@ -248,16 +243,20 @@ public static partial class ConfigurationLoader
         return normalized.ToString();
     }
 
-    private static T Resolve<T>(Dictionary<string, T> definitions, Field field) =>
+    internal static T Resolve<T>(Dictionary<string, T> definitions, Field field) =>
         definitions.TryGetValue(field.Identifier(), out var value) ? value : throw field.Error("unresolved reference");
 
-    private static Dictionary<string, T> Definitions<T>(string directory, string kind, List<JsonElement> documents, Func<Field, string, T> read)
+    private static Dictionary<string, T> Definitions<T>(string directory, string kind, Dictionary<string, JsonElement> documents, Func<Field, string, T> read)
     {
         var definitions = new Dictionary<string, T>(StringComparer.Ordinal);
         string[] paths;
         try
         {
-            paths = Directory.GetFiles(Path.Combine(directory, kind), "*.json");
+            paths = Directory.GetFiles(Path.Combine(directory, kind));
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return definitions;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -266,12 +265,15 @@ public static partial class ConfigurationLoader
 
         foreach (var path in paths.Order(StringComparer.Ordinal))
         {
+            var filename = Path.GetFileName(path);
+            if (filename == ".gitkeep")
+                continue;
+            var id = Path.GetFileNameWithoutExtension(path);
+            if (!Field.IsId(id) || filename != id + ".json" || definitions.ContainsKey(id))
+                throw new ConfigurationException(kind, "expected unique lowercase kebab-case JSON filenames");
             var root = Document(path, $"{kind}[{definitions.Count}]");
-            var id = root["id"].Identifier();
-            if (Path.GetFileNameWithoutExtension(path) != id || definitions.ContainsKey(id))
-                throw root["id"].Error("duplicate ID or filename mismatch");
             definitions.Add(id, read(root, id));
-            documents.Add(root.Element);
+            documents.Add(kind + "/" + id, root.Element);
         }
         return definitions;
     }
@@ -285,9 +287,6 @@ public static partial class ConfigurationLoader
             var root = new Field(document.RootElement.Clone(), location);
             if (root.Element.ValueKind != JsonValueKind.Object)
                 throw root.Error("expected an object");
-            var version = root["version"];
-            if (version.Element.ValueKind != JsonValueKind.Number || !version.Element.TryGetInt32(out var number) || number != 1)
-                throw version.Error("expected version 1");
             return root;
         }
         catch (JsonException ex)
@@ -300,65 +299,46 @@ public static partial class ConfigurationLoader
         }
     }
 
-    private static AccessPolicy ReadPolicy(Field root, string id)
-    {
-        root.Object("version", "id", "anyOf");
-        return new(id, root["anyOf"].List(rule =>
-        {
-            rule.Object("kind", "tenants", "audiences", "clientIds", "requiredScopes", "anyRole", "anyGroup");
-            var application = rule["kind"].Token() switch
-            {
-                "delegated" => false,
-                "application" => true,
-                _ => throw rule["kind"].Error()
-            };
-            if (application && !rule["requiredScopes"].Missing)
-                throw rule["requiredScopes"].Error("applications cannot require delegated scopes");
-            return new AccessPolicy.Alternative(application, rule["tenants"].Guids(), rule["audiences"].Guids(true),
-                rule["clientIds"].Guids(true), rule["requiredScopes"].List(f => f.Token(), optional: application),
-                rule["anyRole"].List(f => f.Token(), optional: !application), rule["anyGroup"].Guids(true));
-        }));
-    }
-
-    private static void ValidateSettings(Field settings)
-    {
-        if (!settings.Missing)
-            settings.Object("maxSessionTime", "storageTtl", "timeout", "maxPages", "maxBytes", "maxTools",
-                "maxContinuationRounds", "maxRequestedInputs", "allowAll", "allow", "deny");
-    }
-
-    private static TimeSpan Duration(Field field, TimeSpan fallback)
-    {
-        if (field.Missing)
-            return fallback;
-        var token = field.Token();
-        return DurationSyntax().IsMatch(token) &&
-            TimeSpan.TryParseExact(token, "c", CultureInfo.InvariantCulture, out var value) && value > TimeSpan.Zero
-            ? value : throw field.Error("expected a positive duration");
-    }
-
     private static int Positive(Field field, int maximum = int.MaxValue) =>
         field.Element.ValueKind == JsonValueKind.Number && field.Element.TryGetInt32(out var value) && value > 0 && value <= maximum
             ? value : throw field.Error($"expected an integer between 1 and {maximum}");
 
-    private static BackendDefinition.Settings Settings(Field settings, Field shared)
-    {
-        Field Effective(string name) => settings[name].Missing ? shared[name] : settings[name];
-
-        int Limit(string name, int fallback, int maximum = int.MaxValue)
+    private static ImmutableArray<string> Patterns(Field field) => field.Missing ? default :
+        field.List(f =>
         {
-            var field = Effective(name);
-            if (field.Missing)
-                return fallback;
-            return Positive(field, maximum);
+            var pattern = f.Token();
+            return pattern.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.' or '*' or '?')
+                ? pattern : throw f.Error("invalid tool pattern");
+        }, allowEmpty: true);
+
+    private static BackendDefinition.Settings Settings(Field root, Field shared)
+    {
+        foreach (var group in new[] { "limits", "backendSession", "continuations", "tools" })
+        {
+            if (root[group].Missing)
+                continue;
+            root[group].Object(group switch
+            {
+                "limits" => ["operationTimeout", "maxTotalResponseSize", "maxPages", "maxTools"],
+                "backendSession" => ["maxDuration", "storageTtl"],
+                "continuations" => ["maxRounds", "maxInputs"],
+                _ => ["allow", "deny"]
+            });
+        }
+        Field Effective(string group, string key) => root[group][key].Missing ? shared[group][key] : root[group][key];
+        int Limit(string group, string key, int fallback, int maximum = int.MaxValue)
+        {
+            var field = Effective(group, key);
+            return field.Missing ? fallback : Positive(field, maximum);
         }
 
-        var cap = Duration(Effective("maxSessionTime"), TimeSpan.FromDays(1));
-        var all = Effective("allowAll");
-        return new(cap, Duration(Effective("storageTtl"), cap), Duration(Effective("timeout"), TimeSpan.FromSeconds(30)),
-            Limit("maxPages", 20), Limit("maxBytes", 4194304), Limit("maxTools", 1000),
-            Limit("maxContinuationRounds", 4, 32), Limit("maxRequestedInputs", 16, 256), !all.Missing && all.Boolean(),
-            Effective("allow").List(f => f.Token(), optional: true, allowEmpty: true),
-            Effective("deny").List(f => f.Token(), optional: true, allowEmpty: true));
+        var cap = Duration(Effective("backendSession", "maxDuration"), TimeSpan.FromDays(1));
+        var allow = Patterns(Effective("tools", "allow"));
+        var deny = Patterns(Effective("tools", "deny"));
+        return new(cap, Duration(Effective("backendSession", "storageTtl"), cap),
+            Duration(Effective("limits", "operationTimeout"), TimeSpan.FromSeconds(30), timer: true),
+            Limit("limits", "maxPages", 20), Bytes(Effective("limits", "maxTotalResponseSize")), Limit("limits", "maxTools", 1000),
+            Limit("continuations", "maxRounds", 4, 32), Limit("continuations", "maxInputs", 16, 256),
+            !allow.IsDefault && allow.Contains("*"), allow.IsDefault ? [] : allow, deny.IsDefault ? [] : deny);
     }
 }

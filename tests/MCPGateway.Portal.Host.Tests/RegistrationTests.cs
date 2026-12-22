@@ -8,7 +8,7 @@ public sealed class RegistrationTests
     private const string Label63 = "seeded-" + "12345678901234567890123456789012345678901234567890123456";
 
     [Theory]
-    [InlineData("clientSecret", "missing")]
+    [InlineData("clientSecretFile", "missing")]
     [InlineData("audience", "66666666-6666-4666-8666-666666666666")]
     [InlineData("clientId", "55555555-5555-4555-8555-555555555555")]
     [InlineData("id", "https://169.254.169.254/document")]
@@ -43,7 +43,7 @@ public sealed class RegistrationTests
             var oauth = JsonNode.Parse("""
                 {
                     "clientId": "44444444-4444-4444-8444-444444444444",
-                    "clientSecret": "search_token",
+                    "clientSecretFile": "search_token",
                     "audience": "55555555-5555-4555-8555-555555555555",
                     "scopes": ["mcp.access"],
                     "clients": [{
@@ -55,8 +55,15 @@ public sealed class RegistrationTests
                 """)!;
             var target = key is "id" or "redirectUris" ? oauth["clients"]![0]! : oauth;
             target[key] = key is "scopes" or "redirectUris" ? new JsonArray(value) : JsonValue.Create(value);
-            portal["oauth"] = oauth;
+            var client = oauth["clients"]![0]!.DeepClone();
+            client["clientId"] = client["id"]!.DeepClone();
+            client.AsObject().Remove("id");
+            graph.Write("clients/example", client);
+            oauth.AsObject().Remove("clients");
+            graph.Edit("entra/east", e => e["proxy"] = oauth);
+            portal["oauth"] = true;
+            portal["clients"] = new JsonObject { ["registered"] = new JsonArray("example") };
         });
-        graph.Invalid(key == "applicationIdUri" ? ".oauth.applicationIdUri" : ".oauth");
+        graph.Invalid(key is "id" or "redirectUris" ? "clients" : key == "scopes" ? "portals" : "entra");
     }
 }

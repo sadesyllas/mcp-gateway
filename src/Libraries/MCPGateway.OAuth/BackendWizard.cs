@@ -439,7 +439,7 @@ internal sealed partial class BackendWizard(InteractionStore interactions, Backe
 
         var auth = (BackendAuthentication.OAuth)backend.Auth;
         var resuming = flow.Stage == ProviderHandoff.BackendResume;
-        var valid = resuming || ValidResponse(http.Request, discovered, auth.Issuer);
+        var valid = resuming || ValidResponse(http.Request, discovered, discovered.DiscoveredIssuer ?? auth.Issuer);
         var code = resuming ? step.Code : http.Request.Query["code"].FirstOrDefault();
         if (valid && !resuming && flow.PortalCookie != null)
         {

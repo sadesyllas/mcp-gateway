@@ -1,0 +1,17 @@
+{
+  "endpoint": "https://issues.example.org/mcp",
+  "backendSession": {
+    "maxDuration": "8h",
+    "storageTtl": "4h"
+  },
+  "limits": {
+    "operationTimeout": "2m"
+  },
+  "tools": {
+    "allow": [
+      "get_issue",
+      "list_issues"
+    ]
+  },
+  "auth": "issues"
+}

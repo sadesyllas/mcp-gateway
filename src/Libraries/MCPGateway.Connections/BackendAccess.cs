@@ -29,6 +29,9 @@ public sealed class BackendAccess
     /// <summary>A replacement invalidates continuations even when a provider returns identical token bytes.</summary>
     public Guid Approval { get; }
 
+    /// <summary>Connection chosen by this approval, captured with its grant.</summary>
+    public string Connection => backend.Connection;
+
     /// <summary>Exclude workloads and unapproved or unusable connections without falling back to another credential.</summary>
     public static async Task<BackendAccess?> SelectAsync(IGrantStore? store, IRefreshProvider? provider,
         PortalDefinition portal, BackendDefinition backend, CallerContext caller, TimeProvider time, CancellationToken ct)
@@ -42,7 +45,7 @@ public sealed class BackendAccess
         var grant = store.Open(portal.Id, backend.Id, caller, selection?.Name ?? backend.Connection, selection);
         var current = await grant.ReadAsync(ct);
         return current is { Approved: true, Approval: { } approval }
-            ? new BackendAccess(grant, approval, time, provider, portal, backend) : null;
+            ? new BackendAccess(grant, approval, time, provider, portal, backend with { Connection = selection?.Name ?? backend.Connection }) : null;
     }
 
     /// <summary>

@@ -1,13 +1,18 @@
 {
   "version": 1,
-  "trustedProxies": [],
-  "settings": {
-    "timeout": "00:00:20",
+  "limits": {
+    "operationTimeout": "20s",
     "maxPages": 10,
-    "maxBytes": 4194304,
     "maxTools": 500,
-    "maxContinuationRounds": 4,
-    "maxRequestedInputs": 16,
-    "deny": ["delete"]
+    "maxTotalResponseSize": "4MiB"
+  },
+  "continuations": {
+    "maxRounds": 4,
+    "maxInputs": 16
+  },
+  "tools": {
+    "deny": [
+      "delete"
+    ]
   }
 }

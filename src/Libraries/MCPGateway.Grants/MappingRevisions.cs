@@ -26,8 +26,7 @@ internal sealed class MappingRevisions(PortalConfiguration graph) : IMappingRevi
         choices.TryGetValue(revision, out var item) && item.Binding == binding && Eligible(item.Portal, item.Mapping, name);
 
     internal static bool Eligible(PortalDefinition portal, BackendDefinition mapping, string name) =>
-        mapping.Choice == null ? mapping.Connection == name :
-        mapping.Choice.Permits(name) && !portal.Backends.Any(b => b.Id == mapping.Id && b.Choice == null && b.Connection == name);
+        portal.Eligible(mapping, name);
 
     private static IEnumerable<Guid> DelegatedTenants(PortalDefinition portal) =>
         portal.Policy.AnyOf.Where(rule => !rule.IsApplication).SelectMany(rule => rule.Tenants);
@@ -122,7 +121,7 @@ internal sealed class MappingRevisions(PortalConfiguration graph) : IMappingRevi
         {
             Portal = portal.Id,
             backend.Id,
-            backend.Code,
+            Code = backend.Prefix,
             backend.Connection,
             Trust = proxy != null && backend.Auth is BackendAuthentication.OAuth oauth
                 ? AssignmentBinding(graph, portal, backend, oauth, legacy)

@@ -1,14 +1,66 @@
 {
   "json.schemas": [
     {
-      "fileMatch": ["defaults.json", "!backends/defaults.json", "!policies/defaults.json", "!portals/defaults.json"],
+      "fileMatch": [
+        "defaults.json",
+        "!backends/defaults.json",
+        "!policies/defaults.json",
+        "!portals/defaults.json",
+        "!clients/defaults.json",
+        "!auth/defaults.json",
+        "!entra/defaults.json"
+      ],
       "url": "./config/defaults.schema.json"
     },
     {
-      "fileMatch": ["backends/*.json", "cloudflare/cloudflare.json", "atlassian/atlassian.json"],
+      "fileMatch": [
+        "identities.json",
+        "!backends/identities.json",
+        "!policies/identities.json",
+        "!portals/identities.json",
+        "!clients/identities.json",
+        "!auth/identities.json",
+        "!entra/identities.json"
+      ],
+      "url": "./config/identities.schema.json"
+    },
+    {
+      "fileMatch": [
+        "backends/*.json",
+        "cloudflare/cloudflare.json",
+        "atlassian/atlassian.json"
+      ],
       "url": "./config/backend.schema.json"
     },
-    { "fileMatch": ["policies/*.json"], "url": "./config/policy.schema.json" },
-    { "fileMatch": ["portals/*.json"], "url": "./config/portal.schema.json" }
+    {
+      "fileMatch": [
+        "policies/*.json"
+      ],
+      "url": "./config/policy.schema.json"
+    },
+    {
+      "fileMatch": [
+        "portals/*.json"
+      ],
+      "url": "./config/portal.schema.json"
+    },
+    {
+      "fileMatch": [
+        "clients/*.json"
+      ],
+      "url": "./config/client.schema.json"
+    },
+    {
+      "fileMatch": [
+        "auth/*.json"
+      ],
+      "url": "./config/auth.schema.json"
+    },
+    {
+      "fileMatch": [
+        "entra/*.json"
+      ],
+      "url": "./config/entra.schema.json"
+    }
   ]
 }

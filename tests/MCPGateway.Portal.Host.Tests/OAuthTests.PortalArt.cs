@@ -153,9 +153,7 @@ public sealed partial class OAuthTests
     {
         CloudflareGraph(true);
         LabelApplication("Engineering desktop");
-        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = JsonNode.Parse("""
-            ["cloudflare", {"backend":"cloudflare","connection":"work","prefix":"office","allow":["docs"]}]
-            """));
+        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = JsonNode.Parse("""[{"name":"cloudflare"},{"name":"cloudflare","connection":"work","tools":{"allow":["docs"]}}]"""));
         using var oauth = new IndependentProvider { Cloudflare = true, Offline = true };
         await using var target = new WireBackend { Tools = WireBackend.ToolData("search", "docs") };
         await target.StartAsync();
@@ -194,7 +192,7 @@ public sealed partial class OAuthTests
             "el => el.matches(':focus-visible') && parseInt(getComputedStyle(el).outlineWidth) >= 3"));
         await page.Keyboard.PressAsync("Enter");
         await page.GetByText("Connection work").WaitForAsync();
-        await Screen(page, "02-work", "office__");
+        await Screen(page, "02-work", "work_cf__");
         await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
         await page.Locator("button[value=connect]").HoverAsync();
         Assert.Equal(0, await page.EvaluateAsync<int>("document.getAnimations().length"));
@@ -262,7 +260,7 @@ public sealed partial class OAuthTests
         Assert.Equal("Sign out", await session.InnerTextAsync());
         Assert.DoesNotContain("Waiting for", await page.InnerTextAsync(".session"));
         Assert.Equal(2, await page.Locator("section.connection").CountAsync());
-        foreach (var (name, prefix) in new[] { ("default", "cf"), ("work", "office") })
+        foreach (var (name, prefix) in new[] { ("default", "cf"), ("work", "work_cf") })
         {
             var card = DashboardCard(page, "cloudflare/" + name);
             Assert.Contains("Cloudflare · " + name, await card.InnerTextAsync());

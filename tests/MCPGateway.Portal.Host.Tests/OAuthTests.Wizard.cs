@@ -27,27 +27,26 @@ public sealed partial class OAuthTests
             File.Copy(Path.Combine(graph.Root, "backends/search.json"), Path.Combine(graph.Root, $"backends/{id}.json"));
             graph.Edit("backends/" + id, b =>
             {
-                b["id"] = id;
                 b["code"] = id[..1];
                 b["auth"]!["registration"] = "preRegistered";
                 b["auth"]!["clientId"] = "registered-" + id;
-                b["settings"]!["allow"] = new JsonArray(id == "beta" ? "read" : "search");
+                b["tools"]!["allow"] = new JsonArray(id == "beta" ? "read" : "search");
                 if (id == "beta")
-                    b["settings"]!["maxSessionTime"] = "08:00:00";
+                    b["backendSession"]!["maxDuration"] = "8h";
             });
         }
         graph.Edit("portals/cloudflare-mcp", p =>
         {
-            var clients = p["oauth"]!["clients"]!.AsArray();
-            var another = clients[0]!.DeepClone();
-            another["id"] = SecondClient;
-            clients.Add(another);
-            p["backends"] = new JsonArray("alpha", "middle", "beta");
+            var clients = p["clients"]!["registered"]!.AsArray();
+            graph.Edit("clients/cli", c => graph.Write("clients/" + SecondClient, c));
+            clients.Add(SecondClient);
+            p["backends"] = ExampleGraph.Mappings("alpha", "middle", "beta");
             graph.Edit("portals/west", west =>
             {
                 west["oauth"] = p["oauth"]!.DeepClone();
-                west["apiAudiences"] = p["apiAudiences"]!.DeepClone();
-                west["backends"] = new JsonArray("alpha");
+                west["clients"] = p["clients"]!.DeepClone();
+                graph.Edit("entra/local", c => graph.Write("entra/west", c));
+                west["backends"] = ExampleGraph.Mappings("alpha");
             });
         });
     }
@@ -105,9 +104,9 @@ public sealed partial class OAuthTests
     public async Task WizardBrowserSeparatesClientsUsersPortalsAndBackendsAtOneEndpoint()
     {
         SharedGraph();
-        graph.Edit("backends/alpha", b => b["settings"]!["allow"] = new JsonArray("search", "read"));
-        graph.Edit("portals/cloudflare-mcp", p => p["backends"]![0] = JsonNode.Parse("""{"backend":"alpha","deny":["read"]}"""));
-        graph.Edit("portals/west", p => p["backends"]![0] = JsonNode.Parse("""{"backend":"alpha","connection":"west","prefix":"west","allow":["read"]}"""));
+        graph.Edit("backends/alpha", b => b["tools"]!["allow"] = new JsonArray("search", "read"));
+        graph.Edit("portals/cloudflare-mcp", p => p["backends"]![0] = JsonNode.Parse("""{"name":"alpha","tools":{"deny":["read"]}}"""));
+        graph.Edit("portals/west", p => p["backends"]![0] = JsonNode.Parse("""{"name":"alpha","connection":"west","tools":{"allow":["read"]}}"""));
         await using var target = new WireBackend { Tools = WireBackend.ToolData("search", "read") };
         await target.StartAsync();
         using var oauth = new IndependentProvider { Revocation = RevokeEndpoint };
@@ -151,7 +150,7 @@ public sealed partial class OAuthTests
                 if (backend == "alpha")
                 {
                     var screen = await tab.InnerTextAsync("main");
-                    Assert.Contains(origin == West ? "Tool prefix west__" : "Tool prefix a__", screen);
+                    Assert.Contains(origin == West ? "Tool prefix west_a__" : "Tool prefix a__", screen);
                     Assert.Contains(origin == West ? "Only read." : "Only search.", screen);
                 }
                 oauth.Registered = "registered-" + backend;
@@ -209,7 +208,7 @@ public sealed partial class OAuthTests
         await Visible(a, shared, ("a__search", "new-alpha"));
         var western = await Login(page, Client, "west", ["connect"], West);
         target.Messages.Clear();
-        foreach (var (http, token, denied) in new[] { (west, western, "west__search"), (west, western, "a__search"), (a, shared, "a__read") })
+        foreach (var (http, token, denied) in new[] { (west, western, "west_a__search"), (west, western, "a__search"), (a, shared, "a__read") })
             Assert.NotNull((await WireBackend.SendAsync(http, token, denied))["error"]);
         Assert.Empty(target.Messages);
         provider.UserId = otherUser;
@@ -225,7 +224,7 @@ public sealed partial class OAuthTests
         await page.GetByText("Signed out", new() { Exact = false }).WaitForAsync();
         await List(a, all, HttpStatusCode.Unauthorized);
         await List(b, all, HttpStatusCode.Unauthorized);
-        await Visible(west, western, ("west__read", "west-alpha"));
+        await Visible(west, western, ("west_a__read", "west-alpha"));
         await Visible(a, shared, ("a__search", "new-alpha"));
         var back = await Login(page, Client, "retained", ["keep", "withdraw", "keep"]);
         // Signing back in restores the principal cookie. The old tab must still be fenced.
@@ -255,7 +254,7 @@ public sealed partial class OAuthTests
             Assert.Contains("reconnect", result["error"]!.ToJsonString(), StringComparison.OrdinalIgnoreCase);
         }
         Assert.Empty(target.Calls);
-        await Visible(west, western, ("west__read", "west-alpha"));
+        await Visible(west, western, ("west_a__read", "west-alpha"));
         await Visible(b, another, ("a__search", "third-alpha"));
         Assert.Equal(4L, await Sql("SELECT count(*) FROM backend_auth.named_grants"));
     }

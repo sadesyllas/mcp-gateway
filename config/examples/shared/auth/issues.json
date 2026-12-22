@@ -1,0 +1,9 @@
+{
+  "mode": "oauth",
+  "issuer": "https://login.example.org",
+  "clientId": "issues-gateway",
+  "clientSecretFile": "issues_client_secret",
+  "scopes": [
+    "issues:read"
+  ]
+}

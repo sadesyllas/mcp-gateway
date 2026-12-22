@@ -1,12 +1,25 @@
 {
-  "version": 1,
-  "id": "east",
-  "hosts": ["east.example.org", "alias.example.org"],
+  "hosts": [
+    "east.example.org",
+    "alias.example.org"
+  ],
   "origin": "https://east.example.org",
-  "apiAudiences": ["55555555-5555-4555-8555-555555555555"],
   "directApplications": {
-    "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa": {"displayName": "Engineering desktop"}
+    "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa": {
+      "displayName": "Engineering desktop"
+    }
   },
-  "policy": "engineering",
-  "backends": ["search", "issues"]
+  "backends": [
+    {
+      "name": "search"
+    },
+    {
+      "name": "issues"
+    }
+  ],
+  "entra": "east",
+  "policies": [
+    "engineering",
+    "automation"
+  ]
 }

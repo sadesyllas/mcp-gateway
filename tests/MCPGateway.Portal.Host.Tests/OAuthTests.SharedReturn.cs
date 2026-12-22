@@ -24,11 +24,13 @@ public sealed partial class OAuthTests
         graph.Edit("portals/cloudflare-mcp", p => graph.Edit("portals/west", west =>
         {
             west["backends"] = new JsonArray();
-            var oauth = p["oauth"]!.DeepClone();
+            var oauth = new JsonObject { ["scopes"] = new JsonArray("mcp.access"), ["clientSecretFile"] = "proxy_secret" };
             oauth["audience"] = WestApi;
             oauth["applicationIdUri"] = "api://" + WestApi;
             oauth["clientId"] = WestProxy;
-            west["oauth"] = oauth;
+            graph.Edit("entra/west", e => e["proxy"] = oauth);
+            west["oauth"] = true;
+            west["clients"] = p["clients"]!.DeepClone();
         }));
     }
 
@@ -52,10 +54,9 @@ public sealed partial class OAuthTests
         File.Copy(Path.Combine(graph.Root, "policies/engineering.json"), Path.Combine(graph.Root, "policies/multiple.json"));
         graph.Edit("policies/multiple", f =>
         {
-            f["id"] = "multiple";
-            f["anyOf"]![0]!["tenants"]!.AsArray().Add(WestProxy);
+            f["tenants"]!.AsArray().Add(WestProxy);
         });
-        graph.Edit("portals/west", f => f["policy"] = "multiple");
+        graph.Edit("portals/west", f => f["policies"]![0] = "multiple");
         var graphWithTwo = graph.Load();
         Assert.Equal(SharedReturn + "/" + Tenant, graphWithTwo.Portals[Host].EntraReturn!.AbsoluteUri);
         Assert.Equal(SharedReturn + "/organizations", graphWithTwo.Portals["west.example.org"].EntraReturn!.AbsoluteUri);
@@ -197,7 +198,6 @@ public sealed partial class OAuthTests
             File.Move(source, Path.Combine(graph.Root, "portals", id + ".json"));
             graph.Edit("portals/" + id, p =>
             {
-                p["id"] = id;
                 p["hosts"] = new JsonArray(origin.Host);
                 p["origin"] = origin.GetLeftPart(UriPartial.Authority);
             });
@@ -398,7 +398,8 @@ public sealed partial class OAuthTests
         foreach (var id in new[] { "cloudflare-mcp", "west" })
             graph.Edit("portals/" + id, portal =>
             {
-                registrations[id] = portal["oauth"]!.DeepClone();
+                registrations[id] = portal["clients"]!.DeepClone();
+                portal.AsObject().Remove("clients");
                 portal.AsObject().Remove("oauth");
             });
         await PublishAsync(graph);
@@ -414,7 +415,7 @@ public sealed partial class OAuthTests
         }
         File.Move(mount + ".offline", mount);
         foreach (var (id, registration) in registrations)
-            graph.Edit("portals/" + id, portal => portal["oauth"] = registration);
+            graph.Edit("portals/" + id, portal => { portal["oauth"] = true; portal["clients"] = registration; });
         await using var left = await StartAsync(graph, provider);
         await using var right = await StartAsync(graph, provider);
         using var a = Http(left);
@@ -454,7 +455,7 @@ public sealed partial class OAuthTests
         using var success = await Hop(a, expired.Callback, expired.Auth);
         await Sql("""UPDATE "Interactions" SET "ExpiresAt" = now() WHERE "ExpiresAt" < now() + interval '61 seconds' """);
         using var tooLate = await Hop(a, success.Headers.Location!.AbsoluteUri, expired.Portal, 400);
-        graph.Edit("portals/cloudflare-mcp", p => p["oauth"]!["scopes"] = new JsonArray("mcp.access", "extra"));
+        graph.Edit("entra/local", p => p["proxy"]!["scopes"] = new JsonArray("mcp.access", "extra"));
         await using var changed = await StartAsync(graph, provider);
         using var b = Http(changed);
         var count = provider.Exchanges;

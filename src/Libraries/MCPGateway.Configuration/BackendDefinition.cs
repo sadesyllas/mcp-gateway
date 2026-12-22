@@ -21,21 +21,102 @@ public sealed record BackendDefinition(string Id, string Code, Uri Endpoint, boo
     /// <summary>Exact OAuth connection name. Header assignments cannot override it.</summary>
     public string Connection { get; init; } = "default";
 
-    /// <summary>Check the composed name and effective tool policy before discovery or dispatch.</summary>
+    /// <summary>Derived public prefix, without the delimiter. A choice has a prefix only after selection.</summary>
+    public string Prefix => PrefixFor(Connection);
+
+    internal string PrefixFor(string name) => name == "default" || name.StartsWith(':') ? Code : name + "_" + Code;
+
+    internal bool ValidConnection(string name) => ConnectionChoice.ValidName(name) && PrefixFor(name).Length <= 125;
+
+    internal string? ChoiceName(string prefix)
+    {
+        if (Choice == null)
+            return null;
+        var name = prefix == Code ? "default" : prefix.EndsWith("_" + Code, StringComparison.Ordinal)
+            ? prefix[..^(Code.Length + 1)] : "";
+        return ValidConnection(name) && Choice.Permits(name) && PrefixFor(name) == prefix ? name : null;
+    }
+
+    /// <summary>Check the composed name and both sets of patterns before discovery or dispatch.</summary>
     public bool Permits(string name) =>
-        ValidName(name) && (Options.AllowAll || Options.Allow.Contains(name)) && !Options.Deny.Contains(name);
+        ValidName(name) && (Options.AllowAll || Matches(Options.Allow, name)) &&
+        (Options.MappingAllow == null || Matches(Options.MappingAllow.Value, name)) && !Matches(Options.Deny, name);
 
     private bool ValidName(string name) =>
-        name.Length > 0 && name.Length + Code.Length + 2 <= 128 &&
+        name.Length > 0 && name.Length + Prefix.Length + 2 <= 128 &&
         name.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.');
 
-    /// <summary>Canonical original names for consent and policy binding.
-    /// These are exclusions with AllowAll and permitted names otherwise.</summary>
-    public IEnumerable<string> PolicyNames() =>
-        (Options.AllowAll ? Options.Deny : Options.Allow.Except(Options.Deny)).Where(ValidName).Order(StringComparer.Ordinal);
+    // Greedy whole-name matching without a regex engine or exponential backtracking.
+    private static bool Matches(ImmutableArray<string> patterns, string name)
+    {
+        foreach (var pattern in patterns)
+        {
+            var star = -1;
+            var resume = 0;
+            var i = 0;
+            var j = 0;
+            while (i < name.Length)
+            {
+                if (j < pattern.Length && (pattern[j] == '?' || pattern[j] == name[i]))
+                {
+                    i++;
+                    j++;
+                }
+                else if (j < pattern.Length && pattern[j] == '*')
+                {
+                    star = j++;
+                    resume = i;
+                }
+                else if (star >= 0)
+                {
+                    j = star + 1;
+                    i = ++resume;
+                }
+                else
+                    break;
+            }
+            if (i == name.Length && pattern.AsSpan(j).Trim('*').IsEmpty)
+                return true;
+        }
+        return false;
+    }
+
+    private static bool Wildcard(string pattern) => pattern.IndexOfAny(['*', '?']) >= 0;
+
+    // Reduce finite intersections to their exact names for stable consent and publication.
+    internal BackendDefinition Restrict(ImmutableArray<string> allow, ImmutableArray<string> deny)
+    {
+        var settings = Options;
+        if (!deny.IsDefault)
+            settings = settings with { Deny = [.. settings.Deny.Union(deny)] };
+        if (!allow.IsDefault && !allow.Contains("*"))
+            settings = settings.AllowAll ? settings with { AllowAll = false, Allow = allow } :
+                !allow.Any(Wildcard) ? settings with { Allow = [.. allow.Where(n => Matches(settings.Allow, n))] } :
+                !settings.Allow.Any(Wildcard) ? settings with { Allow = [.. settings.Allow.Where(n => Matches(allow, n))] } :
+                settings with { MappingAllow = allow };
+        return this with { Options = settings };
+    }
+
+    /// <summary>Pattern intersections must be displayed and bound as separate constraints.</summary>
+    public bool HasPatterns => !Options.AllowAll && Options.Allow.Any(Wildcard);
+
+    /// <summary>Canonical policy binding. Literal names never start with a constraint marker.</summary>
+    public IEnumerable<string> PolicyNames()
+    {
+        if (HasPatterns)
+            return Options.Allow.Select(p => "+" + p).Concat((Options.MappingAllow ?? []).Select(p => "&" + p))
+                .Concat(Options.Deny.Select(p => "-" + p)).Order(StringComparer.Ordinal);
+        return (Options.AllowAll ? Options.Deny.Where(p => Wildcard(p) || ValidName(p)) : Options.Allow.Where(Permits))
+            .Order(StringComparer.Ordinal);
+    }
 
     /// <summary>Effective limits and exact original tool names after replacing list overrides.</summary>
     public sealed record Settings(TimeSpan MaxSessionTime, TimeSpan StorageTtl, TimeSpan Timeout,
         int MaxPages, int MaxBytes, int MaxTools, int MaxContinuationRounds, int MaxRequestedInputs,
-        bool AllowAll, ImmutableArray<string> Allow, ImmutableArray<string> Deny);
+        bool AllowAll, ImmutableArray<string> Allow, ImmutableArray<string> Deny)
+    {
+        /// <summary>Additional allow patterns where neither set is finite.</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public ImmutableArray<string>? MappingAllow { get; internal init; }
+    }
 }

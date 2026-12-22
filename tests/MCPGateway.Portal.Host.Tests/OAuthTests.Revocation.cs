@@ -72,14 +72,18 @@ public sealed partial class OAuthTests
     {
         var token = await Redeem(first, await Code());
         graph.Edit("defaults", f => f["callbackOrigin"] = Origin.TrimEnd('/'));
-        graph.Edit("portals/west", p => p["oauth"] = JsonSerializer.SerializeToNode(new
+        graph.Edit("entra/west", p => p["proxy"] = JsonSerializer.SerializeToNode(new
         {
             clientId = Proxy,
-            clientSecret = "proxy_secret",
+            clientSecretFile = "proxy_secret",
             audience = "66666666-6666-4666-8666-666666666666",
-            scopes = new[] { "mcp.access" },
-            clients = new[] { new { id = Client, registration = "preRegistered", redirectUris = new[] { Redirect } } }
+            scopes = new[] { "mcp.access" }
         }));
+        graph.Edit("portals/west", p =>
+        {
+            p["oauth"] = true;
+            p["clients"] = new JsonObject { ["registered"] = new JsonArray(Client) };
+        });
         await using var west = await StartAsync(graph, provider);
         west.Services.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>()
             .Get("DirectEntra:west").ConfigurationManager = west.Services
@@ -106,7 +110,7 @@ public sealed partial class OAuthTests
         await Both(provider.AccessToken!, HttpStatusCode.OK);
         await one.StopAsync(Ct);
         await two.StopAsync(Ct);
-        graph.Edit("policies/engineering", p => p["anyOf"]![0]!["anyRole"] = new JsonArray("Engineer"));
+        graph.Edit("policies/engineering", p => p["anyRole"] = new JsonArray("Engineer"));
         await using var a = await StartAsync(graph, provider);
         await using var b = await StartAsync(graph, provider);
         foreach (var app in new[] { a, b })

@@ -66,9 +66,9 @@ public sealed partial class OAuthTests
             test.graph.Edit("backends/search", b =>
             {
                 if (shorterStorage)
-                    b["settings"]!["storageTtl"] = "00:05:00";
-                b["settings"]!["maxSessionTime"] = "00:06:00";
-                b["settings"]!["timeout"] = TimeSpan.FromSeconds(timeout).ToString();
+                    b["backendSession"]!["storageTtl"] = "5m";
+                b["backendSession"]!["maxDuration"] = "6m";
+                b["limits"]!["operationTimeout"] = timeout + "s";
             });
             await Target.StartAsync();
             configure?.Invoke(1);

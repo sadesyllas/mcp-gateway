@@ -1,0 +1,35 @@
+{
+  "origin": "https://engineering.example.org",
+  "entra": "corporate",
+  "policies": [
+    "engineering",
+    "automation"
+  ],
+  "oauth": true,
+  "clients": {
+    "registered": [
+      "codex"
+    ]
+  },
+  "backends": [
+    {
+      "name": "cloudflare"
+    },
+    {
+      "name": "cloudflare",
+      "connection": "work",
+      "tools": {
+        "allow": [
+          "d*",
+          "s*"
+        ],
+        "deny": [
+          "search"
+        ]
+      }
+    },
+    {
+      "name": "issues"
+    }
+  ]
+}

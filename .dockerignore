@@ -4,6 +4,7 @@
 !Directory.Packages.props
 !src/**/*.csproj
 !src/**/*.cs
+!src/Hosts/MCPGateway.Portal.Host/appsettings.json
 **/bin/**
 **/obj/**
 !tests/https/ControlledMetadata.cs

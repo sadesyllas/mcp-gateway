@@ -19,7 +19,7 @@ internal static class ConnectionView
         {Title(backend)}
         <div class="identity"><code>{Key(backend)}</code>
         <span>Connection <code>{Encode(backend.Connection)}</code></span>
-        <span>Tool prefix <code>{Encode(backend.Code)}__</code></span></div>
+        <span>Tool prefix <code>{Encode(backend.Prefix)}__</code></span></div>
         """;
 
     private static string Key(BackendDefinition backend) => $"{Encode(backend.Id)}/{Encode(backend.Connection)}";
@@ -35,6 +35,13 @@ internal static class ConnectionView
 
     internal static string ToolAccess(BackendDefinition backend)
     {
+        if (backend.HasPatterns)
+        {
+            string Group(IEnumerable<string> patterns) => string.Join(", ", patterns.Select(p => $"<code>{Encode(p)}</code>"));
+            return "Match " + Group(backend.Options.Allow) +
+                (backend.Options.MappingAllow is { } filter ? " and match " + Group(filter) : "") +
+                (backend.Options.Deny.IsEmpty ? "" : " except " + Group(backend.Options.Deny));
+        }
         var names = string.Join(", ", backend.PolicyNames().Select(name => $"<code>{Encode(name)}</code>"));
         if (backend.Options.AllowAll)
             return "All current and future tools" + (names.Length == 0 ? "" : " except " + names);
@@ -68,7 +75,7 @@ internal static class ConnectionView
                 <section class="connection">
                 <div class="record">
                 <div class="title">{Title(backend)}{badge}</div>
-                <div class="identity"><code>{Key(backend)}</code><span>Tool prefix <code>{Encode(backend.Code)}__</code></span>
+                <div class="identity"><code>{Key(backend)}</code><span>Tool prefix <code>{Encode(backend.Prefix)}__</code></span>
                 <span>Approved clients on this portal <strong>{count}</strong></span></div>
                 </div>
                 {pending}

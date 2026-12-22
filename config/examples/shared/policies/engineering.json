@@ -1,0 +1,16 @@
+{
+  "kind": "delegated",
+  "tenants": [
+    "$corporate"
+  ],
+  "requiredScopes": [
+    "mcp.access"
+  ],
+  "anyRole": [
+    "Engineer",
+    "Operator"
+  ],
+  "anyGroup": [
+    "$platform-team"
+  ]
+}

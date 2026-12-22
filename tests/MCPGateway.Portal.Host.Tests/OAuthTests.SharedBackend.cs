@@ -20,7 +20,7 @@ public sealed partial class OAuthTests
     {
         BackendGraph();
         SharedLogin();
-        graph.Edit("portals/west", p => p["backends"] = new JsonArray("search"));
+        graph.Edit("portals/west", p => p["backends"] = ExampleGraph.Mappings("search"));
     }
 
     private async Task<(string Challenge, string Auth, string Portal)> SharedBackendChallenge(HttpClient a, HttpClient b)
@@ -175,7 +175,7 @@ public sealed partial class OAuthTests
         if (configured && advertised)
             await Connections();
         SharedBackends();
-        graph.Edit("portals/west", p => p["backends"] = JsonNode.Parse("""[{"backend":"search","connection":"west"}]"""));
+        graph.Edit("portals/west", p => p["backends"] = JsonNode.Parse("""[{"name":"search","connection":"west"}]"""));
         if (configured)
             graph.Edit("backends/search", backend =>
             {
@@ -250,7 +250,7 @@ public sealed partial class OAuthTests
         var eastern = await FinishTab(east, Origin, State);
         using var westernClient = Http(left);
         westernClient.DefaultRequestHeaders.Host = "west.example.org";
-        Assert.NotNull((await Call(westernClient, western))["result"]);
+        Assert.NotNull((await Call(westernClient, western, name: "west_find__search"))["result"]);
         Assert.Equal("Bearer seeded-west", target.Calls.Last().Headers["Authorization"]);
         Assert.NotNull((await Call(b, eastern))["result"]);
         Assert.Equal("Bearer seeded-east", target.Calls.Last().Headers["Authorization"]);
@@ -262,7 +262,7 @@ public sealed partial class OAuthTests
         oauth.Revocation = RevokeEndpoint;
         Assert.NotNull((await Call(a, eastern))["result"]);
         Assert.Equal(FirstRefresh, Assert.Single(oauth.Submitted));
-        Assert.NotNull((await Call(westernClient, western))["result"]);
+        Assert.NotNull((await Call(westernClient, western, name: "west_find__search"))["result"]);
         Assert.Equal([FirstRefresh, FirstRefresh], oauth.Submitted.ToArray());
         await east.GotoAsync(Origin + "connections");
         await (await ConfirmDisconnect(east, "search/default")).ClickAsync();
@@ -372,10 +372,9 @@ public sealed partial class OAuthTests
         File.Copy(Path.Combine(graph.Root, "backends/search.json"), Path.Combine(graph.Root, "backends/other.json"));
         graph.Edit("backends/other", b =>
         {
-            b["id"] = "other";
             b["code"] = "other";
         });
-        graph.Edit("portals/cloudflare-mcp", p => p["backends"]!.AsArray().Add("other"));
+        graph.Edit("portals/cloudflare-mcp", p => p["backends"]!.AsArray().Add(new JsonObject { ["name"] = "other" }));
         await using var left = await StartAsync(graph, provider);
         await using var right = await StartAsync(graph, provider);
         using var oauth = new IndependentProvider();

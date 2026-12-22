@@ -15,9 +15,7 @@ public sealed partial class OAuthTests
         SharedGraph();
         graph.Edit("backends/alpha", b => b["maxUserConnections"] = 2);
         foreach (var portal in new[] { "cloudflare-mcp", "west" })
-            graph.Edit("portals/" + portal, p => p["backends"] = JsonNode.Parse("""
-                [{"backend":"alpha","choice":{"id":"primary","allNames":true,"allowCreate":true}}]
-                """));
+            graph.Edit("portals/" + portal, p => p["backends"] = JsonNode.Parse("""[{"name":"alpha","connection":{"mode":"selectable","id":"primary","allNames":true,"allowCreate":true}}]"""));
         await using var left = await StartAsync(graph, provider);
         await using var right = await StartAsync(graph, provider);
         async Task<(IBackendGrant Grant, Guid Generation)> Prepare(IGrantStore store, string portal, string name)
@@ -52,12 +50,12 @@ public sealed partial class OAuthTests
         SharedGraph();
         graph.Edit("backends/alpha", b =>
         {
-            b["settings"]!.AsObject().Remove("allow");
-            b["settings"]!["allowAll"] = true;
+            b["tools"]!.AsObject().Remove("allow");
+            b["tools"]!["allow"] = new JsonArray("*");
             b["maxUserConnections"] = 1;
         });
         const string portal = "cloudflare-mcp";
-        MapSearch("""[{"backend":"alpha","choice":{"id":"primary","allNames":true,"allowCreate":true}}]""");
+        MapSearch("""[{"name":"alpha","connection":{"mode":"selectable","id":"primary","allNames":true,"allowCreate":true}}]""");
         await using var target = new WireBackend { Tools = WireBackend.ToolData(Enumerable.Range(0, 101).Select(i => $"item{i:D3}")) };
         await target.StartAsync();
         await using var left = await StartAsync(graph, provider);
@@ -94,9 +92,7 @@ public sealed partial class OAuthTests
     {
         SharedGraph();
         graph.Edit("backends/alpha", b => b["maxUserConnections"] = 1);
-        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = JsonNode.Parse("""
-            [{"backend":"alpha","choice":{"id":"workspace","allNames":true,"allowCreate":true}},"beta"]
-            """));
+        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = JsonNode.Parse("""[{"name":"alpha","connection":{"mode":"selectable","id":"workspace","allNames":true,"allowCreate":true}},{"name":"beta"}]"""));
         using var oauth = new IndependentProvider { Registered = "registered-alpha" };
         var prompt = false;
         await using var target = new WireBackend
@@ -188,8 +184,8 @@ public sealed partial class OAuthTests
         await ChooseConnectionAction(page, "connect");
         var reference = await Finish();
         var tools = (await WireBackend.SendAsync(a, reference))["result"]!["tools"]!.AsArray();
-        Assert.Equal(["a__search", "b__read"], tools.Select(t => (string)t!["name"]!));
-        await Bearer(a, reference, "a__search", "seeded-independent");
+        Assert.Equal(["b__read", "mynewone_a__search"], tools.Select(t => (string)t!["name"]!));
+        await Bearer(a, reference, "mynewone_a__search", "seeded-independent");
         await Bearer(west, original, "a__search", "seeded-original");
         await Bearer(b, reference, "b__read", "seeded-unrelated");
         var direct = provider.AccessToken!;
@@ -205,13 +201,13 @@ public sealed partial class OAuthTests
         await Screen(page, "46-independent", "Existing connection approved");
         await ChooseConnectionAction(page, "skip");
         await Screen(page, "47-outcome", "List tools again");
-        await Bearer(a, direct, "a__search", "seeded-independent");
+        await Bearer(a, direct, "mynewone_a__search", "seeded-independent");
         oauth.Registered = "registered-alpha";
         oauth.Refresh = _ => Task.FromResult(Refreshed());
         clock.Advance(31);
-        await Bearer(b, reference, "a__search", NextBearer);
+        await Bearer(b, reference, "mynewone_a__search", NextBearer);
         prompt = true;
-        var step = (await Call(a, reference, name: "a__search"))["result"];
+        var step = (await Call(a, reference, name: "mynewone_a__search"))["result"];
         Assert.NotNull(step?["requestState"]);
         prompt = false;
         var stale = await page.Context.NewPageAsync();
@@ -237,9 +233,9 @@ public sealed partial class OAuthTests
         await ChooseConnectionAction(page, "keep");
         await Finish();
         var count = target.Calls.Count();
-        Assert.NotNull((await Call(a, reference, step, 2, name: "a__search"))["error"]);
+        Assert.NotNull((await Call(a, reference, step, 2, name: "mynewone_a__search"))["error"]);
         Assert.Equal(count, target.Calls.Count());
-        await Bearer(a, reference, "a__search", NextBearer);
+        await Bearer(a, reference, "mynewone_a__search", NextBearer);
         await ChooseConnectionAction(stale, "keep");
         Assert.Contains("Start again", await stale.InnerTextAsync("main"));
         Assert.Equal(3, oauth.Exchanges);
@@ -262,7 +258,7 @@ public sealed partial class OAuthTests
         SharedGraph();
         const string portal = "cloudflare-mcp";
         graph.Edit("backends/alpha", b => b["maxUserConnections"] = 1);
-        MapSearch("""[{"backend":"alpha","choice":{"id":"workspace","allNames":true,"allowCreate":true}},"beta"]""");
+        MapSearch("""[{"name":"alpha","connection":{"mode":"selectable","id":"workspace","allNames":true,"allowCreate":true}},{"name":"beta"}]""");
         using var oauth = new IndependentProvider { Registered = "registered-alpha", Access = "seeded-new-account" };
         await using var left = await StartAsync(graph, provider);
         await using var right = await StartAsync(graph, provider);
@@ -375,9 +371,7 @@ public sealed partial class OAuthTests
     {
         SharedGraph();
         const string portal = "cloudflare-mcp";
-        const string original = """
-            [{"backend":"alpha","choice":{"id":"primary","allNames":true,"allowCreate":true}}]
-            """;
+        const string original = """[{"name":"alpha","connection":{"mode":"selectable","id":"primary","allNames":true,"allowCreate":true}}]""";
         void Policy(string mappings) => graph.Edit("portals/" + portal, p => p["backends"] = JsonNode.Parse(mappings));
         Policy(original);
         graph.Edit("backends/alpha", b => b["maxUserConnections"] = 2);
@@ -414,10 +408,8 @@ public sealed partial class OAuthTests
             Assert.Null(await store.Open(portal, "alpha", user, "another", catalog.Current with { Creating = true })
                 .BeginAsync("b", "v", Ct));
         }
-        graph.Edit("portals/west", p => p["backends"]!.AsArray().Add(JsonNode.Parse("""
-            {"backend":"alpha","prefix":"alternate","choice":{"id":"other","allNames":true}}
-            """)));
-        Policy("""[{"backend":"alpha","choice":{"id":"primary","names":["default"]}}]""");
+        graph.Edit("portals/west", p => p["backends"]!.AsArray().Add(JsonNode.Parse("""{"name":"alpha","connection":{"mode":"selectable","id":"other","allNames":true}}""")));
+        Policy("""[{"name":"alpha","connection":{"mode":"selectable","id":"primary","names":["default"]}}]""");
         var graphAfter = graph.Load();
         Task<(string Receipt, Dictionary<string, long> Counts)> Maintain(string? receipt = null) =>
             Program.MaintainDatabaseAsync(graphAfter, graph.Secrets, graphAfter.Fingerprint, receipt, Ct);
@@ -445,7 +437,7 @@ public sealed partial class OAuthTests
             Assert.True((await store.Open("west", "alpha", user).ReadAsync(Ct))!.Approved);
         }
         Policy("[]");
-        graph.Edit("portals/west", p => p["backends"] = new JsonArray("alpha"));
+        graph.Edit("portals/west", p => p["backends"] = ExampleGraph.Mappings("alpha"));
         Assert.Equal(1L, (await PublishAsync(graph))["retiredGrants"]);
         Policy(original);
         await using (var app = await StartAsync(graph, provider))

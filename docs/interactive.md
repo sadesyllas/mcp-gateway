@@ -1,46 +1,40 @@
 # Enable interactive sign-in
 
 The default local Compose graph only accepts direct Entra credentials.
-To enable the OAuth proxy, copy the graph outside the checkout and add an
-`oauth` object to each interactive portal file. The example below belongs
-in `portals/east.json`. Replace all sample registrations before use.
+To enable the broker, copy the graph outside the checkout. Add this
+`proxy` to `entra/east.json`. Replace sample IDs before use.
 
 ```json
 {
-  "oauth": {
-    "clientId": "88888888-8888-4888-8888-888888888888",
-    "clientSecret": "east_proxy_secret",
-    "audience": "55555555-5555-4555-8555-555555555555",
+  "proxy": {
+    "clientId": "44444444-4444-4444-8444-444444444444",
+    "clientSecretFile": "east_proxy_secret",
     "applicationIdUri": "api://55555555-5555-4555-8555-555555555555",
-    "scopes": ["mcp.access"],
-    "clients": [
-      {
-        "registration": "preRegistered",
-        "id": "desktop",
-        "redirectUris": ["http://127.0.0.1/return"]
-      },
-      {
-        "registration": "clientMetadata",
-        "id": "https://client.example.org/oauth.json",
-        "redirectUris": ["https://client.example.org/callback"]
-      }
-    ]
+    "scopes": ["mcp.access"]
   }
 }
 ```
+
+Add [client files](client-verification.md#operator-checklist) under `clients/`.
+In `portals/east.json` set `"oauth": true` and
+`"clients": {"registered": ["claude", "codex", "python"]}`.
+The sample delegated rule explicitly allows this proxy. Replace the caller
+list with `["$proxy"]` to follow the configured proxy on broker-enabled portals.
+A rule used on direct-only portals must retain explicit application IDs.
 
 ## Entra setup
 
 1. Configure the [portal API](configuration.md#direct-entra-access). The
    `audience` GUID must be one of the portal's trusted API audiences. Set
-   `oauth.applicationIdUri` to the registered Application ID URI. Use
+   `proxy.applicationIdUri` to the registered Application ID URI. Use
    `api://` followed by that lowercase GUID, or a canonical HTTPS DNS origin
    with optional path segments of ASCII letters, digits and `-._~`.
    Omit a trailing slash, user information, escapes, empty or dot segments,
    query and fragment. If the API already uses the canonical MCP resource
    (`https://east.example.org/mcp` here), omit the field to retain that default.
-   This setting only qualifies delegated scopes for Entra sign-in and
-   `/connections`. It never selects an endpoint or adds a JWT audience.
+   This setting qualifies delegated scopes for Entra sign-in and
+   `/connections`. An `api://` GUID joins the trusted audience set. HTTPS
+   identifiers need a separately trusted API GUID. Never use a proxy ID as an API ID.
 2. Register a separate web application with the [exact Web redirect](#shared-entra-return).
    For this single portal without `callbackOrigin`, use
    `https://east.example.org/signin-entra/east`. Grant it the listed delegated scopes on that API. The proxy requests
@@ -370,7 +364,7 @@ versions, required registrations and live test procedure.
 
 ## Connect backends
 
-Assign backends with `auth.mode` set to `interactiveOAuth` to an interactive
+Assign backends with `auth.mode` set to `oauth` to an interactive
 portal. The wizard asks about each one in configuration order. Check the
 portal, client ID, backend ID, tool prefix, permitted original names or
 exclusions, destination, issuer and scopes. All-tools access includes
@@ -383,7 +377,7 @@ to submit a decision. A client on another portal has its
 own approvals. A matching backend ID and exact name, including the implicit
 `default`, select one connection for this Entra user across portals. Different
 names allow different provider accounts. They cannot guarantee the accounts
-differ. A prefix changes tool names only.
+differ. Changing a derived prefix requires reviewing affected access.
 
 - **Allow and connect** opens provider sign-in. Complete it in the same
   browser. The backend account can differ from your Entra identity. Select
@@ -438,8 +432,9 @@ starting a new sign-in. The portal never repeats the provider exchange.
 A storage outage can leave a failed attempt listed until it expires.
 Check the client and account again before granting access.
 
-Configure the exact HTTPS issuer and explicit OAuth scope names in the
-backend file. No extra scopes are added. Providers must support path-specific
+Configure explicit OAuth scopes and the trusted HTTPS issuer in the
+backend or [auth profile](configuration.md#credentials-and-relay-risk).
+Omit the issuer only for unique same-origin discovery. No extra scopes are added. Providers must support path-specific
 resource and authorization server metadata, code with S256, public HTTPS
 discovery and endpoints on the issuer origin. Configure the exact
 [shared backend return](#shared-backend-return) for this issuer.
@@ -462,7 +457,7 @@ their own validation rules.
   `none`. The response must confirm that method and the exact callback.
   The [registration store](grant-storage.md#lifecycle) reuses the public
   client ID. The portal discards any unsolicited secret in that response.
-- `preRegistered` uses `clientId` and an optional `clientSecret` filename.
+- `preRegistered` uses `clientId` and an optional `clientSecretFile` or `clientSecretEnv` reference.
   With a secret, the portal prefers HTTP Basic and accepts client secret
   POST when advertised instead.
 - `clientMetadata` uses the public HTTPS document URL as `clientId`.

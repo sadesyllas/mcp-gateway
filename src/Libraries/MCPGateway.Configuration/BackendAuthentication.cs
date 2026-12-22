@@ -13,9 +13,14 @@ public abstract record BackendAuthentication
 
     /// <summary>Client metadata uses a URL as the client ID. Dynamic registration starts without credentials.</summary>
     public sealed record OAuth(Uri Issuer, string Registration, ImmutableArray<string> Scopes,
-        string? ClientId, ProtectedValue? ClientSecret) : BackendAuthentication;
+        string? ClientId, ProtectedValue? ClientSecret) : BackendAuthentication
+    {
+        /// <summary>Issuer is the trust origin. Bind the exact discovered issuer at registration.</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public bool DiscoverIssuer { get; internal init; }
+    }
 
-    /// <summary>Only the configured fields are sent. Mappings require explicit opaqueHeaderRelay opt-in.</summary>
+    /// <summary>Only the configured fields are sent. Mappings require explicit relay opt-in.</summary>
     public sealed record Headers(ImmutableArray<FixedHeader> Fixed, ImmutableArray<Mapping> Mappings) : BackendAuthentication;
 
     /// <summary>A literal application header or a value loaded from the secret mount.</summary>

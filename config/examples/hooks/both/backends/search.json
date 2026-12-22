@@ -1,14 +1,12 @@
 {
-  "version": 1,
-  "id": "search",
   "code": "find",
   "endpoint": "https://search.example.org/mcp",
   "auth": {
-    "mode": "fixedHeaders",
+    "mode": "headers",
     "headers": [
       {
         "name": "Authorization",
-        "secret": "search_token"
+        "secretFile": "search_token"
       },
       {
         "name": "X-Workspace",
@@ -16,15 +14,17 @@
       }
     ]
   },
-  "settings": {
-    "allow": [
-      "search",
-      "read"
-    ],
-    "timeout": "00:00:05"
-  },
   "hooks": {
     "before": "https://policy.example.org/check-request",
     "after": "https://release.example.org/check-response"
+  },
+  "limits": {
+    "operationTimeout": "5s"
+  },
+  "tools": {
+    "allow": [
+      "search",
+      "read"
+    ]
   }
 }

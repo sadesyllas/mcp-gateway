@@ -3,170 +3,238 @@
   "title": "MCPGateway version 1 configuration file",
   "description": "Use the validation command for cross-file and semantic checks, including header safety, secrets and ingress authorities.",
   "oneOf": [
-    {"$ref": "#/$defs/defaults"},
-    {"$ref": "#/$defs/backend"},
-    {"$ref": "#/$defs/policy"},
-    {"$ref": "#/$defs/portal"}
+    {
+      "$ref": "#/$defs/defaults"
+    },
+    {
+      "$ref": "#/$defs/identities"
+    },
+    {
+      "$ref": "#/$defs/backend"
+    },
+    {
+      "$ref": "#/$defs/policy"
+    },
+    {
+      "$ref": "#/$defs/portal"
+    },
+    {
+      "$ref": "#/$defs/client"
+    },
+    {
+      "$ref": "#/$defs/auth"
+    },
+    {
+      "$ref": "#/$defs/entra"
+    }
   ],
   "$defs": {
-    "id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$"},
+    "id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$"
+    },
     "toolCode": {
-      "allOf": [{"$ref": "#/$defs/id"}],
+      "allOf": [
+        {
+          "$ref": "#/$defs/id"
+        }
+      ],
       "type": "string",
       "pattern": "^(?!.*__)(?!.*_$).+$"
     },
     "assignment": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["backend"],
-      "not": {"required": ["choice", "connection"]},
       "properties": {
-        "backend": {"$ref": "#/$defs/id", "description": "Trusted ID from backends/. Use each backend and connection pair at most once per portal."},
-        "choice": {
-          "type": "object",
-          "description": "Interactive OAuth only. Let each user choose a connection for this mapping instead of a fixed assignment.",
-          "additionalProperties": false,
-          "required": ["id"],
-          "oneOf": [{"required": ["names"]}, {"required": ["allNames"]}],
-          "properties": {
-            "id": {"$ref": "#/$defs/id", "description": "Stable mapping ID unique in this portal."},
-            "names": {"type": "array", "uniqueItems": true, "minItems": 1, "items": {"$ref": "#/$defs/id"}, "description": "Exact eligible names for reuse and creation."},
-            "allNames": {"const": true, "description": "Permit all valid names for this user and backend."},
-            "allowCreate": {"type": "boolean", "default": false, "description": "Allow independent provider sign-in under a new name. Requires maxUserConnections on the backend."}
-          }
+        "name": {
+          "$ref": "#/$defs/ref",
+          "description": "Backend filename without .json. The same backend may have independent named connections."
         },
-        "connection": {"$ref": "#/$defs/id", "default": "default", "description": "Interactive OAuth only. Exact name shared across portals for this backend and user. Each portal and client needs consent."},
-        "prefix": {"$ref": "#/$defs/toolCode", "description": "Defaults to the backend code. Use a unique prefix within this portal, without __ or a trailing underscore."},
-        "allow": {"$ref": "#/$defs/tokens", "description": "Further restrict the backend to these exact original names. Omit for no extra restriction. [] permits nothing."},
-        "deny": {"$ref": "#/$defs/tokens", "description": "Exclude additional original names. Omission or [] preserves all backend exclusions."}
+        "connection": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/toolCode"
+            },
+            {
+              "type": "object",
+              "description": "Interactive OAuth only. Let each user choose a connection for this mapping instead of a fixed assignment.",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "mode"
+              ],
+              "oneOf": [
+                {
+                  "required": [
+                    "names"
+                  ]
+                },
+                {
+                  "required": [
+                    "allNames"
+                  ]
+                }
+              ],
+              "properties": {
+                "id": {
+                  "$ref": "#/$defs/id",
+                  "description": "Stable mapping ID unique in this portal."
+                },
+                "names": {
+                  "type": "array",
+                  "uniqueItems": true,
+                  "minItems": 1,
+                  "items": {
+                    "$ref": "#/$defs/toolCode"
+                  },
+                  "description": "Exact eligible names for reuse and creation."
+                },
+                "allNames": {
+                  "const": true,
+                  "description": "Permit all valid names for this user and backend."
+                },
+                "allowCreate": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "Allow independent provider sign-in under a new name. Requires maxUserConnections on the backend."
+                },
+                "mode": {
+                  "const": "selectable",
+                  "description": "User chooses one eligible name. Requires portal OAuth."
+                }
+              }
+            }
+          ],
+          "description": "OAuth only. Omit for default, specify an exact fixed name or enable user selection."
+        },
+        "tools": {
+          "$ref": "#/$defs/tools",
+          "description": "Further restrict backend permissions. No allow list means no further constraint. Empty allow hides all."
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "token": {
+      "type": "string",
+      "pattern": "^[^\\s\\x00-\\x1f\\x7f-\\x9f]+$"
+    },
+    "tokens": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/token"
       }
     },
-    "token": {"type": "string", "pattern": "^[^\\s\\x00-\\x1f\\x7f-\\x9f]+$"},
-    "tokens": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/token"}},
-    "nonempty": {"$ref": "#/$defs/tokens", "minItems": 1},
-    "ids": {"type": "array", "uniqueItems": true, "minItems": 1, "items": {"$ref": "#/$defs/guid"}},
-    "url": {"type": "string", "format": "uri", "pattern": "^[Hh][Tt][Tt][Pp][Ss]://[^@/?#\\s\\\\]+(/[^?#\\s\\\\]*)?$"},
-    "limit": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+    "nonempty": {
+      "$ref": "#/$defs/tokens",
+      "minItems": 1
+    },
+    "ids": {
+      "type": "array",
+      "uniqueItems": true,
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/identity"
+      }
+    },
+    "url": {
+      "type": "string",
+      "format": "uri",
+      "pattern": "^[Hh][Tt][Tt][Pp][Ss]://[^@/?#\\s\\\\]+(/[^?#\\s\\\\]*)?$"
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
     "duration": {
       "type": "string",
-      "pattern": "^(?![0.:]+$)([0-9]+\\.)?([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,7})?$"
-    },
-    "settings": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "maxSessionTime": {
-          "$ref": "#/$defs/duration",
-          "default": "1.00:00:00",
-          "description": "Absolute backend session cap from sign-in. Positive [days.]hh:mm:ss[.fffffff]. Built-in limit 24 hours."
-        },
-        "storageTtl": {
-          "$ref": "#/$defs/duration",
-          "description": "Storage lifetime. Positive [days.]hh:mm:ss[.fffffff]. Inherits the shared TTL or follows the effective session cap. A longer TTL cannot extend the cap."
-        },
-        "timeout": {
-          "$ref": "#/$defs/duration",
-          "default": "00:00:30",
-          "description": "Positive [days.]hh:mm:ss[.fffffff] for one operation including discovery, hooks, dispatch, continuations and input waits. Built-in limit 30 seconds."
-        },
-        "maxPages": {
-          "$ref": "#/$defs/limit",
-          "default": 20,
-          "description": "Discovery pages per backend, 1–2147483647. Built-in limit 20."
-        },
-        "maxBytes": {
-          "$ref": "#/$defs/limit",
-          "default": 4194304,
-          "description": "Response bytes per backend across negotiation, discovery, hook replies, dispatch and continuations, 1–2147483647. Built-in limit 4194304 bytes."
-        },
-        "maxTools": {
-          "$ref": "#/$defs/limit",
-          "default": 1000,
-          "description": "Discovered tools per backend including excluded tools, 1–2147483647. Built-in limit 1000."
-        },
-        "maxContinuationRounds": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 32,
-          "default": 4,
-          "description": "Additional dispatches per call after the first, 1–32. Built-in limit 4."
-        },
-        "maxRequestedInputs": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 256,
-          "default": 16,
-          "description": "Total inputs requested across all rounds per call, 1–256. Built-in limit 16."
-        },
-        "allowAll": {
-          "type": "boolean",
-          "default": false,
-          "description": "Allow all tools except denied names. Defaults to false unless inherited."
-        },
-        "allow": {
-          "$ref": "#/$defs/tokens",
-          "default": [],
-          "description": "Exact original tool names to allow. Replaces the inherited list. Use [] to clear it. Denies win."
-        },
-        "deny": {
-          "$ref": "#/$defs/tokens",
-          "default": [],
-          "description": "Exact original tool names to exclude even with allowAll. Replaces the inherited list. Use [] to clear it."
-        }
-      }
+      "pattern": "^[1-9][0-9]*(ms|s|m|h|d)$"
     },
     "defaults": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["version"],
       "properties": {
-        "version": {"$ref": "#/$defs/version"},
-        "openIddictRetention": {
-          "$ref": "#/$defs/duration",
-          "default": "14.00:00:00",
-          "description": "Minimum age from creation before eligible OpenIddict tokens and authorizations are pruned. Does not extend access."
+        "version": {
+          "$ref": "#/$defs/version",
+          "description": "Version 1 is required here only."
         },
         "callbackOrigin": {
           "type": "string",
           "pattern": "^https://[a-z0-9.-]+\\.[a-z0-9-]+(:[1-9][0-9]{0,4})?$",
           "description": "Canonical HTTPS DNS origin for Entra and backend OAuth callbacks, without a path, trailing slash or alias. Required for multiple interactive portals. Omit to use the single portal origin. Run --validate for exact backend paths."
         },
-        "trustedProxies": {
-          "type": "array",
-          "uniqueItems": true,
-          "description": "Bare IPv4 or IPv6 addresses of immediate trusted ingress proxies. Omit or use [] to trust none.",
-          "default": [],
-          "items": {"type": "string", "pattern": "^(?=.*[.:])[a-fA-F0-9.:]+$"}
+        "limits": {
+          "$ref": "#/$defs/limits",
+          "description": "Inherit operation budgets by field from defaults.json and built-ins."
         },
-        "settings": {
-          "$ref": "#/$defs/settings",
-          "description": "Shared backend settings. Omitted values use the built-in defaults. Each backend can replace individual fields."
+        "backendSession": {
+          "$ref": "#/$defs/backendSession",
+          "description": "Inherit grant deadlines by field from defaults.json and built-ins."
+        },
+        "continuations": {
+          "$ref": "#/$defs/continuations",
+          "description": "Inherit continuation limits by field from defaults.json and built-ins."
+        },
+        "tools": {
+          "$ref": "#/$defs/tools",
+          "description": "Inherit tool permissions by field from defaults.json and built-ins."
         }
       },
-      "title": "MCPGateway defaults"
+      "required": [
+        "version"
+      ]
     },
     "headers": {
       "type": "array",
       "minItems": 1,
       "items": {
         "type": "object",
-        "required": ["name"],
-        "oneOf": [{"required": ["value"]}, {"required": ["secret"]}],
+        "required": [
+          "name"
+        ],
+        "oneOf": [
+          {
+            "required": [
+              "value"
+            ]
+          },
+          {
+            "required": [
+              "secretFile"
+            ]
+          },
+          {
+            "required": [
+              "secretEnv"
+            ]
+          }
+        ],
         "properties": {
           "name": {
             "$ref": "#/$defs/headerName",
-            "description": "Unique outbound header. Authorization, X-Api-Key and Api-Key require a secret file."
+            "description": "Unique outbound header. Sensitive headers require a secret reference."
           }
         },
         "unevaluatedProperties": false,
         "allOf": [
           {
-            "if": {"required": ["value"]},
+            "if": {
+              "required": [
+                "value"
+              ]
+            },
             "else": {
               "properties": {
-                "secret": {
+                "secretEnv": {
+                  "$ref": "#/$defs/environment",
+                  "description": "Name of an environment variable containing the complete secret. Never put its value here."
+                },
+                "secretFile": {
                   "$ref": "#/$defs/id",
-                  "description": "Mounted filename under SecretDirectory containing the complete value, including any scheme. Omit value."
+                  "description": "Filename under SecretDirectory containing the complete secret. Never put its value here."
                 }
               }
             }
@@ -177,15 +245,39 @@
                 {
                   "properties": {
                     "name": {
-                      "pattern": "^([Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]|([Xx]-)?[Aa][Pp][Ii]-[Kk][Ee][Yy])$"
+                      "pattern": "^([Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]|([Xx]-)?[Aa][Pp][Ii]-[Kk][Ee][Yy])$|[Tt][Oo][Kk][Ee][Nn]|[Ss][Ee][Cc][Rr][Ee][Tt]"
                     }
                   },
-                  "required": ["name"]
+                  "required": [
+                    "name"
+                  ]
                 },
-                {"required": ["secret"]}
+                {
+                  "required": [
+                    "secretFile"
+                  ]
+                },
+                {
+                  "required": [
+                    "secretEnv"
+                  ]
+                }
               ]
             },
-            "then": {"required": ["secret"]},
+            "then": {
+              "oneOf": [
+                {
+                  "required": [
+                    "secretFile"
+                  ]
+                },
+                {
+                  "required": [
+                    "secretEnv"
+                  ]
+                }
+              ]
+            },
             "else": {
               "properties": {
                 "value": {
@@ -201,12 +293,18 @@
     "fixed": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["mode", "headers"],
+      "required": [
+        "mode",
+        "headers"
+      ],
       "properties": {
-        "mode": {"const": "fixedHeaders", "description": "Use a fixed set of service headers for every caller."},
+        "mode": {
+          "const": "headers",
+          "description": "Use a fixed set of service headers for every caller."
+        },
         "headers": {
           "$ref": "#/$defs/headers",
-          "description": "Fixed fields shared by all eligible callers. Choose one public value or mounted secret per header."
+          "description": "Fixed fields shared by all eligible callers. Choose one public value, mounted secret or environment reference per header."
         }
       }
     },
@@ -214,15 +312,18 @@
       "description": "Opt-in, nonstandard relay can expose client credentials to the configured endpoint and cannot detect a duplicated bearer. Prefer interactive OAuth.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["mode", "mappings"],
+      "required": [
+        "mode",
+        "mappings"
+      ],
       "properties": {
         "mode": {
-          "const": "opaqueHeaderRelay",
+          "const": "relay",
           "description": "Nonstandard relay sends caller-supplied credentials to this backend. Prefer interactive OAuth."
         },
         "headers": {
           "$ref": "#/$defs/headers",
-          "description": "Fixed fields shared by all eligible callers. Choose one public value or mounted secret per header."
+          "description": "Fixed fields shared by all eligible callers. Choose one public value, mounted secret or environment reference per header."
         },
         "mappings": {
           "type": "array",
@@ -230,7 +331,11 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["from", "to", "required"],
+            "required": [
+              "from",
+              "to",
+              "required"
+            ],
             "properties": {
               "from": {
                 "$ref": "#/$defs/headerName",
@@ -256,41 +361,88 @@
     },
     "oauth": {
       "type": "object",
-      "required": ["mode", "issuer", "registration"],
+      "required": [
+        "mode"
+      ],
       "properties": {
         "mode": {
-          "const": "interactiveOAuth",
-          "description": "Obtain a separate grant for each connected user. Workloads cannot use this mode."
+          "const": "oauth",
+          "description": "Interactive authorization with independent user grants."
         },
-        "issuer": {"$ref": "#/$defs/url", "description": "Exact trusted HTTPS authorization server issuer. Without advertised response issuer support, its exact text determines the unique return path."},
+        "issuer": {
+          "$ref": "#/$defs/url",
+          "description": "Trusted issuer. Omit for discovery of one exact issuer on the resource origin."
+        },
         "registration": {
-          "enum": ["dynamic", "preRegistered", "clientMetadata"],
-          "description": "Dynamic takes no credentials. Pre-registered requires a client ID and optionally a secret file. Metadata requires an HTTPS client ID only."
+          "type": "string",
+          "enum": [
+            "dynamic",
+            "preRegistered",
+            "clientMetadata"
+          ],
+          "description": "Omit for preRegistered with clientId, otherwise dynamic when supported. Metadata requires an HTTPS ID."
         },
-        "scopes": {"$ref": "#/$defs/nonempty", "description": "Minimal backend OAuth scopes. Omit for no explicit list."}
+        "scopes": {
+          "$ref": "#/$defs/nonempty",
+          "description": "Requested scopes, including offline_access when needed."
+        }
       },
       "oneOf": [
-        {"properties": {"registration": {"const": "dynamic"}}},
         {
           "properties": {
-            "registration": {"const": "preRegistered"},
-            "clientId": {
-              "$ref": "#/$defs/token",
-              "description": "Public identifier assigned by the backend authorization server."
-            },
-            "clientSecret": {
-              "$ref": "#/$defs/id",
-              "description": "Optional mounted secret filename under SecretDirectory for a pre-registered client. Never enter a credential here."
+            "registration": {
+              "const": "dynamic"
             }
           },
-          "required": ["clientId"]
+          "not": {
+            "required": [
+              "clientId"
+            ]
+          }
         },
         {
           "properties": {
-            "registration": {"const": "clientMetadata"},
-            "clientId": {"$ref": "#/$defs/url", "description": "HTTPS URL of the client metadata document."}
+            "registration": {
+              "const": "preRegistered"
+            },
+            "clientId": {
+              "$ref": "#/$defs/token",
+              "description": "Pre-registered upstream client identifier."
+            },
+            "clientSecretEnv": {
+              "$ref": "#/$defs/environment",
+              "description": "Name of an environment variable containing the complete secret. Never put its value here."
+            },
+            "clientSecretFile": {
+              "$ref": "#/$defs/id",
+              "description": "Filename under SecretDirectory containing the complete secret. Never put its value here."
+            }
           },
-          "required": ["clientId"]
+          "required": [
+            "clientId"
+          ],
+          "not": {
+            "required": [
+              "clientSecretEnv",
+              "clientSecretFile"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "registration": {
+              "const": "clientMetadata"
+            },
+            "clientId": {
+              "$ref": "#/$defs/url",
+              "description": "HTTPS client metadata document ID.",
+              "pattern": "^https://[^/]+/.+"
+            }
+          },
+          "required": [
+            "registration",
+            "clientId"
+          ]
         }
       ],
       "unevaluatedProperties": false
@@ -298,19 +450,10 @@
     "backend": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["version", "id", "code", "endpoint", "auth"],
-      "if": {"required": ["maxUserConnections"]},
-      "then": {"properties": {"auth": {"$ref": "#/$defs/oauth"}}},
       "properties": {
-        "maxUserConnections": {"$ref": "#/$defs/limit", "description": "Interactive OAuth only. Required for creation. Limit per owner across portals including reservations. No default."},
-        "version": {"$ref": "#/$defs/version"},
-        "id": {
-          "$ref": "#/$defs/id",
-          "description": "Stable backend ID matching the filename without .json. Use 1–64 ASCII letters, digits, _ or -, starting with a letter or digit."
-        },
         "code": {
           "$ref": "#/$defs/toolCode",
-          "description": "Unique default tool prefix using ID syntax. No double underscore or trailing underscore."
+          "description": "Unique code defaults to the filename. A non-default connection prepends its name and an underscore."
         },
         "endpoint": {
           "$ref": "#/$defs/url",
@@ -322,9 +465,19 @@
           "additionalProperties": false,
           "description": "Optional trusted HTTPS checks for every tools/call dispatch. Omit for no hook traffic. Use at least one stage.",
           "properties": {
-            "before": {"$ref": "#/$defs/url", "description": "Authorize the original tool and its arguments before dispatch. No default."},
-            "after": {"$ref": "#/$defs/url", "description": "Authorize release of the response or continuation. Receives arguments and tool output. No default."}
+            "before": {
+              "$ref": "#/$defs/url",
+              "description": "Authorize the original tool and its arguments before dispatch. No default."
+            },
+            "after": {
+              "$ref": "#/$defs/url",
+              "description": "Authorize release of the response or continuation. Receives arguments and tool output. No default."
+            }
           }
+        },
+        "maxUserConnections": {
+          "$ref": "#/$defs/limit",
+          "description": "Interactive OAuth only. Required for creation. Limit per owner across portals including reservations. No default."
         },
         "allowPrivate": {
           "type": "boolean",
@@ -332,159 +485,173 @@
           "description": "Permit private backend and hook endpoints. Defaults to false. Metadata and loopback addresses remain blocked."
         },
         "auth": {
-          "oneOf": [{"$ref": "#/$defs/fixed"}, {"$ref": "#/$defs/relay"}, {"$ref": "#/$defs/oauth"}],
-          "description": "Choose exactly one authentication mode. Credentials are never inherited or merged."
+          "oneOf": [
+            {
+              "$ref": "#/$defs/auth"
+            },
+            {
+              "$ref": "#/$defs/ref"
+            },
+            {
+              "$ref": "#/$defs/use"
+            }
+          ],
+          "description": "Inline mode, auth profile name or use with a limited override. Required."
         },
-        "settings": {
-          "$ref": "#/$defs/settings",
-          "description": "Each omitted field inherits from defaults.json before falling back to built-in values. Lists replace entire lists."
+        "limits": {
+          "$ref": "#/$defs/limits",
+          "description": "Inherit operation budgets by field from defaults.json and built-ins."
+        },
+        "backendSession": {
+          "$ref": "#/$defs/backendSession",
+          "description": "Inherit grant deadlines by field from defaults.json and built-ins."
+        },
+        "continuations": {
+          "$ref": "#/$defs/continuations",
+          "description": "Inherit continuation limits by field from defaults.json and built-ins."
+        },
+        "tools": {
+          "$ref": "#/$defs/tools",
+          "description": "Inherit tool permissions by field from defaults.json and built-ins."
         }
       },
-      "title": "MCPGateway backend"
+      "required": [
+        "endpoint",
+        "auth"
+      ],
+      "if": {
+        "required": [
+          "maxUserConnections"
+        ]
+      },
+      "then": {
+        "properties": {
+          "auth": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/oauth"
+              },
+              {
+                "$ref": "#/$defs/ref"
+              },
+              {
+                "$ref": "#/$defs/use"
+              }
+            ]
+          }
+        }
+      }
     },
     "policy": {
       "type": "object",
-      "additionalProperties": false,
-      "required": ["version", "id", "anyOf"],
+      "required": [
+        "kind",
+        "tenants"
+      ],
       "properties": {
-        "version": {"$ref": "#/$defs/version"},
-        "id": {
-          "$ref": "#/$defs/id",
-          "description": "Stable policy ID matching the filename without .json. Use 1–64 ASCII letters, digits, _ or -, starting with a letter or digit."
+        "kind": {
+          "enum": [
+            "delegated",
+            "workload"
+          ],
+          "description": "Delegated requires scopes. Workload requires roles and forbids delegated scopes."
         },
-        "anyOf": {
-          "type": "array",
-          "minItems": 1,
-          "items": {
-            "type": "object",
-            "required": ["kind", "tenants"],
-            "properties": {
-              "kind": {
-                "enum": ["delegated", "application"],
-                "description": "Delegated requires scopes. Application requires roles and forbids delegated scopes."
-              },
-              "tenants": {"$ref": "#/$defs/ids", "description": "Allowed Entra tenant GUIDs. At least one is required."},
-              "audiences": {
-                "$ref": "#/$defs/ids",
-                "description": "Optional nonempty subset of the portal’s trusted API application GUIDs."
-              },
-              "clientIds": {
-                "$ref": "#/$defs/ids",
-                "description": "Optional nonempty set of calling Entra application GUIDs, including the proxy for interactive sign-in."
-              },
-              "anyRole": {
-                "$ref": "#/$defs/nonempty",
-                "description": "At least one listed app role must match exactly. Required for applications, optional for delegated users."
-              },
-              "anyGroup": {
-                "$ref": "#/$defs/ids",
-                "description": "Require membership in at least one of these tenant group GUIDs. Omit for no group restriction."
-              }
-            },
-            "if": {"properties": {"kind": {"const": "application"}}},
-            "then": {"required": ["anyRole"]},
-            "else": {
-              "required": ["requiredScopes"],
-              "properties": {
-                "requiredScopes": {
-                  "$ref": "#/$defs/nonempty",
-                  "description": "All listed delegated scopes must match exactly. Required for delegated callers only."
-                }
-              }
-            },
-            "unevaluatedProperties": false
-          },
-          "description": "At least one complete alternative must match. Every condition in that alternative must pass."
-        }
-      },
-      "title": "MCPGateway policy"
-    },
-    "interactive": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["clientId", "clientSecret", "audience", "scopes", "clients"],
-      "properties": {
-        "clientId": {
-          "$ref": "#/$defs/guid",
-          "description": "Entra proxy web application GUID, distinct from all API audiences."
+        "tenants": {
+          "$ref": "#/$defs/ids",
+          "description": "Allowed Entra tenant GUIDs. At least one is required."
         },
-        "clientSecret": {
-          "$ref": "#/$defs/id",
-          "description": "Mounted Entra proxy secret filename under SecretDirectory. Never enter the secret itself."
+        "audiences": {
+          "$ref": "#/$defs/ids",
+          "description": "Optional nonempty subset of the portal’s trusted API application GUIDs."
         },
-        "audience": {"$ref": "#/$defs/guid", "description": "One of this portal’s trusted Entra API application GUIDs."},
-        "applicationIdUri": {
-          "description": "Entra scope prefix only. Use api:// followed by the lowercase audience GUID or a canonical HTTPS DNS identifier. Defaults to the portal MCP resource.",
-          "type": "string",
-          "format": "uri",
-          "pattern": "^(api://[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}|https://(?=[a-z0-9.-]{1,253}([:/]|$))([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(:[0-9]+)?(/(?![.]{1,2}(/|$))[a-zA-Z0-9._~-]+)*)$"
-        },
-        "scopes": {
+        "clientIds": {
           "type": "array",
           "uniqueItems": true,
-          "minItems": 1,
-          "items": {"$ref": "#/$defs/dottedId"},
-          "description": "Unqualified delegated API scopes, for example mcp.access. At least one must be present."
-        },
-        "clients": {
-          "type": "array",
-          "minItems": 1,
           "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["id", "registration", "redirectUris"],
-            "properties": {
-              "id": {
-                "$ref": "#/$defs/token",
-                "maxLength": 100,
-                "description": "Unique registered identifier up to 64 characters or exact HTTPS metadata URL up to 100 characters."
+            "anyOf": [
+              {
+                "$ref": "#/$defs/identity"
               },
-              "registration": {
-                "enum": ["preRegistered", "clientMetadata"],
-                "description": "Use a pre-registered identifier or an HTTPS client metadata document URL."
-              },
-              "redirectUris": {
-                "$ref": "#/$defs/nonempty",
-                "description": "Exact HTTPS or IP loopback callbacks. Only numeric loopback ports may vary. Pre-registered clients can also use exact http://localhost:PORT/callback."
+              {
+                "const": "$proxy"
               }
-            },
-            "if": {"properties": {"registration": {"const": "clientMetadata"}}},
-            "then": {"properties": {"id": {"allOf": [{"$ref": "#/$defs/url"}], "pattern": "^https://[^/]+/.+"}}},
-            "else": {"properties": {"id": {"$ref": "#/$defs/dottedId"}}}
+            ]
           },
-          "description": "Trusted public MCP clients. Pin each client ID and its permitted callbacks."
+          "description": "Exact Entra callers. Delegated omission requires OAuth and resolves to $proxy only.",
+          "minItems": 1
+        },
+        "anyRole": {
+          "$ref": "#/$defs/nonempty",
+          "description": "At least one listed app role must match exactly. Required for applications, optional for delegated users."
+        },
+        "anyGroup": {
+          "$ref": "#/$defs/ids",
+          "description": "Require membership in at least one of these tenant group GUIDs. Omit for no group restriction."
         }
-      }
+      },
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "workload"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "anyRole"
+        ],
+        "properties": {
+          "clientIds": {
+            "$ref": "#/$defs/ids",
+            "description": "Exact workload callers."
+          }
+        }
+      },
+      "else": {
+        "required": [
+          "requiredScopes"
+        ],
+        "properties": {
+          "requiredScopes": {
+            "$ref": "#/$defs/nonempty",
+            "description": "All listed delegated scopes must match exactly. Required for delegated callers only.",
+            "items": {
+              "$ref": "#/$defs/dottedId"
+            }
+          }
+        }
+      },
+      "unevaluatedProperties": false
     },
     "portal": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["version", "id", "hosts", "origin", "apiAudiences", "policy", "backends"],
       "properties": {
-        "version": {"$ref": "#/$defs/version"},
-        "id": {
-          "$ref": "#/$defs/id",
-          "description": "Stable portal ID matching the filename without .json. Use 1–64 ASCII letters, digits, _ or -, starting with a letter or digit."
+        "origin": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/url"
+            }
+          ],
+          "pattern": "^[Hh][Tt][Tt][Pp][Ss]://[^@/?#\\s\\\\]+/?$",
+          "description": "Canonical public HTTPS origin without a path."
         },
         "hosts": {
-          "$ref": "#/$defs/nonempty",
-          "description": "Exact DNS authorities including any nondefault port. Include the canonical host. No scheme or path."
+          "$ref": "#/$defs/tokens",
+          "description": "Additional exact authorities. The origin is always included."
         },
-        "origin": {
-          "allOf": [{"$ref": "#/$defs/url"}],
-          "pattern": "^[Hh][Tt][Tt][Pp][Ss]://[^@/?#\\s\\\\]+/?$",
-          "description": "Canonical HTTPS origin on a listed authority. Omit any path."
-        },
-        "apiAudiences": {"$ref": "#/$defs/ids", "description": "Trusted Entra v2 API application GUIDs for token validation."},
-        "policy": {"$ref": "#/$defs/id", "description": "ID of the reusable Entra access policy in policies/."},
         "directApplications": {
           "type": "object",
           "description": "Optional local names for verified Entra calling application GUIDs. Labels grant no access.",
-          "propertyNames": {"$ref": "#/$defs/guid"},
+          "propertyNames": {
+            "$ref": "#/$defs/identity"
+          },
           "additionalProperties": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["displayName"],
+            "required": [
+              "displayName"
+            ],
             "properties": {
               "displayName": {
                 "description": "Plain text shown above the verified application ID during access review.",
@@ -494,27 +661,464 @@
             }
           }
         },
-        "oauth": {
-          "$ref": "#/$defs/interactive",
-          "description": "Optional interactive sign-in configuration. Omit for direct Entra access only."
+        "entra": {
+          "$ref": "#/$defs/ref",
+          "description": "Registration from entra/."
+        },
+        "policies": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/ref"
+          },
+          "description": "At least one named policy must match completely.",
+          "minItems": 1
         },
         "backends": {
           "type": "array",
           "uniqueItems": true,
-          "items": {"oneOf": [{"$ref": "#/$defs/id"}, {"$ref": "#/$defs/assignment"}]},
-          "description": "Ordered backend IDs or mappings with portal-specific prefixes and narrower tool filters. Use [] for an empty catalog."
+          "items": {
+            "$ref": "#/$defs/assignment"
+          },
+          "description": "Ordered backend mappings, possibly empty."
+        },
+        "oauth": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable the broker with an Entra proxy and known clients."
+        },
+        "clients": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "registered": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/ref"
+              },
+              "description": "Known MCP clients from clients/.",
+              "minItems": 1
+            },
+            "allowRegistration": {
+              "const": false,
+              "description": "Only known registrations are supported."
+            }
+          },
+          "required": [
+            "registered"
+          ],
+          "description": "Client restrictions for this broker."
         }
       },
-      "title": "MCPGateway portal"
+      "required": [
+        "origin",
+        "entra",
+        "policies",
+        "backends"
+      ],
+      "if": {
+        "properties": {
+          "oauth": {
+            "const": true
+          }
+        },
+        "required": [
+          "oauth"
+        ]
+      },
+      "then": {
+        "required": [
+          "clients"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "clients"
+          ]
+        }
+      }
     },
     "guid": {
       "type": "string",
       "format": "uuid",
       "pattern": "^(?!00000000-0000-0000-0000-000000000000$)[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$"
     },
-    "dottedId": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$"},
-    "version": {"const": 1, "description": "Required. Use the integer 1 for this configuration format."},
-    "headerName": {"type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9!#$%&'*+.^_`|~-]+$"},
-    "headerValue": {"type": "string", "minLength": 1, "maxLength": 8192, "pattern": "^(?! +$)[ -~]+$"}
+    "dottedId": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$"
+    },
+    "version": {
+      "const": 1,
+      "description": "Required. Use the integer 1 for this configuration format."
+    },
+    "headerName": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-zA-Z0-9!#$%&'*+.^_`|~-]+$"
+    },
+    "headerValue": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 8192,
+      "pattern": "^(?! +$)[ -~]+$"
+    },
+    "ref": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "maxLength": 64
+    },
+    "identity": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/guid"
+        },
+        {
+          "type": "string",
+          "pattern": "^\\$(?!proxy$)[a-z0-9]+(-[a-z0-9]+)*$",
+          "maxLength": 65
+        }
+      ]
+    },
+    "identities": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tenants": {
+          "type": "object",
+          "propertyNames": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/ref"
+              },
+              {
+                "not": {
+                  "const": "proxy"
+                }
+              }
+            ]
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/guid"
+          },
+          "description": "Named GUIDs for tenants. Use $name only in matching identity positions."
+        },
+        "applications": {
+          "type": "object",
+          "propertyNames": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/ref"
+              },
+              {
+                "not": {
+                  "const": "proxy"
+                }
+              }
+            ]
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/guid"
+          },
+          "description": "Named GUIDs for applications. Use $name only in matching identity positions."
+        },
+        "groups": {
+          "type": "object",
+          "propertyNames": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/ref"
+              },
+              {
+                "not": {
+                  "const": "proxy"
+                }
+              }
+            ]
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/guid"
+          },
+          "description": "Named GUIDs for groups. Use $name only in matching identity positions."
+        }
+      }
+    },
+    "backendSession": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxDuration": {
+          "$ref": "#/$defs/duration",
+          "default": "24h",
+          "description": "Absolute backend session cap from sign-in. Positive integer with ms, s, m, h or d. Built-in limit 24 hours."
+        },
+        "storageTtl": {
+          "$ref": "#/$defs/duration",
+          "description": "Storage lifetime. Positive integer with ms, s, m, h or d. Inherits the shared TTL or follows the effective session cap. A longer TTL cannot extend the cap."
+        }
+      }
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "operationTimeout": {
+          "$ref": "#/$defs/duration",
+          "default": "30s",
+          "description": "Positive integer with ms, s, m, h or d for one operation including discovery, hooks, dispatch, continuations and input waits. Built-in limit 30 seconds."
+        },
+        "maxPages": {
+          "$ref": "#/$defs/limit",
+          "default": 20,
+          "description": "Discovery pages per backend, 1–2147483647. Built-in limit 20."
+        },
+        "maxTools": {
+          "$ref": "#/$defs/limit",
+          "default": 1000,
+          "description": "Discovered tools per backend including excluded tools, 1–2147483647. Built-in limit 1000."
+        },
+        "maxTotalResponseSize": {
+          "type": "string",
+          "default": "4MiB",
+          "pattern": "^[1-9][0-9]*(B|KiB|MiB)$",
+          "description": "Cumulative response size in B, KiB or MiB. Maximum 2147483647 bytes, including discovery, hooks and continuations."
+        }
+      }
+    },
+    "continuations": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxRounds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32,
+          "default": 4,
+          "description": "Additional dispatches per call after the first, 1–32. Built-in limit 4."
+        },
+        "maxInputs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256,
+          "default": 16,
+          "description": "Total inputs requested across all rounds per call, 1–256. Built-in limit 16."
+        }
+      }
+    },
+    "tools": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "allow": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9.*?_-]+$"
+          },
+          "description": "Allow original names matching whole case-sensitive patterns (* and ?). Replace inherited list, [] clears it. Denies win.",
+          "default": []
+        },
+        "deny": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9.*?_-]+$"
+          },
+          "description": "Deny original names matching whole case-sensitive patterns (* and ?). Replace inherited list, [] clears it. Denies win.",
+          "default": []
+        }
+      }
+    },
+    "environment": {
+      "type": "string",
+      "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*$"
+    },
+    "auth": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/oauth"
+        },
+        {
+          "$ref": "#/$defs/fixed"
+        },
+        {
+          "$ref": "#/$defs/relay"
+        }
+      ],
+      "description": "Complete outbound credentials. Every consumer gets access to this credential. Never chain profiles."
+    },
+    "use": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "use": {
+          "$ref": "#/$defs/ref",
+          "description": "Reference to auth/<name>.json."
+        },
+        "headers": {
+          "$ref": "#/$defs/headers",
+          "description": "Additional distinct fixed headers for headers or relay."
+        },
+        "scopes": {
+          "$ref": "#/$defs/nonempty",
+          "description": "Replace an OAuth profile’s scopes as a unit."
+        }
+      },
+      "required": [
+        "use"
+      ],
+      "not": {
+        "required": [
+          "headers",
+          "scopes"
+        ]
+      }
+    },
+    "client": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "redirectUris"
+      ],
+      "properties": {
+        "registration": {
+          "enum": [
+            "preRegistered",
+            "clientMetadata"
+          ],
+          "description": "Use a pre-registered identifier or an HTTPS client metadata document URL.",
+          "default": "preRegistered"
+        },
+        "redirectUris": {
+          "$ref": "#/$defs/nonempty",
+          "description": "Exact HTTPS or IP loopback callbacks. Only numeric loopback ports may vary. Pre-registered clients can also use exact http://localhost:PORT/callback."
+        },
+        "clientId": {
+          "$ref": "#/$defs/token",
+          "maxLength": 100,
+          "description": "Unique registered identifier up to 64 characters or exact HTTPS metadata URL up to 100 characters."
+        }
+      },
+      "if": {
+        "properties": {
+          "registration": {
+            "const": "clientMetadata"
+          }
+        },
+        "required": [
+          "registration"
+        ]
+      },
+      "then": {
+        "properties": {
+          "clientId": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/url"
+              }
+            ],
+            "pattern": "^https://[^/]+/.+"
+          }
+        },
+        "required": [
+          "clientId"
+        ]
+      },
+      "else": {
+        "properties": {
+          "clientId": {
+            "$ref": "#/$defs/dottedId"
+          }
+        }
+      }
+    },
+    "entra": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "apiAudiences": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/identity"
+          },
+          "description": "Trusted API IDs, unioned with the derived api:// GUID."
+        },
+        "proxy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "clientId": {
+              "$ref": "#/$defs/identity",
+              "description": "Entra proxy web application GUID, distinct from all API audiences."
+            },
+            "audience": {
+              "$ref": "#/$defs/identity",
+              "description": "One of this portal’s trusted Entra API application GUIDs."
+            },
+            "applicationIdUri": {
+              "description": "Entra scope prefix. Use api:// followed by the API GUID or application alias to trust that audience, or a canonical HTTPS DNS identifier. Defaults to the portal MCP resource.",
+              "type": "string",
+              "format": "uri",
+              "pattern": "^(api://\\$[a-z0-9]+(-[a-z0-9]+)*|api://[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}|https://(?=[a-z0-9.-]{1,253}([:/]|$))([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(:[0-9]+)?(/(?![.]{1,2}(/|$))[a-zA-Z0-9._~-]+)*)$"
+            },
+            "scopes": {
+              "type": "array",
+              "uniqueItems": true,
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/dottedId"
+              },
+              "description": "Unqualified delegated API scopes, for example mcp.access. At least one must be present."
+            },
+            "clientSecretEnv": {
+              "$ref": "#/$defs/environment",
+              "description": "Name of an environment variable containing the complete secret. Never put its value here."
+            },
+            "clientSecretFile": {
+              "$ref": "#/$defs/id",
+              "description": "Filename under SecretDirectory containing the complete secret. Never put its value here."
+            }
+          },
+          "required": [
+            "clientId",
+            "scopes"
+          ],
+          "description": "Reusable Entra web registration, enabled independently by each portal.",
+          "oneOf": [
+            {
+              "required": [
+                "clientSecretFile"
+              ]
+            },
+            {
+              "required": [
+                "clientSecretEnv"
+              ]
+            }
+          ]
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "apiAudiences"
+          ],
+          "properties": {
+            "apiAudiences": {
+              "minItems": 1
+            }
+          }
+        },
+        {
+          "required": [
+            "proxy"
+          ]
+        }
+      ]
+    }
   }
 }

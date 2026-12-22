@@ -1,9 +1,16 @@
 {
-  "version": 1,
-  "id": "west",
-  "hosts": ["west.example.org"],
+  "hosts": [
+    "west.example.org"
+  ],
   "origin": "https://west.example.org",
-  "apiAudiences": ["66666666-6666-4666-8666-666666666666"],
-  "policy": "engineering",
-  "backends": ["search"]
+  "backends": [
+    {
+      "name": "search"
+    }
+  ],
+  "entra": "west",
+  "policies": [
+    "engineering",
+    "automation"
+  ]
 }

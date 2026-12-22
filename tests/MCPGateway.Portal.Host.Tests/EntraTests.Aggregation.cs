@@ -16,16 +16,15 @@ public sealed partial class EntraTests
         File.WriteAllText(Path.Combine(graph.Secrets, id), "Bearer seeded-" + id);
         graph.Edit("backends/" + id, f =>
         {
-            f["id"] = id;
             f["code"] = code;
-            f["auth"]!["headers"]![0]!["secret"] = id;
-            f["settings"]!["allow"] = JsonSerializer.SerializeToNode(allowed);
+            f["auth"]!["headers"]![0]!["secretFile"] = id;
+            f["tools"]!["allow"] = JsonSerializer.SerializeToNode(allowed);
         });
     }
 
     private async Task<WebApplication> StartCatalog(WireBackend target, params string[] ids)
     {
-        graph.Edit("portals/east", p => p["backends"] = JsonSerializer.SerializeToNode(ids));
+        graph.Edit("portals/east", p => p["backends"] = ExampleGraph.Mappings(ids));
         await target.StartAsync();
         var portal = Create();
         foreach (var id in ids)
@@ -43,8 +42,8 @@ public sealed partial class EntraTests
         AddBackend("beta", "b", "search", "read");
         graph.Edit("portals/west", p =>
         {
-            p["backends"] = new JsonArray("alpha");
-            p["apiAudiences"] = new JsonArray(Api);
+            p["backends"] = ExampleGraph.Mappings("alpha");
+            p["entra"] = "east";
         });
         await using var target = new WireBackend { Tools = WireBackend.ToolData("search", "read", "Search", "new") };
         await using var portal = await StartCatalog(target, reverse ? ["beta", "alpha"] : ["alpha", "beta"]);
@@ -68,8 +67,8 @@ public sealed partial class EntraTests
                 Assert.Equal("Bearer seeded-" + credential, m.Headers["Authorization"]);
             });
             var call = Assert.Single(target.Calls);
-            Assert.Equal(name[3..], (string?)call.Body["params"]!["name"]);
-            Assert.Equal(name[3..], call.Headers["MCP-Name"]);
+            Assert.Equal(name[(name.IndexOf("__", StringComparison.Ordinal) + 2)..], (string?)call.Body["params"]!["name"]);
+            Assert.Equal(name[(name.IndexOf("__", StringComparison.Ordinal) + 2)..], call.Headers["MCP-Name"]);
             Assert.False(call.Headers.ContainsKey("Mcp-Param-Site"));
         }
 
@@ -98,13 +97,11 @@ public sealed partial class EntraTests
     {
         if (relay)
             WireBackend.Relay(graph);
-        graph.Edit("portals/east", p => p["backends"] = JsonNode.Parse("""
-            [{"backend":"search","prefix":"x","allow":["read","search","new"],"deny":["read"]}]
-            """));
+        graph.Edit("portals/east", p => p["backends"] = JsonNode.Parse("""[{"name":"search","tools":{"allow":["read","search","new"],"deny":["read"]}}]"""));
         graph.Edit("portals/west", p =>
         {
-            p["apiAudiences"] = new JsonArray(Api);
-            p["backends"] = JsonNode.Parse("""[{"backend":"search","prefix":"y","allow":["read"]}]""");
+            p["entra"] = "east";
+            p["backends"] = JsonNode.Parse("""[{"name":"search","tools":{"allow":["read"]}}]""");
         });
         await using var target = new WireBackend { Tools = WireBackend.ToolData("search", "read", "new") };
         await target.StartAsync();
@@ -113,11 +110,11 @@ public sealed partial class EntraTests
         await portal.StartAsync(Cancellation);
         using var client = BackendHttp(portal);
         var token = Token(application: workload);
-        foreach (var (host, name, other) in new[] { ("east", "x__search", "read"), ("west", "y__read", "search") })
+        foreach (var (host, name, other) in new[] { ("east", "find__search", "read"), ("west", "find__read", "search") })
         {
             client.DefaultRequestHeaders.Host = host + ".example.org";
             target.Messages.Clear();
-            foreach (var denied in new[] { name[..3] + other, name[..3] + "new", "find__search", host == "east" ? "y__read" : "x__search" })
+            foreach (var denied in new[] { name[..6] + other, name[..6] + "new", "removed__search", host == "east" ? "y__read" : "x__search" })
                 Assert.NotNull((await WireBackend.SendAsync(client, token, denied, "seeded-relay"))["error"]);
             Assert.Empty(target.Messages);
             Assert.NotNull((await WireBackend.SendAsync(client, token, name, "seeded-relay", arguments: new()))["result"]);
@@ -129,8 +126,8 @@ public sealed partial class EntraTests
                 Assert.False(m.Headers.ContainsKey("X-Backend-Token"));
             });
             var call = Assert.Single(target.Calls);
-            Assert.Equal(name[3..], call.Headers["MCP-Name"]);
-            Assert.Equal(name[3..], (string?)call.Body["params"]!["name"]);
+            Assert.Equal(name[(name.IndexOf("__", StringComparison.Ordinal) + 2)..], call.Headers["MCP-Name"]);
+            Assert.Equal(name[(name.IndexOf("__", StringComparison.Ordinal) + 2)..], (string?)call.Body["params"]!["name"]);
         }
     }
 
@@ -167,7 +164,7 @@ public sealed partial class EntraTests
     [InlineData("stall")]
     [InlineData("loop")]
     [InlineData("maxPages")]
-    [InlineData("maxBytes")]
+    [InlineData("maxTotalResponseSize")]
     [InlineData("maxTools")]
     public async Task CatalogPartialFailureIsIsolatedAndCannotBeCalled(string failure)
     {
@@ -175,8 +172,8 @@ public sealed partial class EntraTests
         graph.Edit("backends/bad", f =>
         {
             if (failure.StartsWith("max", StringComparison.Ordinal))
-                f["settings"]![failure] = failure == "maxBytes" ? 512 : 1;
-            f["settings"]!["timeout"] = "00:00:01";
+                f["limits"]![failure] = failure == "maxTotalResponseSize" ? "512B" : 1;
+            f["limits"]!["operationTimeout"] = "1s";
         });
         await using var target = new WireBackend
         {
@@ -190,7 +187,7 @@ public sealed partial class EntraTests
                 return failure switch
                 {
                     "maxTools" => "{\"tools\":" + WireBackend.ToolData("search", "unknown") + "}",
-                    "maxBytes" => "{\"tools\":" + WireBackend.ToolData("search", new string('x', 1024)) + "}",
+                    "maxTotalResponseSize" => "{\"tools\":" + WireBackend.ToolData("search", new string('x', 1024)) + "}",
                     _ => page[..^1] + ",\"nextCursor\":\"seeded-loop\"}"
                 };
             }

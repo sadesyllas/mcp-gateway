@@ -12,6 +12,23 @@ public sealed record PortalDefinition(
     ImmutableArray<BackendDefinition> Backends,
     InteractiveAuthorization? OAuth = null)
 {
+    /// <summary>Reserve fixed prefixes and reject ambiguous paths across selectable backends.
+    /// Two choices on the same backend are serialized by the shared grant directory.</summary>
+    public bool Eligible(BackendDefinition mapping, string name)
+    {
+        if (mapping.Choice == null)
+            return mapping.Connection == name;
+        var prefix = mapping.PrefixFor(name);
+        return mapping.ChoiceName(prefix) == name && !Backends.Any(other => other.Choice == null
+            ? other.Prefix.Equals(prefix, StringComparison.OrdinalIgnoreCase)
+            : other.Id != mapping.Id && other.ChoiceName(prefix) != null);
+    }
+
+    /// <summary>Resolve the exact candidate name before checking the owner's current selection.</summary>
+    public string? Candidate(BackendDefinition backend, string prefix) => backend.Choice == null
+        ? backend.Prefix == prefix ? backend.Connection : null
+        : backend.ChoiceName(prefix) is { } name && Eligible(backend, name) ? name : null;
+
     /// <summary>Local display labels only. Keys are verified direct calling application IDs.</summary>
     public ImmutableDictionary<Guid, string> DirectApplications { get; internal init; } = ImmutableDictionary<Guid, string>.Empty;
 

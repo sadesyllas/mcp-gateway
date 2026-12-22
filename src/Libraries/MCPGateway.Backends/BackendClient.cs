@@ -81,6 +81,9 @@ public sealed class BackendClient(IHttpMessageHandlerFactory handlers, TimeProvi
     public sealed class Session : IAsyncDisposable
     {
         private readonly Dictionary<string, string> headers;
+        /// <summary>Bound mapping for this operation, including the actual selected account.</summary>
+        public BackendDefinition Mapping { get; }
+
         private readonly Guid? approval;
         private readonly EndpointHandler handler;
         private readonly HttpClient http;
@@ -89,6 +92,7 @@ public sealed class BackendClient(IHttpMessageHandlerFactory handlers, TimeProvi
         internal Session(string portal, BackendDefinition backend, Dictionary<string, string> fields, IHttpMessageHandlerFactory handlers,
             CancellationToken deadline, BackendAccess? access = null)
         {
+            Mapping = access == null ? backend : backend with { Connection = access.Connection };
             headers = fields;
             approval = access?.Approval;
             handler = new EndpointHandler(backend, fields, handlers.CreateHandler(Name(backend)), deadline, access,

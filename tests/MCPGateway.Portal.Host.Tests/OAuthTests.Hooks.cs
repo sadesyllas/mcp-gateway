@@ -251,7 +251,7 @@ public sealed partial class OAuthTests
     {
         var token = await Redeem(first, await Code());
         BackendGraph();
-        MapSearch("""["search",{"backend":"search","connection":"archive","prefix":"archive"}]""");
+        MapSearch("""[{"name":"search"},{"name":"search","connection":"archive"}]""");
         HookFixture.Enable(graph);
         await using var target = new WireBackend(https: true) { Reply = AskOnce };
         await target.StartAsync();
@@ -265,7 +265,7 @@ public sealed partial class OAuthTests
         var generation = (await primary.ReadAsync(Ct))!.Generation;
         var archive = (await alternate.ReadAsync(Ct))!.Generation;
         var prompt = (await Call(a, token))["result"]!;
-        Assert.NotNull((await Call(a, token, name: "archive__search"))["result"]);
+        Assert.NotNull((await Call(a, token, name: "archive_find__search"))["result"]);
         Assert.Equal(2, target.Calls.Count());
         Assert.Equal(4, target.Hooks.Count());
         Assert.DoesNotContain("archive", string.Join("", target.Hooks.Select(h => h.Body.ToJsonString())));

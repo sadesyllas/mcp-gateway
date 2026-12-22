@@ -20,11 +20,11 @@ public sealed partial class OAuthTests
         graph.Edit("defaults", f => f["callbackOrigin"] = Origin.TrimEnd('/'));
         graph.Edit("portals/west", west =>
         {
-            west["backends"] = JsonNode.Parse("""["search",{"backend":"search","connection":"work","prefix":"team"}]""");
-            var clients = west["oauth"]!["clients"]!.AsArray();
-            var colliding = clients[0]!.DeepClone();
-            colliding["id"] = Proxy;
-            clients.Add(colliding);
+            west["backends"] = JsonNode.Parse("""[{"name":"search"},{"name":"search","connection":"work"}]""");
+            var clients = west["clients"]!["registered"]!.AsArray();
+            graph.Edit("clients/cli", c => graph.Write("clients/colliding", c));
+            graph.Edit("clients/colliding", c => c["clientId"] = Proxy);
+            clients.Add("colliding");
         });
     }
 

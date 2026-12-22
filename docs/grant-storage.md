@@ -125,8 +125,8 @@ revisions for retired bindings. It cannot restore access.
 1. Validate an immutable, complete **intended** graph independently of the
    deployment mount. Check every expected portal, client, policy, backend
    and secret version. Save the `Graph` value as `expected`. This fingerprint
-   covers the ordered JSON documents, including settings outside the
-   protected bindings. It excludes mounted credentials. Never derive it
+   covers the named JSON documents, normalized proxy addresses and host
+   pruning age, including settings outside the protected bindings. It excludes mounted credentials. Never derive it
    from a suspected partial mount. Use the same binary for all steps.
 2. Close ingress, drain requests, stop all replicas and jobs, disable
    automatic restarts and fence old writers, including earlier binaries.
@@ -383,8 +383,8 @@ confirming a new change.
 
 ### Expiry and refresh
 
-The session ends after `maxSessionTime` (24 hours by default). A successful
-credential write resets `storageTtl` (the session cap by default), subject to
+The session ends after `backendSession.maxDuration` (24 hours by default). A successful
+credential write resets `backendSession.storageTtl` (the session cap by default), subject to
 the original deadline, known provider expiry and access expiry when refresh
 is impossible. Reads, approvals and refresh leases do not reset it. Credentials
 require validated access expiry. Expired state immediately loses authority.
@@ -530,8 +530,10 @@ the [pinned address transition](local-https.md#prepare-a-compatible-rollback).
 Then [upgrade storage](local-https.md#upgrade-storage-after-the-address-transition)
 on the graph published at the new addresses.
 
-Drain and fence older binaries first. Start one isolated current replica with
-the **original complete graph** to apply `20261221184542_UserChoices` in
+Drain and fence older binaries first. If your graph predates the new layout,
+perform this storage upgrade with the original graph at `8711cea` before
+[reauthoring](configuration.md#reauthor-an-existing-graph). Start one isolated
+replica of the compatible host with the **original complete graph** to apply `20261221184542_UserChoices` in
 `backend_auth`. Verify readiness and the migration history before changing
 any mappings. The additive migration preserves fixed approvals. The first
 startup records the configured fixed names alongside their assignment

@@ -1,40 +1,89 @@
+using System.Collections.Immutable;
 using System.Text;
+using System.Text.Json;
 using static MCPGateway.Configuration.BackendAuthentication;
 
 namespace MCPGateway.Configuration;
 
-internal sealed class AuthenticationReader(string secretDirectory)
+internal sealed class AuthenticationReader(string secretDirectory, Identities identities)
 {
-    internal BackendAuthentication Read(Field auth)
+    internal BackendAuthentication Read(Field auth, Uri endpoint, Dictionary<string, BackendAuthentication> profiles)
     {
-        if (auth.Element.ValueKind != System.Text.Json.JsonValueKind.Object)
-            throw auth.Error();
+        BackendAuthentication result;
+        if (auth.Element.ValueKind == JsonValueKind.String)
+            result = ConfigurationLoader.Resolve(profiles, auth);
+        else if (!auth["use"].Missing)
+        {
+            auth.Object("use", "scopes", "headers");
+            var profile = ConfigurationLoader.Resolve(profiles, auth["use"]);
+            result = profile switch
+            {
+                OAuth oauth when auth["headers"].Missing => auth["scopes"].Missing ? oauth :
+                    oauth with { Scopes = Scopes(auth["scopes"]) },
+                Headers headers when auth["scopes"].Missing => headers with
+                {
+                    Fixed = headers.Fixed.AddRange(Fixed(auth["headers"],
+                        new(headers.Fixed.Select(h => h.Name).Concat(headers.Mappings.Select(h => h.To)), StringComparer.OrdinalIgnoreCase), true))
+                },
+                _ => throw auth.Error("unsupported profile override")
+            };
+        }
+        else
+            result = Profile(auth, "");
+
+        if (result is OAuth { DiscoverIssuer: true } automatic)
+        {
+            var origin = endpoint.GetLeftPart(UriPartial.Authority);
+            return automatic with { Issuer = Destination.Https(new(JsonSerializer.SerializeToElement(origin), auth.Path)) };
+        }
+        return result;
+    }
+
+    internal BackendAuthentication Profile(Field auth, string id)
+    {
         var mode = auth["mode"];
         return mode.Token() switch
         {
-            "interactiveOAuth" => ReadOAuth(auth),
-            "fixedHeaders" => ReadHeaders(auth, relay: false),
-            "opaqueHeaderRelay" => ReadHeaders(auth, relay: true),
+            "oauth" => ReadOAuth(auth),
+            "headers" => ReadHeaders(auth, relay: false),
+            "relay" => ReadHeaders(auth, relay: true),
             _ => throw mode.Error()
         };
     }
 
+    private ImmutableArray<string> Scopes(Field field) => field.List(identities.Scope);
+
     private OAuth ReadOAuth(Field auth)
     {
-        auth.Object("mode", "issuer", "registration", "scopes", "clientId", "clientSecret");
-        var issuer = Destination.Https(auth["issuer"]);
-        var scopes = auth["scopes"].List(f => f.Token(), optional: true);
-        var registration = auth["registration"].Token();
+        auth.Object("mode", "issuer", "registration", "scopes", "clientId", "clientSecretFile", "clientSecretEnv");
+        var discover = auth["issuer"].Missing;
+        var issuer = discover ? null! : identities.Issuer(auth["issuer"]);
+        var scopes = auth["scopes"].Missing ? [] : Scopes(auth["scopes"]);
         var id = auth["clientId"];
-        var secret = auth["clientSecret"];
-        return registration switch
+        var registration = auth["registration"].Missing ? id.Missing ? "dynamic" : "preRegistered" : auth["registration"].Token();
+        var secret = auth["clientSecretFile"].Missing && auth["clientSecretEnv"].Missing ? null : Secret(auth, "clientSecret");
+        var client = registration switch
         {
-            "dynamic" when id.Missing && secret.Missing => new(issuer, registration, scopes, null, null),
-            "preRegistered" => new(issuer, registration, scopes, id.Token(), secret.Missing ? null : Secret(secret)),
-            "clientMetadata" when secret.Missing => new(issuer, registration, scopes, Destination.Https(id).OriginalString, null),
+            "dynamic" when id.Missing && secret == null => null,
+            "preRegistered" when !id.Token().Contains('$') => id.Token(),
+            "clientMetadata" when secret == null && Destination.Https(id).AbsolutePath != "/" => id.Token(),
             _ => throw auth["registration"].Error("incompatible OAuth settings")
         };
+        return new OAuth(issuer, registration, scopes, client, secret) { DiscoverIssuer = discover };
     }
+
+    private ImmutableArray<FixedHeader> Fixed(Field field, HashSet<string> targets, bool optional) =>
+        field.List(item =>
+        {
+            item.Object("name", "value", "secretFile", "secretEnv");
+            var name = Header(item["name"], targets, source: false);
+            var literal = item["value"];
+            if (!literal.Missing && (!item["secretFile"].Missing || !item["secretEnv"].Missing ||
+                name.ToLowerInvariant() is "authorization" or "x-api-key" or "api-key" ||
+                name.Contains("token", StringComparison.OrdinalIgnoreCase) || name.Contains("secret", StringComparison.OrdinalIgnoreCase)))
+                throw literal.Error("a single secret reference is required");
+            return new FixedHeader(name, literal.Missing ? Secret(item, "secret") : new(ValidateValue(literal, literal.Text())));
+        }, optional: optional);
 
     private Headers ReadHeaders(Field auth, bool relay)
     {
@@ -45,19 +94,7 @@ internal sealed class AuthenticationReader(string secretDirectory)
 
         var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var sources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var headers = auth["headers"].List(item =>
-        {
-            item.Object("name", "value", "secret");
-            var name = Header(item["name"], targets, source: false);
-            var literal = item["value"];
-            var secret = item["secret"];
-            if (literal.Missing == secret.Missing)
-                throw item.Error("specify either value or secret");
-            if (!literal.Missing && name.ToLowerInvariant() is "authorization" or "x-api-key" or "api-key")
-                throw literal.Error("a secret reference is required");
-            return new FixedHeader(name, literal.Missing ? Secret(secret) : new(ValidateValue(literal, literal.Text())));
-        }, optional: relay);
-
+        var headers = Fixed(auth["headers"], targets, relay);
         var mappings = auth["mappings"].List(item =>
         {
             item.Object("from", "to", "prefix", "required");
@@ -94,8 +131,19 @@ internal sealed class AuthenticationReader(string secretDirectory)
         return value;
     }
 
-    internal ProtectedValue Secret(Field reference)
+    internal ProtectedValue Secret(Field item, string prefix)
     {
+        var reference = item[prefix + "File"];
+        var variable = item[prefix + "Env"];
+        if (reference.Missing == variable.Missing)
+            throw reference.Error("specify one file or environment secret");
+        if (!variable.Missing)
+        {
+            var key = variable.Token();
+            if (char.IsAsciiDigit(key[0]) || key.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '_'))
+                throw variable.Error("invalid environment variable name");
+            return new(ValidateValue(variable, Environment.GetEnvironmentVariable(key) ?? ""));
+        }
         var name = reference.Identifier();
         try
         {

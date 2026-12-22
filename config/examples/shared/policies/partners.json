@@ -1,0 +1,13 @@
+{
+  "kind": "delegated",
+  "tenants": [
+    "$corporate",
+    "$partner"
+  ],
+  "requiredScopes": [
+    "mcp.access"
+  ],
+  "anyRole": [
+    "Partner"
+  ]
+}

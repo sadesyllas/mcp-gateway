@@ -20,7 +20,7 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
 {
     /// <summary>Server-held metadata for one transaction. Never accept these fields from a callback.</summary>
     public sealed record Provider(Uri Authorization, Uri Token, string Method, BackendRegistration Registration,
-        Uri Redirect, bool RequiresIssuer);
+        Uri Redirect, bool RequiresIssuer, Uri? DiscoveredIssuer = null);
 
     /// <summary>Configure a dedicated public backchannel, independent of the MCP endpoint's private network opt-in.</summary>
     public static void Register(IServiceCollection services)
@@ -92,6 +92,16 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
         using var client = clients.CreateClient(nameof(BackendOAuth));
         var resource = await SendAsync(client, new(HttpMethod.Get,
             Metadata(backend.Endpoint, "oauth-protected-resource")), ct);
+        if (auth.DiscoverIssuer)
+        {
+            var servers = resource.GetProperty("authorization_servers");
+            var value = servers.GetArrayLength() == 1 ? servers[0].GetString() : null;
+            if (!Uri.TryCreate(value, UriKind.Absolute, out var selected) || !selected.IsWellFormedOriginalString() ||
+                selected.GetLeftPart(UriPartial.Authority) != auth.Issuer.OriginalString ||
+                value != auth.Issuer.OriginalString && value != auth.Issuer.OriginalString + selected.AbsolutePath)
+                throw new InvalidDataException();
+            auth = auth with { Issuer = selected };
+        }
         if (Text(resource, "resource") != backend.Endpoint.AbsoluteUri ||
             !Includes(resource, "authorization_servers", auth.Issuer.OriginalString) ||
             !Includes(resource, "bearer_methods_supported", "header", true) ||
@@ -141,6 +151,8 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
             redirect,
             Revocation = revocation?.OriginalString
         });
+        if (auth.DiscoverIssuer)
+            binding = JsonSerializer.Serialize(new { binding, issuer = auth.Issuer.OriginalString });
         var actual = purpose == Purpose.Connect
             ? await registrations.GetOrRegisterAsync(key, binding, observed?.Generation, RegisterAsync, ct)
             : expected?.Binding == binding ? expected : throw new RegistrationChanged();
@@ -171,7 +183,7 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
 
         operation?.Complete(Outcome.Success);
         return new(authorization, revoke ? revocation ?? throw new InvalidDataException() : token,
-            revoke ? Method("revocation_endpoint_auth_methods_supported", true) : method, actual, new Uri(redirect), requiresIssuer);
+            revoke ? Method("revocation_endpoint_auth_methods_supported", true) : method, actual, new Uri(redirect), requiresIssuer, auth.DiscoverIssuer ? auth.Issuer : null);
     }
 
     /// <summary>Check the exact client again after a browser round trip or new discovery.</summary>
@@ -213,7 +225,7 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
         var request = TokenRequest(provider, auth, form);
         var started = time.GetUtcNow();
         var result = await SendAsync(client, request, ct);
-        return ParseTokens(backend, provider.Registration, auth.Scopes, result, started, null, operation);
+        return ParseTokens(backend, provider, auth.Scopes, result, started, null, operation);
     }
 
     private static HttpRequestMessage TokenRequest(Provider provider, BackendAuthentication.OAuth auth,
@@ -236,10 +248,11 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
     }
 
     private static (BackendTokens Tokens, ImmutableArray<string> Scopes) ParseTokens(BackendDefinition backend,
-        BackendRegistration registration, ImmutableArray<string> approved, JsonElement result, DateTimeOffset started, string? priorRefresh,
+        Provider provider, ImmutableArray<string> approved, JsonElement result, DateTimeOffset started, string? priorRefresh,
         PortalTelemetry.Scope? operation)
     {
         var auth = (BackendAuthentication.OAuth)backend.Auth;
+        var registration = provider.Registration;
         var access = Text(result, "access_token");
         if (!Text(result, "token_type").Equals("Bearer", StringComparison.OrdinalIgnoreCase) ||
             !result.TryGetProperty("expires_in", out var lifetime) || !lifetime.TryGetInt32(out var seconds) || seconds <= 0 ||
@@ -249,7 +262,7 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
             throw new InvalidDataException();
         }
         if (result.TryGetProperty("resource", out var resource) && resource.GetString() != backend.Endpoint.AbsoluteUri ||
-            result.TryGetProperty("iss", out var issuer) && issuer.GetString() != auth.Issuer.OriginalString)
+            result.TryGetProperty("iss", out var issuer) && issuer.GetString() != (provider.DiscoveredIssuer ?? auth.Issuer).OriginalString)
         {
             operation?.Complete(Outcome.InvalidBinding);
             throw new InvalidDataException();
@@ -335,7 +348,7 @@ public sealed class BackendOAuth(IHttpClientFactory clients, TimeProvider time, 
             if (response.StatusCode != HttpStatusCode.OK || result.TryGetProperty("error", out _))
                 return (RefreshFailure(response.StatusCode, result), null);
             using var validation = PortalTelemetry.Begin(Operation.BackendOAuth, backend: backend);
-            var (tokens, _) = ParseTokens(backend, provider.Registration, current.Scopes, result, started, refresh, validation);
+            var (tokens, _) = ParseTokens(backend, provider, current.Scopes, result, started, refresh, validation);
             return (RefreshStatus.Success, tokens);
         }
         catch (RegistrationChanged)

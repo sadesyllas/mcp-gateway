@@ -118,8 +118,12 @@ internal readonly record struct Field(JsonElement Element, string Path)
         return items.MoveToImmutable();
     }
 
-    internal Guid GuidValue() => Guid.TryParseExact(Token(), "D", out var value) && value != Guid.Empty
-        ? value : throw Error();
+    internal static bool IsId(string id) => id.Length is > 0 and <= 64 && id[0] != '-' && id[^1] != '-' &&
+        !id.Contains("--", StringComparison.Ordinal) && id.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '-');
 
-    internal ImmutableArray<Guid> Guids(bool optional = false) => List(item => item.GuidValue(), optional);
+    internal Guid GuidValue() => GuidValue(Token(), this);
+
+    internal static Guid GuidValue(string token, Field field) =>
+        Guid.TryParseExact(token, "D", out var value) && value != Guid.Empty &&
+        token.Equals(value.ToString("D"), StringComparison.OrdinalIgnoreCase) ? value : throw field.Error();
 }

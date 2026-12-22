@@ -120,7 +120,7 @@ public sealed partial class OAuthTests
         SharedBackends();
         var grantFirst = scenario != "challenge-handoff";
         if (grantFirst)
-            graph.Edit("backends/search", b => b["settings"]!["storageTtl"] = "00:00:25");
+            graph.Edit("backends/search", b => b["backendSession"]!["storageTtl"] = "25s");
         var clock = new RefreshClock();
         using var oauth = new IndependentProvider { ExpectedCallback = SharedBackend };
         await using var left = await StartAsync(graph, provider, time: clock);

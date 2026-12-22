@@ -13,12 +13,11 @@ public sealed partial class OAuthTests
         File.Copy(Path.Combine(graph.Root, "backends/search.json"), Path.Combine(graph.Root, "backends/healthy.json"));
         graph.Edit("backends/healthy", b =>
         {
-            b["id"] = "healthy";
             b["code"] = "healthy";
             b["endpoint"] = "https://healthy.example.org/mcp";
             b["auth"]!["issuer"] = "https://healthy.example.org";
         });
-        graph.Edit("portals/cloudflare-mcp", p => p["backends"]!.AsArray().Add("healthy"));
+        graph.Edit("portals/cloudflare-mcp", p => p["backends"]!.AsArray().Add(new JsonObject { ["name"] = "healthy" }));
     }
 
     private static async Task AssertRefused(Task<HttpResponseMessage> request)

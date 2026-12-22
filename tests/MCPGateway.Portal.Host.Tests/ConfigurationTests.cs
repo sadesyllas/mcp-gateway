@@ -14,14 +14,14 @@ public sealed class ConfigurationTests : IDisposable
     public void RetentionOnlyChangesOpenIddictHousekeeping()
     {
         Assert.Equal(TimeSpan.FromDays(14), graph.Load().OpenIddictRetention);
-        graph.Edit("defaults", f => f["openIddictRetention"] = "00:00:01");
+        graph.Pruning = "1s";
         var config = graph.Load();
         Assert.Equal(TimeSpan.FromSeconds(1), config.OpenIddictRetention);
         Assert.Equal(TimeSpan.FromDays(1), config.Portals["west.example.org"].Backends.Single().Options.MaxSessionTime);
         foreach (var value in new[] { "0", "00:00:00", "-01:00:00", "15", "01:61:00" })
         {
-            graph.Edit("defaults", f => f["openIddictRetention"] = value);
-            graph.Invalid("defaults.openIddictRetention");
+            graph.Pruning = value;
+            graph.Invalid("OpenIddict.MinimumPruningAge");
         }
     }
 
@@ -29,57 +29,61 @@ public sealed class ConfigurationTests : IDisposable
     public void SchemaDefaultsMatchEffectiveSettingsAndBackendOverrides()
     {
         var definitions = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "schema.json")))!["$defs"]!;
-        var expected = new JsonObject();
-        foreach (var (name, field) in definitions["settings"]!["properties"]!.AsObject())
-            if (name != "storageTtl")
-                expected[name] = field!["default"]!.DeepClone();
-        Assert.Null(definitions["settings"]!["properties"]!["storageTtl"]!["default"]);
-
-        void Check()
+        JsonNode Properties(string name) => definitions[name]!["properties"]!;
+        Assert.Equal("24h", (string?)Properties("backendSession")["maxDuration"]!["default"]);
+        Assert.Null(Properties("backendSession")["storageTtl"]!["default"]);
+        Assert.Equal("4MiB", (string?)Properties("limits")["maxTotalResponseSize"]!["default"]);
+        Assert.Equal("30s", (string?)Properties("limits")["operationTimeout"]!["default"]);
+        Assert.Empty(Properties("tools")["allow"]!["default"]!.AsArray());
+        graph.Write("defaults", new JsonObject { ["version"] = 1 });
+        graph.Edit("backends/search", f =>
         {
-            var snapshot = graph.Load();
-            var backend = snapshot.Portals["west.example.org"].Backends.Single();
-            Assert.Equal(definitions["backend"]!["properties"]!["allowPrivate"]!["default"]!.GetValue<bool>(), backend.AllowPrivate);
-            Assert.Empty(snapshot.TrustedProxies);
-            Assert.Empty(definitions["defaults"]!["properties"]!["trustedProxies"]!["default"]!.AsArray());
-            var actual = JsonSerializer.SerializeToNode(backend.Options, JsonSerializerOptions.Web);
-            Assert.True(JsonNode.DeepEquals(expected, actual), $"Expected {expected}, got {actual}");
-        }
-
+            f.AsObject().Remove("tools");
+            f.AsObject().Remove("limits");
+        });
+        BackendDefinition.Settings Read() => graph.Load().Portals["west.example.org"].Backends.Single().Options;
+        var defaults = Read();
+        Assert.Equal(TimeSpan.FromDays(1), defaults.MaxSessionTime);
+        Assert.Equal(defaults.MaxSessionTime, defaults.StorageTtl);
+        Assert.Equal(TimeSpan.FromSeconds(30), defaults.Timeout);
+        Assert.Equal(4194304, defaults.MaxBytes);
+        Assert.Equal((int)Properties("limits")["maxPages"]!["default"]!, defaults.MaxPages);
+        Assert.Equal((int)Properties("limits")["maxTools"]!["default"]!, defaults.MaxTools);
+        Assert.Empty(defaults.Allow);
+        Assert.Empty(defaults.Deny);
         graph.Edit("defaults", f =>
         {
-            f.AsObject().Remove("settings");
-            f.AsObject().Remove("trustedProxies");
+            f["backendSession"] = new JsonObject { ["maxDuration"] = "4h" };
+            f["limits"] = new JsonObject { ["maxPages"] = 5, ["maxTotalResponseSize"] = "5KiB" };
+            f["tools"] = new JsonObject { ["allow"] = new JsonArray("*"), ["deny"] = new JsonArray("delete") };
         });
-        graph.Edit("backends/search", f => f.AsObject().Remove("settings"));
-        expected["storageTtl"] = expected["maxSessionTime"]!.DeepClone();
-        Check();
-
-        graph.Edit("defaults", f => f["settings"] = JsonNode.Parse("""
-            { "maxSessionTime": "04:00:00", "maxPages": 5, "allowAll": true, "deny": ["delete"] }
-            """));
-        graph.Edit("backends/search", f => f["settings"] = JsonNode.Parse("""
-            { "maxSessionTime": "02:00:00", "allowAll": false, "deny": [] }
-            """));
-        expected["maxPages"] = 5;
-        expected["maxSessionTime"] = "02:00:00";
-        expected["storageTtl"] = "02:00:00";
-        Check();
-        graph.Edit("defaults", f => f["settings"]!["storageTtl"] = "00:20:00");
-        expected["storageTtl"] = "00:20:00";
-        Check();
+        graph.Edit("backends/search", f =>
+        {
+            f["backendSession"]!["maxDuration"] = "2h";
+            f["limits"]!["operationTimeout"] = "2m";
+            f["tools"]!["allow"] = new JsonArray();
+            f["tools"]!["deny"] = new JsonArray();
+        });
+        Assert.Equal(TimeSpan.FromHours(2), Read().StorageTtl);
+        Assert.Equal(TimeSpan.FromMinutes(2), Read().Timeout);
+        Assert.Equal(5, Read().MaxPages);
+        Assert.Equal(5120, Read().MaxBytes);
+        Assert.Empty(Read().Allow);
+        Assert.Empty(Read().Deny);
+        graph.Edit("defaults", f => f["backendSession"]!["storageTtl"] = "20m");
+        Assert.Equal(TimeSpan.FromMinutes(20), Read().StorageTtl);
     }
 
     [Fact]
     public void ContinuationLimitsInheritIndependently()
     {
-        graph.Edit("defaults", f => f.AsObject().Remove("settings"));
+        graph.Edit("defaults", f => f.AsObject().Remove("continuations"));
         var backend = graph.Load().Portals["east.example.org"].Backends[0];
         Assert.Equal(4, backend.Options.MaxContinuationRounds);
         Assert.Equal(16, backend.Options.MaxRequestedInputs);
-        graph.Edit("defaults", f => f["settings"] = new JsonObject { ["maxContinuationRounds"] = 32, ["maxRequestedInputs"] = 256 });
-        graph.Edit("backends/search", f => f["settings"]!["maxContinuationRounds"] = 1);
-        graph.Edit("backends/issues", f => f["settings"]!["maxRequestedInputs"] = 1);
+        graph.Edit("defaults", f => f["continuations"] = new JsonObject { ["maxRounds"] = 32, ["maxInputs"] = 256 });
+        graph.Edit("backends/search", f => f["continuations"]!["maxRounds"] = 1);
+        graph.Edit("backends/issues", f => f["continuations"]!["maxInputs"] = 1);
         var pair = graph.Load().Portals["east.example.org"].Backends;
         Assert.Equal(1, pair[0].Options.MaxContinuationRounds);
         Assert.Equal(256, pair[0].Options.MaxRequestedInputs);
@@ -88,15 +92,15 @@ public sealed class ConfigurationTests : IDisposable
     }
 
     [Theory]
-    [InlineData("maxContinuationRounds", 33)]
-    [InlineData("maxRequestedInputs", 257)]
-    [InlineData("maxContinuationRounds", 0)]
-    [InlineData("maxRequestedInputs", -1)]
+    [InlineData("maxRounds", 33)]
+    [InlineData("maxInputs", 257)]
+    [InlineData("maxRounds", 0)]
+    [InlineData("maxInputs", -1)]
     public void RejectsUnboundedContinuations(string key, int value)
     {
-        graph.Edit("backends/search", f => f["settings"]![key] = value);
+        graph.Edit("backends/search", f => f["continuations"]![key] = value);
         graph.Invalid(key);
-        graph.Edit("defaults", f => f["settings"]![key] = value);
+        graph.Edit("defaults", f => f["continuations"]![key] = value);
         graph.Invalid("defaults");
     }
 
@@ -111,7 +115,7 @@ public sealed class ConfigurationTests : IDisposable
         Assert.Same(east, snapshot.Portals["alias.example.org"]);
         Assert.NotEqual(east.Id, west.Id);
         Assert.Equal("https://east.example.org/mcp", east.Resource.AbsoluteUri);
-        Assert.Same(east.Policy, west.Policy);
+        Assert.Equal(east.Policy.AnyOf.ToArray(), west.Policy.AnyOf.ToArray());
         Assert.False(east.Policy.AnyOf[0].IsApplication);
         Assert.True(east.Policy.AnyOf[1].IsApplication);
         Assert.Equal(2, east.Policy.AnyOf[1].Tenants.Length);
@@ -129,22 +133,22 @@ public sealed class ConfigurationTests : IDisposable
     }
 
     [Fact]
-    public void MappingShorthandAndObjectResolveToOneBackendAndFiltersCannotWidenIt()
+    public void ObjectMappingsResolveToOneBackendAndFiltersCannotWidenIt()
     {
-        graph.Edit("portals/west", p => p["backends"] = JsonNode.Parse("""[{"backend":"search"}]"""));
+        graph.Edit("portals/west", p => p["backends"] = JsonNode.Parse("""[{"name":"search"}]"""));
         var graph1 = graph.Load();
         Assert.Same(graph1.Portals["west.example.org"].Backends.Single(), graph1.Portals["east.example.org"].Backends[0]);
         graph.Edit("portals/east", p => p["backends"] = JsonNode.Parse("""
-            [{"backend":"search","prefix":"s","allow":["read","search","new","delete","Search"],"deny":["read"]},"issues"]
+            [{"name":"search","tools":{"allow":["read","search","new","delete","Search"],"deny":["read"]}},{"name":"issues"}]
             """));
-        graph.Edit("portals/west", p => p["backends"] = JsonNode.Parse("""[{"backend":"search","allow":[]}]"""));
+        graph.Edit("portals/west", p => p["backends"] = JsonNode.Parse("""[{"name":"search","tools":{"allow":[]}}]"""));
         foreach (var all in new[] { false, true })
         {
-            graph.Edit("backends/search", b => b["settings"]!["allowAll"] = all);
+            graph.Edit("backends/search", b => b["tools"]!["allow"] = all ? new JsonArray("*") : new JsonArray("search", "read"));
             var snapshot = graph.Load();
             var east = snapshot.Portals["east.example.org"].Backends;
             var west = snapshot.Portals["west.example.org"].Backends.Single();
-            Assert.Equal(["s", "issue"], east.Select(b => b.Code));
+            Assert.Equal(["find", "issue"], east.Select(b => b.Code));
             Assert.Equal("find", west.Code);
             Assert.Same(west.Auth, east[0].Auth);
             Assert.Equal(west.Endpoint, east[0].Endpoint);
@@ -160,10 +164,10 @@ public sealed class ConfigurationTests : IDisposable
     {
         graph.Edit("defaults", f =>
         {
-            f["settings"]!["allow"] = new JsonArray("not_in_backend");
-            f["settings"]!["storageTtl"] = "00:15:00";
+            f["tools"]!["allow"] = new JsonArray("not_in_backend");
+            f["backendSession"] = new JsonObject { ["storageTtl"] = "15m" };
         });
-        graph.Edit("backends/search", f => f["settings"]!["deny"] = new JsonArray());
+        graph.Edit("backends/search", f => f["tools"]!["deny"] = new JsonArray());
         var backends = graph.Load().Portals["east.example.org"].Backends;
         Assert.Equal(["search", "read"], backends[0].Options.Allow);
         Assert.Empty(backends[0].Options.Deny);
@@ -176,11 +180,11 @@ public sealed class ConfigurationTests : IDisposable
     [InlineData("{\"version\":1,\"version\":1}", "version")]
     [InlineData("{\"version\":2}", "version")]
     [InlineData("{\"version\":1,\"seeded-key\":true}", "unknown")]
-    [InlineData("{\"version\":1,\"settings\":null}", "settings")]
-    [InlineData("{\"version\":1,\"settings\":{\"timeout\":\"\\uD800\"}}", "timeout")]
-    [InlineData("{\"version\":1,\"settings\":{\"timeout\":\"00:00:00\"}}", "timeout")]
-    [InlineData("{\"version\":1,\"settings\":{\"maxPages\":-1}}", "maxPages")]
-    [InlineData("{\"version\":1,\"trustedProxies\":[\"*\"]}", "trustedProxies")]
+    [InlineData("{\"version\":1,\"limits\":null}", "limits")]
+    [InlineData("{\"version\":1,\"limits\":{\"operationTimeout\":\"\\uD800\"}}", "operationTimeout")]
+    [InlineData("{\"version\":1,\"limits\":{\"operationTimeout\":\"00:00:00\"}}", "operationTimeout")]
+    [InlineData("{\"version\":1,\"limits\":{\"maxPages\":-1}}", "maxPages")]
+    [InlineData("{\"version\":1,\"trustedProxies\":[\"*\"]}", "unknown")]
     public void RejectsMalformedOrAmbiguousInput(string json, string location)
     {
         File.WriteAllText(Path.Combine(graph.Root, "defaults.json"), json);
@@ -202,7 +206,7 @@ public sealed class ConfigurationTests : IDisposable
     public void RejectsInvalidGraph(string file, string field, string json)
     {
         graph.Edit(file, f => f[field] = JsonNode.Parse(json));
-        graph.Invalid(field);
+        graph.Invalid(field is "id" or "policy" or "apiAudiences" or "anyOf" ? "unknown" : field);
     }
 
     [Theory]
@@ -214,8 +218,8 @@ public sealed class ConfigurationTests : IDisposable
     [InlineData("audiences", "[\"55555555-5555-4555-8555-555555555555\"]")]
     public void PolicyCannotWidenAccess(string field, string json)
     {
-        graph.Edit("policies/internal", f => f["anyOf"]![0]![field] = JsonNode.Parse(json));
-        graph.Invalid(field == "audiences" ? "policy" : "anyOf");
+        graph.Edit("policies/internal", f => f[field] = JsonNode.Parse(json));
+        graph.Invalid("policies");
     }
 
     [Theory]
@@ -228,23 +232,23 @@ public sealed class ConfigurationTests : IDisposable
     [InlineData("-00:00:01")]
     [InlineData("24:00:00")]
     [InlineData("99999999.00:00:00")]
-    public void DurationsRequireAPositiveFullClockInDefaultsAndOverrides(string duration)
+    public void DurationsRequirePositiveUnitsInDefaultsAndOverrides(string duration)
     {
-        graph.Edit("defaults", f => f["settings"]!["maxSessionTime"] = duration);
-        graph.Invalid("defaults.settings.maxSessionTime");
-        graph.Edit("defaults", f => f["settings"]!.AsObject().Remove("maxSessionTime"));
-        graph.Edit("backends/issues", f => f["settings"]!["maxSessionTime"] = duration);
-        graph.Invalid("backends[0].settings.maxSessionTime");
+        graph.Edit("defaults", f => f["backendSession"] = new JsonObject { ["maxDuration"] = duration });
+        graph.Invalid("defaults.backendSession.maxDuration");
+        graph.Edit("defaults", f => f.AsObject().Remove("backendSession"));
+        graph.Edit("backends/issues", f => f["backendSession"]!["maxDuration"] = duration);
+        graph.Invalid("backends[0].backendSession.maxDuration");
     }
 
     [Fact]
     public void DurationsPreserveDaysAndFractionalSeconds()
     {
-        graph.Edit("defaults", f => f["settings"]!["maxSessionTime"] = "2.03:04:05.6");
-        graph.Edit("backends/search", f => f["settings"]!["storageTtl"] = "00:00:00.0000001");
+        graph.Edit("defaults", f => f["backendSession"] = new JsonObject { ["maxDuration"] = "2d" });
+        graph.Edit("backends/search", f => f["backendSession"]!["storageTtl"] = "1ms");
         var options = graph.Load().Portals["west.example.org"].Backends[0].Options;
-        Assert.Equal(new TimeSpan(2, 3, 4, 5, 600), options.MaxSessionTime);
-        Assert.Equal(TimeSpan.FromTicks(1), options.StorageTtl);
+        Assert.Equal(TimeSpan.FromDays(2), options.MaxSessionTime);
+        Assert.Equal(TimeSpan.FromMilliseconds(1), options.StorageTtl);
     }
 
     [Theory]
@@ -258,8 +262,8 @@ public sealed class ConfigurationTests : IDisposable
     [InlineData("::ffff:010.0.0.1")]
     public void RejectsAmbiguousOrUnspecifiedProxyAddresses(string literal)
     {
-        graph.Edit("defaults", f => f["trustedProxies"] = new JsonArray(literal));
-        graph.Invalid("trustedProxies[0]");
+        graph.Proxies = [literal];
+        graph.Invalid("TrustedProxies[0]");
     }
 
     [Theory]
@@ -269,7 +273,7 @@ public sealed class ConfigurationTests : IDisposable
     [InlineData("2001:0DB8:0:0:0:0:0:1", "2001:db8::1")]
     public void NormalizesExactProxyAddresses(string literal, string expected)
     {
-        graph.Edit("defaults", f => f["trustedProxies"] = new JsonArray(literal));
+        graph.Proxies = [literal];
         Assert.Equal(expected, Assert.Single(graph.Load().TrustedProxies));
     }
 
@@ -314,13 +318,13 @@ public sealed class ConfigurationTests : IDisposable
         graph.Invalid("secret");
         File.WriteAllText(graph.Token, "seeded-value\r\nInjected: true");
         graph.Invalid("secret");
-        graph.Edit("backends/search", f => f["auth"]!["headers"]![0]!["secret"] = "../seeded-file");
+        graph.Edit("backends/search", f => f["auth"]!["headers"]![0]!["secretFile"] = "../seeded-file");
         graph.Invalid("secret");
     }
 
     private static JsonNode Relay() => JsonNode.Parse("""
         {
-          "mode": "opaqueHeaderRelay",
+          "mode": "relay",
           "headers": [{"name": "X-Workspace", "value": "seeded-constant"}],
           "mappings": [{"from":"X-External","to":"Authorization","prefix":"Bearer ","required":true}]
         }
@@ -335,7 +339,7 @@ public sealed class ConfigurationTests : IDisposable
         Assert.All(snapshot.Warnings, warning =>
         {
             Assert.Contains("search", warning);
-            Assert.Contains("opaqueHeaderRelay", warning);
+            Assert.Contains("relay", warning);
             Assert.DoesNotContain("seeded-", warning);
         });
         graph.UseIssueHeaders(Relay());
@@ -366,11 +370,11 @@ public sealed class ConfigurationTests : IDisposable
     [Fact]
     public void NeverMergesCredentialsOrAcceptsLiteralAuthorization()
     {
-        graph.Edit("backends/search", f => f["auth"]!["mode"] = "interactiveOAuth");
+        graph.Edit("backends/search", f => f["auth"]!["mode"] = "oauth");
         graph.Invalid("auth");
         graph.Edit("backends/search", f =>
         {
-            f["auth"]!["mode"] = "fixedHeaders";
+            f["auth"]!["mode"] = "headers";
             f["auth"]!["headers"]![0] = JsonNode.Parse("""{"name":"Authorization","value":"seeded-value"}""");
         });
         graph.Invalid("value");

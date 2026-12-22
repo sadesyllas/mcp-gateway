@@ -19,7 +19,7 @@ internal sealed partial class BackendWizard
         try
         {
             var catalog = await CatalogAsync(portal, backend, pending, http.RequestAborted);
-            var body = new StringBuilder($"<h3>{Encode(backend.Choice!.Id)} · {Encode(backend.Code)}__</h3>");
+            var body = new StringBuilder($"<h3>{Encode(backend.Choice!.Id)}</h3>");
             body.Append(catalog.Current.Name == null ? "<p>No connection selected.</p>" :
                 $"<p>Selected <strong>{Encode(catalog.Current.Name)}</strong></p>");
             foreach (var name in catalog.Available.Union(catalog.PendingNames).OrderByDescending(n => n == catalog.Current.Name))
@@ -57,7 +57,7 @@ internal sealed partial class BackendWizard
         var create = "";
         if (policy.AllowCreate)
         {
-            var names = policy.Names.IsEmpty ? "Use letters A–Z or a–z, digits, hyphens or underscores. Start with a letter or digit. Maximum 64 characters."
+            var names = policy.Names.IsEmpty ? "Use letters A–Z or a–z, digits, hyphens or underscores. Start with a letter or digit. Maximum 64 characters. Avoid doubled or trailing underscores."
                 : "Allowed names · " + Encode(string.Join(", ", policy.Names));
             var field = catalog.Used >= backend.MaxUserConnections
                 ? "<p class=notice>Connection limit reached. Reuse a saved connection or manage your connections.</p>"
@@ -81,7 +81,7 @@ internal sealed partial class BackendWizard
         });
         return $"""
             <section class="connection"><h2>Choose a connection</h2>
-            <p><strong>{Encode(backend.Id)}</strong> · Mapping {Encode(policy.Id)} · Prefix {Encode(backend.Code)}__</p>
+            <p><strong>{Encode(backend.Id)}</strong> · Mapping {Encode(policy.Id)} · Default prefix {Encode(backend.Code)}__ · Other names use name_{Encode(backend.Code)}__</p>
             <p>{ConnectionView.ToolAccess(backend)}. Each client needs approval. Reviewing a name changes nothing.</p>
             <form method="post" action="/connections/backend">
             <input type="hidden" name="csrf" value="{csrf}">
@@ -121,7 +121,7 @@ internal sealed partial class BackendWizard
         var name = creating ? form["name"].ToString() :
             action.StartsWith("choose:", StringComparison.Ordinal) ? action[7..] : "";
         var policy = backend.Choice!;
-        if (!policy.Permits(name) ||
+        if (!portal.Eligible(backend, name) ||
             (creating ? !policy.AllowCreate || catalog.Reserved.Contains(name) || catalog.Available.Contains(name) ||
                 catalog.Used >= backend.MaxUserConnections : !catalog.Available.Contains(name)))
         {

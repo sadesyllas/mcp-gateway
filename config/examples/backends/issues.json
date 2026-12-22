@@ -1,13 +1,20 @@
 {
-  "version": 1,
-  "id": "issues",
   "code": "issue",
   "endpoint": "https://issues.example.org/mcp",
   "auth": {
-    "mode": "interactiveOAuth",
+    "mode": "oauth",
     "issuer": "https://login.example.org",
     "registration": "dynamic",
-    "scopes": ["issues.read"]
+    "scopes": [
+      "issues.read"
+    ]
   },
-  "settings": { "allow": ["get_issue"], "maxSessionTime": "08:00:00" }
+  "backendSession": {
+    "maxDuration": "8h"
+  },
+  "tools": {
+    "allow": [
+      "get_issue"
+    ]
+  }
 }

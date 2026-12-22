@@ -8,7 +8,7 @@ public sealed partial class EntraTests
 {
     private async Task<WebApplication> StartBackend(WireBackend backend, string endpoint = "")
     {
-        graph.Edit("portals/east", p => p["backends"] = new JsonArray("search", "issues"));
+        graph.Edit("portals/east", p => p["backends"] = ExampleGraph.Mappings("search", "issues"));
         var portal = Create("--OTEL_EXPORTER_OTLP_ENDPOINT", endpoint);
         await backend.StartAsync();
         backend.Attach(portal);
@@ -150,7 +150,7 @@ public sealed partial class EntraTests
     [InlineData(false)]
     public async Task BackendTimeoutAndCancellationAbortDispatchedCallWithoutReplay(bool cancel)
     {
-        graph.Edit("backends/search", f => f["settings"]!["timeout"] = cancel ? "00:00:06" : "00:00:01");
+        graph.Edit("backends/search", f => f["limits"]!["operationTimeout"] = cancel ? "6s" : "1s");
         await using var backend = new WireBackend { Stall = true };
         await using var portal = await StartBackend(backend);
         using var client = BackendHttp(portal);
@@ -207,7 +207,7 @@ public sealed partial class EntraTests
             Console.SetError(errors);
         }
 
-        Assert.Contains("Warning: east/search enables nonstandard opaqueHeaderRelay", capture.ToString());
+        Assert.Contains("Warning: east/search enables nonstandard relay", capture.ToString());
         foreach (var text in new[] { receiver.Raw, capture.ToString() })
         {
             Assert.Contains("BackendDiscovery", text);

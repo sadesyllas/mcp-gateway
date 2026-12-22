@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "callbackOrigin": "https://auth.example.org",
+  "backendSession": {
+    "maxDuration": "24h"
+  },
+  "limits": {
+    "operationTimeout": "30s",
+    "maxTotalResponseSize": "4MiB",
+    "maxTools": 1000,
+    "maxPages": 20
+  },
+  "continuations": {
+    "maxRounds": 4,
+    "maxInputs": 16
+  },
+  "tools": {
+    "allow": []
+  }
+}

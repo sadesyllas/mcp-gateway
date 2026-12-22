@@ -18,7 +18,7 @@ public sealed partial class OAuthTests
     private IBackendGrant Grant(WebApplication portal) =>
         portal.Services.GetRequiredService<IGrantStore>().Open("cloudflare-mcp", "issues", grantCaller);
 
-    private void EnableGrants() => graph.Edit("portals/cloudflare-mcp", p => p["backends"] = new JsonArray("issues"));
+    private void EnableGrants() => graph.Edit("portals/cloudflare-mcp", p => p["backends"] = ExampleGraph.Mappings("issues"));
 
     [Fact]
     public async Task BackendOAuthReplicasShareProtectedRegistrationAndFenceConsent()

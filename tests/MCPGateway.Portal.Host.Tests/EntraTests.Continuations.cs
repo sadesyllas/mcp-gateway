@@ -61,7 +61,7 @@ public sealed partial class EntraTests
     [InlineData(2)]
     public async Task ContinuationNeverRepeatsAnAmbiguousOrFailedPost(int failAt)
     {
-        graph.Edit("backends/search", f => f["settings"]!["timeout"] = "00:00:02");
+        graph.Edit("backends/search", f => f["limits"]!["operationTimeout"] = "2s");
         await using var target = new WireBackend { Reply = (m, n) => m.Method == "tools/call" && n < failAt ? More : null };
         await using var portal = await StartBackend(target);
         using var client = BackendHttp(portal);

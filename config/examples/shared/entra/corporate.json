@@ -1,0 +1,10 @@
+{
+  "proxy": {
+    "clientId": "$mcpgateway-proxy",
+    "clientSecretEnv": "EXAMPLE_ENTRA_PROXY_SECRET",
+    "applicationIdUri": "api://$mcpgateway-api",
+    "scopes": [
+      "mcp.access"
+    ]
+  }
+}

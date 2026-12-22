@@ -12,7 +12,7 @@ public sealed partial class OAuthTests
         var direct = provider.AccessToken!;
         var exchanges = provider.Exchanges;
         WireBackend.Relay(graph);
-        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = new JsonArray("search", "issues"));
+        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = ExampleGraph.Mappings("search", "issues"));
         graph.UseIssueHeaders();
         await using var target = new WireBackend();
         await using var other = new WireBackend();
@@ -68,7 +68,7 @@ public sealed partial class OAuthTests
     public async Task CatalogDegradationNoticeOnlyFollowsOperationalFailures()
     {
         var reference = await Redeem(first, await Code());
-        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = new JsonArray("search"));
+        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = ExampleGraph.Mappings("search"));
         await using var target = new WireBackend { FailOn = "tools/list", Status = 403 };
         await target.StartAsync();
         await using var portal = await StartAsync(graph, provider);
@@ -99,8 +99,8 @@ public sealed partial class OAuthTests
     {
         var reference = await Redeem(first, await Code());
         var direct = provider.AccessToken!;
-        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = new JsonArray("search"));
-        graph.Edit("backends/search", f => f["settings"]!["allowAll"] = true);
+        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = ExampleGraph.Mappings("search"));
+        graph.Edit("backends/search", f => f["tools"]!["allow"] = new JsonArray("*"));
         await using var target = new WireBackend { Tools = WireBackend.ToolData(Enumerable.Range(0, 101).Select(i => $"item{i:D3}")) };
         await target.StartAsync();
 
@@ -119,10 +119,10 @@ public sealed partial class OAuthTests
         File.WriteAllText(graph.Token, "Bearer seeded-rotated");
         Assert.NotNull((await List(reference, cursor))["error"]);
         File.WriteAllText(graph.Token, "Bearer seeded-credential");
-        graph.Edit("backends/search", f => f["settings"]!["deny"] = new JsonArray("absent"));
+        graph.Edit("backends/search", f => f["tools"]!["deny"] = new JsonArray("absent"));
         Assert.NotNull((await List(reference, cursor))["error"]);
-        graph.Edit("backends/search", f => f["settings"]!.AsObject().Remove("deny"));
-        graph.Edit("policies/engineering", p => p["anyOf"]![0]!["anyRole"]!.AsArray().Add("NewRole"));
+        graph.Edit("backends/search", f => f["tools"]!.AsObject().Remove("deny"));
+        graph.Edit("policies/engineering", p => p["anyRole"]!.AsArray().Add("NewRole"));
         Assert.NotNull((await List(reference, cursor))["error"]);
         Assert.Empty(target.Calls);
     }

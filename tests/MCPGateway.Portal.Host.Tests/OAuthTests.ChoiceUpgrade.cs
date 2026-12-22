@@ -19,10 +19,10 @@ public sealed partial class OAuthTests
         await Redeem(first, await Code());
         var direct = provider.AccessToken!;
         SharedGraph();
-        graph.Edit("backends/alpha", b => b["settings"]!["allow"] = new JsonArray("search", "read"));
+        graph.Edit("backends/alpha", b => b["tools"]!["allow"] = new JsonArray("search", "read"));
         const string portal = "cloudflare-mcp";
-        MapSearch("""["alpha",{"backend":"alpha","connection":"archive","prefix":"old","allow":["search"]}]""");
-        graph.Edit("portals/west", p => p["backends"] = JsonNode.Parse("""[{"backend":"alpha","connection":"default"}]"""));
+        MapSearch("""[{"name":"alpha"},{"name":"alpha","connection":"archive","tools":{"allow":["search"]}}]""");
+        graph.Edit("portals/west", p => p["backends"] = JsonNode.Parse("""[{"name":"alpha","connection":"default"}]"""));
         var path = Path.Combine(graph.Secrets, "oauth_database");
         await using var old = new GrantDatabase(GrantDatabase.Options(File.ReadAllText(path)));
         var migrator = old.GetService<IMigrator>();
@@ -97,10 +97,10 @@ public sealed partial class OAuthTests
             target.Attach(upgraded, "alpha");
             using var http = Http(upgraded);
             var tools = (await WireBackend.SendAsync(http, direct))["result"]!["tools"]!.AsArray();
-            Assert.Equal(["a__read", "a__search", "old__search"], tools.Select(t => (string)t!["name"]!).Order());
+            Assert.Equal(["a__read", "a__search", "archive_a__search"], tools.Select(t => (string)t!["name"]!).Order());
         }
 
-        MapSearch("""["alpha",{"backend":"alpha","prefix":"old","allow":["search"],"choice":{"id":"archive","names":["archive"]}}]""");
+        MapSearch("""[{"name":"alpha"},{"name":"alpha","connection":{"mode":"selectable","id":"archive","names":["archive"]},"tools":{"allow":["search"]}}]""");
         Assert.Equal(0L, (await PublishAsync(graph))["retiredGrants"]);
         await using var changed = await StartAsync(graph, provider);
         target.Attach(changed, "alpha");
@@ -118,6 +118,6 @@ public sealed partial class OAuthTests
         var approved = (await grants.Open(portal, "alpha", user, "archive", chosen).ReadAsync(Ct))!;
         Assert.NotEqual(snapshots["archive"].Approval, approved.Approval);
         Assert.Equal(snapshots["archive"].StoredUntil, approved.StoredUntil);
-        Assert.NotNull((await Call(client, direct, name: "old__search"))["result"]);
+        Assert.NotNull((await Call(client, direct, name: "archive_a__search"))["result"]);
     }
 }

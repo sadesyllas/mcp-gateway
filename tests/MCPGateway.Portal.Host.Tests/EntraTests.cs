@@ -37,10 +37,10 @@ public sealed partial class EntraTests : IAsyncLifetime
 
     public EntraTests()
     {
-        graph.Edit("defaults", f => f["trustedProxies"] = new JsonArray("127.0.0.1"));
-        graph.Edit("policies/engineering", p => p["anyOf"]![0]!["requiredScopes"] = new JsonArray("tools.read", "list"));
-        graph.Edit("policies/engineering", p => p["anyOf"]![1]!["clientIds"]!.AsArray().Add("00444444-4444-4444-8444-444444444444"));
-        graph.Edit("portals/east", p => p["apiAudiences"]!.AsArray().Add("77777777-7777-4777-8777-777777777777"));
+        graph.Proxies = ["127.0.0.1"];
+        graph.Edit("policies/engineering", p => p["requiredScopes"] = new JsonArray("tools.read", "list"));
+        graph.Edit("policies/automation", p => p["clientIds"]!.AsArray().Add("00444444-4444-4444-8444-444444444444"));
+        graph.Edit("entra/east", p => p["apiAudiences"]!.AsArray().Add("77777777-7777-4777-8777-777777777777"));
         // The authentication fixture expects an empty catalog. Never dial the example endpoint.
         graph.Edit("portals/east", p => p["backends"] = new JsonArray());
         app = Create();

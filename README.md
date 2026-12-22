@@ -1,9 +1,14 @@
 # MCPGateway
 
+**Configuration changed.** The [version 1 file layout](docs/configuration.md#file-layout)
+replaces the unreleased format. Only `defaults.json` carries a version.
+The host rejects old and mixed files. [Reauthor private graphs](docs/configuration.md#reauthor-an-existing-graph)
+separately after completing applicable historical transitions.
+
 **Existing local HTTPS installation?** If using former addresses, complete
 the [local address cutover](docs/local-https.md#change-the-local-addresses)
 at its pinned transition revision first. Once on the new addresses, use
-the current host for the [storage upgrade](docs/local-https.md#upgrade-storage-after-the-address-transition)
+the compatible revision for the [storage upgrade](docs/local-https.md#upgrade-storage-after-the-address-transition)
 with the unchanged graph. Preserve project IDs, volumes, keys and credentials.
 Sign in again on changed bindings.
 
@@ -80,6 +85,8 @@ then check [client compatibility](docs/client-verification.md#compatibility-and-
 and [supervised verification](docs/cloudflare.md#supervised-acceptance).
 Open the repository folder in VS Code
 for [offline JSON completion and diagnostics](docs/configuration.md#edit-configuration-offline).
+See [Engineering and Partners](config/examples/shared) for a shared Entra
+registration, separate policies, known clients and reusable upstream authentication.
 The [configuration guide](docs/configuration.md) covers validation, secrets,
 ingress trust and [direct authentication](docs/configuration.md#direct-entra-access).
 The local Compose stack starts PostgreSQL alongside the portal. The sample configuration is direct-only.
@@ -143,23 +150,24 @@ Each client needs separate approval. You can skip an unapproved mapping.
 
 ## Choose the tools for each portal
 
-In a portal file, use an ordered list of trusted backend IDs and optional
-[mappings](docs/configuration.md#portal-mappings). For example, replace the
+In a portal file, use an ordered list of trusted backend
+[mapping objects](docs/configuration.md#portal-mappings). For example, replace the
 `backends` property in [east](config/examples/portals/east.json) with this one.
 
 ```json
 {
   "backends": [
-    {"backend": "search", "prefix": "library", "allow": ["read"]},
-    "issues",
-    {"backend": "issues", "connection": "work", "prefix": "office"}
+    {"name": "search", "tools": {"allow": ["read"]}},
+    {"name": "issues"},
+    {"name": "issues", "connection": "work"}
   ]
 }
 ```
 
-East now offers only `library__read` from the sample search backend when
+East now offers only `find__read` from the sample search backend when
 the service returns it. West still uses `find__search` and `find__read`.
-The two issues mappings select `default` and `work` independently. Enable
+The two issues mappings select `default` and `work` independently.
+They yield `issue__get_issue` and `work_issue__get_issue`. Enable
 interactive sign-in to use them. Different names let users choose separate
 accounts, even if they sign in to the same provider twice. Each portal and
 verified client needs explicit approval for each connection.

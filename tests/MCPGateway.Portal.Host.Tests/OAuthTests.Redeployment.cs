@@ -19,18 +19,17 @@ public sealed partial class OAuthTests
         const string x = "cloudflare-mcp";
         const string tenantA = "33333333-3333-4333-8333-333333333333";
         SharedGraph();
-        MapSearch("""["alpha"]""");
+        MapSearch("""[{"name":"alpha"}]""");
         // Engineering permits tenant A for workloads only. Both tenants use
         // the same object ID and application ID in this delegated-user test.
         File.Copy(Path.Combine(graph.Root, "policies/engineering.json"), Path.Combine(graph.Root, "policies/both.json"));
         graph.Edit("policies/both", p =>
         {
-            p["id"] = "both";
-            p["anyOf"]![0]!["tenants"]!.AsArray().Add(tenantA);
+            p["tenants"]!.AsArray().Add(tenantA);
         });
-        graph.Edit("portals/" + x, p => p["policy"] = "both");
+        graph.Edit("portals/" + x, p => p["policies"]![0] = "both");
         if (westAlsoServesA)
-            graph.Edit("portals/west", p => p["policy"] = "both");
+            graph.Edit("portals/west", p => p["policies"]![0] = "both");
         var b = SearchCaller(null);
         var a = b with { Identity = b.Identity with { TenantId = Guid.Parse(tenantA) } };
         var token = provider.DirectToken(Proxy);
@@ -51,7 +50,7 @@ public sealed partial class OAuthTests
 
         foreach (var rollback in new[] { false, true })
         {
-            MapSearch(rollback ? """["alpha"]""" : "[]");
+            MapSearch(rollback ? """[{"name":"alpha"}]""" : "[]");
             var config = graph.Load();
             var preview = await Program.MaintainDatabaseAsync(config, graph.Secrets, config.Fingerprint, null, Ct);
             Assert.Equal(rollback || westAlsoServesA ? 0L : 1L, preview.Counts["retiredGrants"]);
@@ -109,20 +108,20 @@ public sealed partial class OAuthTests
         await target.StartAsync();
         await using var endpoints = await BrowserEndpoints(oauth);
         using var playwright = await Playwright.CreateAsync();
-        const string z = """{"backend":"beta","choice":{"id":"space","allNames":true,"allowCreate":true}}""";
+        const string z = """{"name":"beta","connection":{"mode":"selectable","id":"space","allNames":true,"allowCreate":true}}""";
         string? westToken = null;
         GrantSnapshot? initial = null;
         (string Html, string Cookie, string Csrf)? stale = null;
         var keys = await Sql("""SELECT count(*) FROM "DataProtectionKeys" """);
         foreach (var (phase, assignments) in new[]
         {
-            ("header", """["search"]"""),
-            ("addY", """["search","alpha"]"""),
-            ("addZ", $"""["search","alpha",{z}]"""),
-            ("reorder", $"""["alpha","search",{z}]"""),
-            ("removeY", $"""["search",{z}]"""),
-            ("removeZ", """["search"]"""),
-            ("restore", $"""["search","alpha",{z}]""")
+            ("header", """[{"name":"search"}]"""),
+            ("addY", """[{"name":"search"},{"name":"alpha"}]"""),
+            ("addZ", $$"""[{"name":"search"},{"name":"alpha"},{{z}}]"""),
+            ("reorder", $$"""[{"name":"alpha"},{"name":"search"},{{z}}]"""),
+            ("removeY", $$"""[{"name":"search"},{{z}}]"""),
+            ("removeZ", """[{"name":"search"}]"""),
+            ("restore", $$"""[{"name":"search"},{"name":"alpha"},{{z}}]""")
         })
         {
             MapSearch(assignments);
@@ -206,7 +205,7 @@ public sealed partial class OAuthTests
                 var named = token != workload && retainsZ;
                 await CallAs(a, token, "find__search", "seeded-credential");
                 await CallAs(b, token, "a__search", y ? "seeded-shared" : null);
-                await CallAs(a, token, "b__read", named ? "seeded-personal" : null);
+                await CallAs(a, token, "personal_b__read", named ? "seeded-personal" : null);
                 foreach (var method in new[] { "initialize", "server/discover", "tools/list" })
                 {
                     using var response = await Protocol(b, token, method, method == "initialize");
@@ -218,7 +217,7 @@ public sealed partial class OAuthTests
                 var names = tools.Select(t => (string)t!["name"]!).ToArray();
                 Assert.Contains("find__search", names);
                 Assert.Equal(y, names.Contains("a__search"));
-                Assert.Equal(named, names.Contains("b__read"));
+                Assert.Equal(named, names.Contains("personal_b__read"));
             }
 
             await OpenReview(page);
@@ -252,7 +251,7 @@ public sealed partial class OAuthTests
                 if (hasZ)
                 {
                     await ChooseConnectionAction(page, "choose:personal");
-                    await CallAs(a, direct, "b__read", retainsZ ? "seeded-personal" : null);
+                    await CallAs(a, direct, "personal_b__read", retainsZ ? "seeded-personal" : null);
                     await ChooseConnectionAction(page, retainsZ ? "keep" : "approve");
                 }
                 Assert.Contains("Review complete", await page.InnerTextAsync("main"));
@@ -264,10 +263,10 @@ public sealed partial class OAuthTests
             foreach (var token in new[] { direct, reference })
             {
                 await CallAs(b, token, "a__search", hasY ? "seeded-shared" : null);
-                await CallAs(a, token, "b__read", hasZ ? oauth.Access : null);
+                await CallAs(a, token, "personal_b__read", hasZ ? oauth.Access : null);
                 var names = (await WireBackend.SendAsync(b, token))["result"]!["tools"]!.AsArray();
                 Assert.Equal(hasY, names.Any(t => (string)t!["name"]! == "a__search"));
-                Assert.Equal(hasZ, names.Any(t => (string)t!["name"]! == "b__read"));
+                Assert.Equal(hasZ, names.Any(t => (string)t!["name"]! == "personal_b__read"));
             }
             Assert.Equal(hasZ ? 2L : 1L, await Sql("SELECT count(*) FROM backend_auth.named_grants"));
             if (interactive)
@@ -284,7 +283,7 @@ public sealed partial class OAuthTests
     {
         BackendGraph();
         LabelApplication("Before");
-        graph.Edit("portals/cloudflare-mcp", p => p["oauth"]!["clients"]![0]!["id"] = Proxy);
+        graph.Edit("clients/cli", p => p["clientId"] = Proxy);
         await using var target = new WireBackend();
         await target.StartAsync();
         var token = provider.DirectToken(Proxy);
@@ -304,7 +303,7 @@ public sealed partial class OAuthTests
         // Suppress the fixture's automatic publication. A real startup must
         // accept these changes with the original replica still serving.
         LabelApplication("Renamed");
-        MapSearch("""[{"backend":"search","connection":"default","prefix":"find"}]""");
+        MapSearch("""[{"name":"search","connection":"default"}]""");
         graph.Published = graph.Load().Fingerprint;
         await using var right = await StartAsync(graph, provider);
         target.Attach(right);
@@ -347,8 +346,8 @@ public sealed partial class OAuthTests
     {
         var token = await Redeem(first, await Code());
         SharedGraph();
-        MapSearch("""["alpha"]""");
-        var path = change is "prefix" or "proxy" ? "portals/cloudflare-mcp" : "backends/alpha";
+        MapSearch("""[{"name":"alpha"}]""");
+        var path = change == "proxy" ? "entra/local" : "backends/alpha";
         var file = Path.Combine(graph.Root, path + ".json");
         var original = File.ReadAllText(file);
         const string x = "cloudflare-mcp";
@@ -373,8 +372,8 @@ public sealed partial class OAuthTests
         {
             switch (change)
             {
-                case "prefix": p["backends"]![0] = JsonNode.Parse("""{"backend":"alpha","prefix":"changed"}"""); break;
-                case "proxy": p["oauth"]!["clientId"] = OtherApplication; break;
+                case "prefix": p["code"] = "changed"; break;
+                case "proxy": p["proxy"]!["clientId"] = OtherApplication; break;
                 case "registration": p["auth"]!["clientId"] = "replacement"; break;
                 case "destination": p["endpoint"] = "https://replacement.example.org/mcp"; break;
             }
@@ -392,7 +391,7 @@ public sealed partial class OAuthTests
             await List(http, token, session ? HttpStatusCode.OK : HttpStatusCode.Unauthorized);
             var store = left.Services.GetRequiredService<IGrantStore>();
             var west = await store.Open("west", "alpha", SearchCaller()).ReadAsync(Ct);
-            Assert.Equal(shared, west?.Approved == true);
+            Assert.Equal(shared && change != "prefix", west?.Approved == true);
             if (shared)
                 Assert.Equal(live.Generation, west!.Generation);
             else

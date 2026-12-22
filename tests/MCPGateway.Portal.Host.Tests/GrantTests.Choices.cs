@@ -12,11 +12,7 @@ public sealed partial class GrantTests
     {
         graph.Edit("backends/alpha", b => b["maxUserConnections"] = cap);
         foreach (var portal in new[] { "east", "west" })
-            graph.Edit("portals/" + portal, p => p["backends"] = JsonNode.Parse("""
-                [{"backend":"alpha","choice":{"id":"primary","allNames":true,"allowCreate":true}},
-                 {"backend":"alpha","prefix":"archive","choice":{"id":"secondary","names":["one","two"]}},
-                 {"backend":"alpha","prefix":"fixed","connection":"work"}]
-                """));
+            graph.Edit("portals/" + portal, p => p["backends"] = JsonNode.Parse("""[{"name":"alpha","connection":{"mode":"selectable","id":"primary","allNames":true,"allowCreate":true}},{"name":"alpha","connection":{"mode":"selectable","id":"secondary","names":["one","two"]}},{"name":"alpha","connection":"work"}]"""));
         revisions = new MappingRevisions(graph.Load());
         await PublishAsync();
     }

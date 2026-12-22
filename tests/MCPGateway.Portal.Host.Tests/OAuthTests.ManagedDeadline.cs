@@ -12,7 +12,7 @@ public sealed partial class OAuthTests
     {
         var token = await Redeem(first, await Code());
         BackendGraph();
-        graph.Edit("backends/search", b => b["settings"]!["timeout"] = "00:00:03");
+        graph.Edit("backends/search", b => b["limits"]!["operationTimeout"] = "3s");
         await using var left = await StartAsync(graph, provider);
         await using var right = await StartAsync(graph, provider);
         var delayed = false;

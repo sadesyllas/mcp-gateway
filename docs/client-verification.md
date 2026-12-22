@@ -337,23 +337,24 @@ example below uses different filenames and a sample backend.
    delegated policy, and the workload in the application policy. Check the
    user's group and role assignments if those filters are enabled.
 4. For this empty catalog check copy `config/examples/defaults.json`,
-   `portals/east.json` and `policies/engineering.json` into the corresponding
+   `portals/east.json`, `entra/east.json`, `policies/automation.json` and `policies/engineering.json` into the corresponding
    paths under a private `/app/config` mount. Create an empty `backends/`
    directory and set `"backends": []` in the portal file. Replace
    illustrative hostnames, tenant, API and application IDs, roles and groups.
-   Update `hosts`, `origin`, `apiAudiences` and the
-   [interactive settings](interactive.md). Use these public client entries
-   in `oauth.clients` with different IDs for each application.
+   Update `hosts` and `origin` on the portal, `apiAudiences` in the Entra
+   file and the [interactive settings](interactive.md). Save each value
+   below in a separate `clients/<key>.json` file. Set `oauth: true` and
+   `clients.registered` to `["claude","codex","python"]` on that portal.
 
    ```json
-   [
-     { "id": "claude", "registration": "preRegistered", "redirectUris": ["http://localhost:37841/callback"] },
-     { "id": "codex", "registration": "preRegistered", "redirectUris": ["http://127.0.0.1/callback"] },
-     { "id": "python", "registration": "preRegistered", "redirectUris": ["http://127.0.0.1:38081/return"] }
-   ]
+   {
+     "claude": { "registration": "preRegistered", "redirectUris": ["http://localhost:37841/callback"] },
+     "codex": { "registration": "preRegistered", "redirectUris": ["http://127.0.0.1/callback"] },
+     "python": { "registration": "preRegistered", "redirectUris": ["http://127.0.0.1:38081/return"] }
+   }
    ```
 
-5. Mount `/run/secrets/east_proxy_secret` (the `clientSecret` filename),
+5. Mount `/run/secrets/east_proxy_secret` (the `clientSecretFile` filename),
    `oauth_database`, `oauth_signing.pfx` and `oauth_encryption.pfx`
    as described in [shared state](interactive.md#shared-state-and-rollout).
    Configure `ConfigDirectory=/app/config` and

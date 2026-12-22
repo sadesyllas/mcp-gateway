@@ -113,7 +113,7 @@ public sealed partial class EntraTests
     {
         AddBackend("other", "other", "search");
         HookFixture.Enable(graph);
-        graph.Edit("backends/search", f => f["settings"]!["timeout"] = cancel ? "00:00:06" : "00:00:02");
+        graph.Edit("backends/search", f => f["limits"]!["operationTimeout"] = cancel ? "6s" : "2s");
         var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var target = new WireBackend(https: true);
         target.Intercept = async (m, http, _) =>
@@ -152,7 +152,7 @@ public sealed partial class EntraTests
             b["allowPrivate"] = true;
             b["hooks"] = new JsonObject { ["after"] = "https://localhost/check" };
         });
-        graph.Edit("portals/east", p => p["backends"] = new JsonArray("search"));
+        graph.Edit("portals/east", p => p["backends"] = ExampleGraph.Mappings("search"));
         await using var portal = Create();
         using var client = portal.Services.GetRequiredService<IHttpClientFactory>().CreateClient("Hooks:search");
         var error = await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync("https://localhost/check", Cancellation));
@@ -165,7 +165,7 @@ public sealed partial class EntraTests
         AddBackend("alpha", "a", "search");
         HookFixture.Enable(graph);
         HookFixture.Enable(graph, id: "alpha");
-        graph.Edit("portals/west", p => p["apiAudiences"] = new JsonArray(Api));
+        graph.Edit("entra/west", p => p["apiAudiences"] = new JsonArray(Api));
         await using var target = new WireBackend(https: true);
         await using var portal = await StartCatalog(target, "search", "alpha");
         using var east = BackendHttp(portal);
@@ -345,7 +345,7 @@ public sealed partial class EntraTests
     public async Task HookBudgetAppliesAcrossImmediateContinuationRounds()
     {
         HookFixture.Enable(graph);
-        graph.Edit("backends/search", f => f["settings"]!["maxBytes"] = 14000);
+        graph.Edit("backends/search", f => f["limits"]!["maxTotalResponseSize"] = "14000B");
         await using var target = new WireBackend(https: true)
         {
             Reply = (m, _) => m.Method == "tools/call" ? More : null,

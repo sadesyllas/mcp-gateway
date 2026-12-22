@@ -156,12 +156,12 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
             };
         }
 
-        internal string DirectToken(string application)
+        internal string DirectToken(string application, string role = "Operator")
         {
             var claims = Claims();
             claims["azp"] = application;
             claims["scp"] = Scope;
-            claims["roles"] = new JsonArray("Operator");
+            claims["roles"] = new JsonArray("Operator", role == "Operator" ? "Engineer" : role);
             claims["groups"] = new JsonArray("22222222-2222-4222-8222-222222222222");
             return new JsonWebTokenHandler().CreateToken(claims.ToJsonString(), Credentials());
         }
@@ -251,17 +251,20 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
 
     private static void Configure(ExampleGraph graph, string database)
     {
-        graph.Edit("defaults", f => f["trustedProxies"] = new JsonArray("127.0.0.1"));
+        graph.Local();
+        graph.Edit("policies/engineering", p => p["clientIds"] = new JsonArray(Proxy, OtherApplication, Api, WestProxy));
+        graph.Proxies = ["127.0.0.1"];
         const string file = "portals/cloudflare-mcp.json";
         File.Copy(Path.Combine(graph.Root, "local", file), Path.Combine(graph.Root, file));
         graph.Edit("portals/cloudflare-mcp", portal =>
         {
             // Exercise the local registration with the existing role, group and workload fixtures.
-            portal["policy"] = "engineering";
+            portal["policies"] = new JsonArray("engineering", "automation");
             portal["hosts"]!.AsArray().Add("local-alias.example.org");
-            var clients = portal["oauth"]!["clients"]!.AsArray();
-            clients[0]!["redirectUris"] = new JsonArray(Redirect, WebRedirect, "http://127.0.0.1/callback", "http://localhost:37841/callback");
-            clients.Add(JsonSerializer.SerializeToNode(new { id = Document, registration = "clientMetadata", redirectUris = new[] { Redirect } }));
+            var clients = portal["clients"]!["registered"]!.AsArray();
+            graph.Edit("clients/cli", c => c["redirectUris"] = new JsonArray(Redirect, WebRedirect, "http://127.0.0.1/callback", "http://localhost:37841/callback"));
+            graph.Write("clients/document", JsonSerializer.SerializeToNode(new { clientId = Document, registration = "clientMetadata", redirectUris = new[] { Redirect } })!);
+            clients.Add("document");
         });
         File.WriteAllText(Path.Combine(graph.Secrets, "proxy_secret"), "seeded-entra-secret");
         File.WriteAllText(Path.Combine(graph.Secrets, "oauth_database"), database);
@@ -642,9 +645,9 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
     [InlineData("https://api-v2.example.org/portal/v2")]
     public async Task EntraScopePrefixDefaultsToResourceAndAppliesToBothBrowserFlows(string? prefix)
     {
-        graph.Edit("portals/cloudflare-mcp", portal =>
+        graph.Edit("entra/local", portal =>
         {
-            var oauth = portal["oauth"]!.AsObject();
+            var oauth = portal["proxy"]!.AsObject();
             if (prefix is null)
                 oauth.Remove("applicationIdUri");
             else
@@ -660,7 +663,7 @@ public sealed partial class OAuthTests(OAuthDatabase database) : IClassFixture<O
     [Fact]
     public async Task MalformedApplicationIdUriFailsValidationAndReadiness()
     {
-        graph.Edit("portals/cloudflare-mcp", portal => portal["oauth"]!["applicationIdUri"] = "api://seeded-malformed");
+        graph.Edit("entra/local", portal => portal["proxy"]!["applicationIdUri"] = "api://seeded-malformed");
         Assert.Equal(1, await Program.Main(["--validate", .. graph.Arguments]));
         await using var app = Program.CreateApplication(["--urls", "http://127.0.0.1:0", .. graph.Arguments]);
         await app.StartAsync(Ct);

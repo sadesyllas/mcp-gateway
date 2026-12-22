@@ -31,60 +31,93 @@ public sealed record InteractiveAuthorization(Guid ClientId, BackendAuthenticati
         }
     }
 
-    internal static InteractiveAuthorization? Read(Field root, AuthenticationReader secrets,
-        ImmutableArray<Guid> audiences, AccessPolicy policy)
-    {
-        if (root.Missing)
-            return null;
-        root.Object("clientId", "clientSecret", "audience", "applicationIdUri", "scopes", "clients");
-        var client = root["clientId"].GuidValue();
-        var audience = root["audience"].GuidValue();
-        var scopes = root["scopes"].List(f => f.IdentifierWithDots());
-        if (!audiences.Contains(audience) || audiences.Contains(client) ||
-            !policy.AnyOf.Any(rule => !rule.IsApplication &&
-                (rule.ClientIds.IsEmpty || rule.ClientIds.Contains(client)) &&
-                (rule.Audiences.IsEmpty || rule.Audiences.Contains(audience)) &&
-                rule.RequiredScopes.All(scopes.Contains)))
-            throw root.Error("incompatible delegated registration or scopes");
+    internal sealed record Registration(ImmutableArray<Guid> Audiences, InteractiveAuthorization? Proxy);
 
-        var ids = new HashSet<string>(StringComparer.Ordinal);
-        var clients = root["clients"].List(item =>
+    internal static Registration Read(Field root, AuthenticationReader secrets, Identities identities)
+    {
+        root.Object("apiAudiences", "proxy");
+        var audiences = root["apiAudiences"].List(f => identities.Resolve(f), optional: true, allowEmpty: true);
+        var proxy = root["proxy"];
+        if (proxy.Missing)
+            return audiences.IsEmpty ? throw root["apiAudiences"].Error() : new(audiences, null);
+
+        proxy.Object("clientId", "clientSecretFile", "clientSecretEnv", "audience", "applicationIdUri", "scopes");
+        var client = identities.Resolve(proxy["clientId"]);
+        var identifier = proxy["applicationIdUri"];
+        string? uri = null;
+        Guid? derived = null;
+        if (!identifier.Missing)
         {
-            item.Object("id", "registration", "redirectUris");
-            var document = item["registration"].Token() switch
+            var raw = identifier.Token();
+            if (raw.StartsWith("api://", StringComparison.Ordinal))
             {
-                "preRegistered" => false,
-                "clientMetadata" => true,
-                _ => throw item["registration"].Error()
-            };
-            var id = document ? Destination.Https(item["id"]).AbsoluteUri : item["id"].IdentifierWithDots();
-            if (id.Length > 100 || !ids.Add(id) || id != item["id"].Token() ||
-                (document && new Uri(id).AbsolutePath == "/"))
-                throw item["id"].Error("invalid or duplicate client identifier");
-            var redirects = item["redirectUris"].List(field =>
-            {
-                var value = field.Token();
-                if (value.StartsWith("https:", StringComparison.Ordinal))
-                    _ = Destination.Https(field);
-                return Client.RegistrationUri(value, preRegistered: !document) ?? throw field.Error("expected HTTPS, IP loopback or a pre-registered fixed localhost callback");
-            });
-            return new Client(id, document, redirects);
+                derived = identities.Resolve(identifier, raw[6..], Identities.Applications);
+                uri = $"api://{derived:D}";
+                if (!audiences.Contains(derived.Value))
+                    audiences = audiences.Add(derived.Value);
+            }
+            else
+                uri = HttpsIdentifier(identifier);
+        }
+
+        var selection = proxy["audience"];
+        var audience = !selection.Missing ? identities.Resolve(selection) :
+            derived ?? (audiences.Length == 1 ? audiences[0] : throw selection.Error("specify one trusted API audience"));
+        if (!audiences.Contains(audience) || audiences.Contains(client) || derived != null && audience != derived)
+            throw selection.Error("incompatible delegated registration");
+        return new(audiences, new(client, secrets.Secret(proxy, "clientSecret"), audience,
+            proxy["scopes"].List(f => f.IdentifierWithDots()), FrozenDictionary<string, Client>.Empty)
+        {
+            ApplicationIdUri = uri
         });
-        return new(client, secrets.Secret(root["clientSecret"]), audience, scopes,
-            clients.ToFrozenDictionary(c => c.Id, StringComparer.Ordinal))
-        {
-            ApplicationIdUri = ReadApplicationIdUri(root["applicationIdUri"], audience)
-        };
     }
 
-    private static string? ReadApplicationIdUri(Field field, Guid audience)
+    internal static InteractiveAuthorization? Bind(Field root, InteractiveAuthorization? proxy,
+        AccessPolicy policy, Dictionary<string, Client> clients)
     {
-        if (field.Missing)
-            return null;
-        var value = field.Token();
-        if (value == $"api://{audience:D}")
-            return value;
+        if (proxy == null)
+            return root.Missing ? null : throw root.Error("clients require portal OAuth");
+        if (!policy.AnyOf.Any(rule => !rule.IsApplication &&
+                rule.ClientIds.Contains(proxy.ClientId) &&
+                (rule.Audiences.IsEmpty || rule.Audiences.Contains(proxy.Audience)) &&
+                rule.RequiredScopes.All(proxy.Scopes.Contains)))
+            throw root.Error("incompatible delegated registration or scopes");
 
+        root.Object("registered", "allowRegistration");
+        if (!root["allowRegistration"].Missing && root["allowRegistration"].Boolean())
+            throw root.Error("automatic registration is not supported");
+        var chosen = root["registered"].List(item => ConfigurationLoader.Resolve(clients, item));
+        if (chosen.DistinctBy(c => c.Id).Count() != chosen.Length)
+            throw root.Error("duplicate client identifier");
+        return proxy with { Clients = chosen.ToFrozenDictionary(c => c.Id, StringComparer.Ordinal) };
+    }
+
+    internal static Client ReadClient(Field item, string filename)
+    {
+        item.Object("clientId", "registration", "redirectUris");
+        var document = !item["registration"].Missing && item["registration"].Token() switch
+        {
+            "preRegistered" => false,
+            "clientMetadata" => true,
+            _ => throw item["registration"].Error()
+        };
+        var field = item["clientId"];
+        var id = document ? Destination.Https(field).AbsoluteUri : field.Missing ? filename : field.IdentifierWithDots();
+        if (id.Length > 100 || document && (id != field.Token() || new Uri(id).AbsolutePath == "/"))
+            throw field.Error("invalid client identifier");
+        var redirects = item["redirectUris"].List(field =>
+        {
+            var value = field.Token();
+            if (value.StartsWith("https:", StringComparison.Ordinal))
+                _ = Destination.Https(field);
+            return Client.RegistrationUri(value, preRegistered: !document) ?? throw field.Error("expected HTTPS, IP loopback or a pre-registered fixed localhost callback");
+        });
+        return new Client(id, document, redirects);
+    }
+
+    private static string HttpsIdentifier(Field field)
+    {
+        var value = field.Token();
         // Never resolve the identifier or normalize a different scope into the requested one.
         var uri = Destination.Https(field);
         if (uri.HostNameType != UriHostNameType.Dns || uri.Host.Contains('_') || uri.Host.Length > 253 ||

@@ -43,26 +43,31 @@ public sealed partial class GrantTests(OAuthDatabase database) : IClassFixture<O
         db = new GrantDatabase(options);
         await db.Database.MigrateAsync(Ct);
         File.WriteAllText(Path.Combine(graph.Secrets, "proxy_secret"), "seeded-proxy");
+        graph.Local();
+        graph.Edit("policies/engineering", p => p["clientIds"]!.AsArray().Add("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"));
         var local = JsonNode.Parse(File.ReadAllText(Path.Combine(graph.Root, "local/portals/cloudflare-mcp.json")))!;
         graph.Edit("defaults", f => f["callbackOrigin"] = "https://auth.example.org");
         foreach (var portal in new[] { "east", "west" })
             graph.Edit("portals/" + portal, p =>
             {
                 p["oauth"] = local["oauth"]!.DeepClone();
-                p["apiAudiences"] = local["apiAudiences"]!.DeepClone();
-                p["backends"] = portal == "east" ? new JsonArray("alpha", "beta") : new JsonArray("alpha");
+                p["entra"] = "local";
+                p["clients"] = local["clients"]!.DeepClone();
+                p["backends"] = portal == "east" ? ExampleGraph.Mappings("alpha", "beta") : ExampleGraph.Mappings("alpha");
             });
         foreach (var id in new[] { "alpha", "beta" })
         {
             File.Copy(Path.Combine(graph.Root, "backends/issues.json"), Path.Combine(graph.Root, $"backends/{id}.json"));
             graph.Edit("backends/" + id, b =>
             {
-                b["id"] = id;
                 b["code"] = id[..1];
                 b["endpoint"] = "https://search.example.org/mcp";
-                b["settings"]!["allow"] = new JsonArray("search", "read");
+                b["tools"]!["allow"] = new JsonArray("search", "read");
                 if (id == "alpha")
-                    b["settings"] = new JsonObject { ["allow"] = new JsonArray("search") };
+                {
+                    b.AsObject().Remove("backendSession");
+                    b["tools"] = new JsonObject { ["allow"] = new JsonArray("search") };
+                }
             });
         }
         revisions = new MappingRevisions(graph.Load());
@@ -160,7 +165,7 @@ public sealed partial class GrantTests(OAuthDatabase database) : IClassFixture<O
     public async Task SharedEndpointIsolatesBothPortalsBothBackendsPrincipalsAndClientApprovals()
     {
         var other = user with { Identity = user.Identity with { ObjectId = Guid.NewGuid() } };
-        graph.Edit("portals/west", p => p["backends"] = JsonNode.Parse("""[{"backend":"alpha","connection":"west"}]"""));
+        graph.Edit("portals/west", p => p["backends"] = JsonNode.Parse("""[{"name":"alpha","connection":"west"}]"""));
         revisions = new MappingRevisions(graph.Load());
         await PublishAsync();
         IBackendGrant Separate(CallerContext client, string portal, string backend) =>
@@ -222,8 +227,7 @@ public sealed partial class GrantTests(OAuthDatabase database) : IClassFixture<O
     {
         var client = user.EntraApplicationId.ToString();
         var proxy = user with { OAuthClientId = client };
-        foreach (var portal in new[] { "east", "west" })
-            graph.Edit($"portals/{portal}", p => p["oauth"]!["clients"]![0]!["id"] = client);
+        graph.Edit("clients/cli", p => p["clientId"] = client);
         revisions = new MappingRevisions(graph.Load());
         await PublishAsync();
         var east = Open();
@@ -308,18 +312,18 @@ public sealed partial class GrantTests(OAuthDatabase database) : IClassFixture<O
             Assert.Equal(west.Generation, unaffected.Generation);
         }
 
-        await Reload("""{"backend":"alpha"}""");
+        await Reload("""{"name":"alpha"}""");
         await Assert.ThrowsAsync<GrantStoreException>(() => previous.WithdrawAsync(east.Generation, Ct));
         Assert.True((await Open().ReadAsync(Ct))!.Approved);
-        await Reload("""{"backend":"alpha","prefix":"a","allow":["search","other"],"deny":["absent"]}""");
+        await Reload("""{"name":"alpha","tools":{"allow":["search","other"],"deny":["absent"]}}""");
         Assert.True((await Open().ReadAsync(Ct))!.Approved);
-        await Reload("""{"backend":"alpha","prefix":"local"}""");
+        await Reload("""{"name":"alpha","tools":{"allow":[]}}""");
         var retained = await Open().ReadAsync(Ct);
         Assert.Equal(east.Generation, retained!.Generation);
         Assert.False(retained.Approved);
         Assert.Null(retained.Access(Now));
         Assert.Null(await Open().TryLeaseAsync(retained.Version, TimeSpan.FromMinutes(1), Ct));
-        await Reload("\"alpha\"");
+        await Reload("""{"name":"alpha"}""");
         Assert.False((await Open().ReadAsync(Ct))!.Approved);
     }
 
@@ -343,9 +347,9 @@ public sealed partial class GrantTests(OAuthDatabase database) : IClassFixture<O
             Assert.True((await Open(portal: "west").InspectAsync(Ct))!.LoginPending);
         }
 
-        await Reload("""[{"backend":"alpha"},"beta"]""", true);
-        await Reload("""["beta","alpha"]""", false);
-        await Reload("""["alpha","beta"]""", false);
+        await Reload("""[{"name":"alpha"},{"name":"beta"}]""", true);
+        await Reload("""[{"name":"beta"},{"name":"alpha"}]""", false);
+        await Reload("""[{"name":"alpha"},{"name":"beta"}]""", false);
         Assert.Null(await Open().TakeAsync("browser", east, Ct));
         Assert.NotNull(await Open(portal: "west").TakeAsync("browser", west, Ct));
     }
@@ -370,8 +374,8 @@ public sealed partial class GrantTests(OAuthDatabase database) : IClassFixture<O
     {
         graph.Edit("backends/alpha", b =>
         {
-            b["settings"]!["maxSessionTime"] = "02:00:00";
-            b["settings"]!["storageTtl"] = "01:00:00";
+            b["backendSession"]!["maxDuration"] = "2h";
+            b["backendSession"]!["storageTtl"] = "1h";
         });
         var grant = Open();
         var original = await Connect(grant);
@@ -734,7 +738,7 @@ public sealed partial class GrantTests(OAuthDatabase database) : IClassFixture<O
     {
         var original = await Connect(Open());
         clock.Advance(TimeSpan.FromMinutes(2));
-        var another = Open(user with { EntraApplicationId = Guid.NewGuid() });
+        var another = Open(user with { EntraApplicationId = Guid.Parse("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa") });
         var approved = await Task.WhenAll(another.ApproveAsync(original.Generation, Ct),
             Open(OtherClient).ApproveAsync(original.Generation, Ct));
         Assert.All(approved, Assert.True);
@@ -822,7 +826,7 @@ public sealed partial class GrantTests(OAuthDatabase database) : IClassFixture<O
             Assert.Equal(count - GrantCleanup.BatchSize, await db.Grants.CountAsync(Ct));
             Assert.Equal(count - GrantCleanup.BatchSize, await db.Logins.CountAsync(Ct));
 
-            graph.Edit("backends/alpha", g => g["settings"]!["storageTtl"] = "00:05:00");
+            graph.Edit("backends/alpha", g => g["backendSession"]!["storageTtl"] = "5m");
             var grant = Open();
             var first = await Connect(grant);
             clock.Advance(TimeSpan.FromMinutes(4));
@@ -855,7 +859,7 @@ public sealed partial class GrantTests(OAuthDatabase database) : IClassFixture<O
     public async Task AllowedTenantsWithTheSameObjectIdAndPolicyCutoversCannotShareCredentials()
     {
         var tenant = Guid.NewGuid();
-        graph.Edit("policies/engineering", p => p["anyOf"]![0]!["tenants"]!.AsArray().Add(tenant.ToString()));
+        graph.Edit("policies/engineering", p => p["tenants"]!.AsArray().Add(tenant.ToString()));
         var other = user with { Identity = user.Identity with { TenantId = tenant } };
         var current = await Connect(Open());
         Assert.Null(await Open(other).ReadAsync(Ct));
@@ -863,7 +867,7 @@ public sealed partial class GrantTests(OAuthDatabase database) : IClassFixture<O
         Assert.Equal(current.Version, (await Open().ReadAsync(Ct))!.Version);
         var pending = await Open().BeginAsync("browser", "seeded-verifier", Ct);
         Assert.NotNull(pending);
-        graph.Edit("policies/engineering", p => p["anyOf"]![0]!["anyRole"] = new JsonArray("Engineer"));
+        graph.Edit("policies/engineering", p => p["anyRole"] = new JsonArray("Engineer"));
         revisions = new MappingRevisions(graph.Load());
         await PublishAsync();
         var retained = (await Open().ReadAsync(Ct))!;
@@ -878,7 +882,7 @@ public sealed partial class GrantTests(OAuthDatabase database) : IClassFixture<O
     [Fact]
     public async Task ShortStorageDeadlineFencesConcurrentLoginAndLeaseEvenBeforeCleanup()
     {
-        graph.Edit("backends/alpha", b => b["settings"]!["storageTtl"] = "00:02:00");
+        graph.Edit("backends/alpha", b => b["backendSession"]!["storageTtl"] = "2m");
         var grant = Open();
         var original = await Connect(grant);
         var claim = await Pending(grant);

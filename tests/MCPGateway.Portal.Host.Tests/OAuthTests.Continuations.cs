@@ -58,7 +58,7 @@ public sealed partial class OAuthTests
         var bearer = relay ? reference : provider.AccessToken!;
         if (relay)
             WireBackend.Relay(graph);
-        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = new JsonArray("search"));
+        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = ExampleGraph.Mappings("search"));
         await using var target = new WireBackend
         {
             Reply = (m, n) => m.Method != "tools/call" ? null : n switch
@@ -105,7 +105,7 @@ public sealed partial class OAuthTests
         Assert.Equal("seeded-next", (string?)args[3]["requestState"]);
     }
 
-    private void EnableForms() => graph.Edit("portals/cloudflare-mcp", p => p["backends"] = new JsonArray("search"));
+    private void EnableForms() => graph.Edit("portals/cloudflare-mcp", p => p["backends"] = ExampleGraph.Mappings("search"));
 
     private static string? AskOnce(WireBackend.Message m, int _) =>
         m.Method == "tools/call" && m.Body["params"]!["inputResponses"] == null ? Prompt(1, "seeded-state") : null;
@@ -161,15 +161,15 @@ public sealed partial class OAuthTests
             Assert.NotNull((await Call(right, direct, userStep, 2))["error"]);
         }
 
-        graph.Edit("policies/engineering", p => p["anyOf"]![0]!["anyRole"]!.AsArray().Add("NewRole"));
+        graph.Edit("policies/engineering", p => p["anyRole"]!.AsArray().Add("NewRole"));
         await Changed();
-        graph.Edit("policies/engineering", p => p["anyOf"]![0]!["anyRole"]!.AsArray().RemoveAt(2));
+        graph.Edit("policies/engineering", p => p["anyRole"]!.AsArray().RemoveAt(2));
         var search = Path.Combine(graph.Root, "backends/search.json");
         var same = Path.Combine(graph.Root, "backends/same.json");
         File.Move(search, same);
-        graph.Edit("backends/same", b => b["id"] = "same");
+
         foreach (var portal in new[] { "cloudflare-mcp", "east", "west" })
-            graph.Edit($"portals/{portal}", p => p["backends"] = new JsonArray("same"));
+            graph.Edit($"portals/{portal}", p => p["backends"] = ExampleGraph.Mappings("same"));
         await Changed("same");
         Assert.Equal(count, target.Messages.Count);
     }
@@ -285,10 +285,10 @@ public sealed partial class OAuthTests
             };
             graph.Edit("backends/search", f =>
             {
-                var settings = f["settings"]!;
-                settings["timeout"] = scenario == "wait" ? "00:00:01" : "00:00:10";
-                settings["maxContinuationRounds"] = scenario == "rounds" ? 1 : 2;
-                settings["maxBytes"] = budget ?? 4194304;
+                var settings = f["limits"]!;
+                settings["operationTimeout"] = scenario == "wait" ? "1s" : "10s";
+                f["continuations"]!["maxRounds"] = scenario == "rounds" ? 1 : 2;
+                settings["maxTotalResponseSize"] = (budget ?? 4194304) + "B";
             });
             await using var a = await StartAsync(graph, provider);
             await using var b = await StartAsync(graph, provider);
@@ -329,7 +329,7 @@ public sealed partial class OAuthTests
         var token = provider.AccessToken!;
         EnableForms();
         WireBackend.Relay(graph);
-        graph.Edit("backends/search", f => f["settings"]!["maxContinuationRounds"] = 1);
+        graph.Edit("backends/search", f => f["continuations"]!["maxRounds"] = 1);
         await using var receiver = new OtlpReceiver();
         await receiver.StartAsync();
         await using var target = new WireBackend { Reply = (m, _) => m.Method == "tools/call" ? Prompt(1, "seeded-private") : null };

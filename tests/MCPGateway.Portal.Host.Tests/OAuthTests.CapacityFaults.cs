@@ -212,7 +212,7 @@ public sealed partial class OAuthTests
             Assert.Equal(HttpStatusCode.OK, revoked.StatusCode);
             await pair.Left.StopAsync(Ct);
             await pair.Right.StopAsync(Ct);
-            graph.Edit("backends/issues", f => f["settings"]!["deny"] = new JsonArray("search"));
+            graph.Edit("backends/issues", f => f["tools"]!["deny"] = new JsonArray("search"));
             pair.Target.Messages.Clear();
             timer.Restart();
             foreach (var key in pools)

@@ -19,13 +19,28 @@ public static class Program
     /// <summary>Run until shutdown, or validate configuration without opening a listener using --validate.</summary>
     public static async Task<int> Main(string[] args)
     {
+        try
+        {
+            return await RunAsync(args);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or FormatException or IOException)
+        {
+            Console.Error.WriteLine("Unable to load host settings.");
+            return 1;
+        }
+    }
+
+    private static async Task<int> RunAsync(string[] args)
+    {
         if (args is ["--cleanup-preview" or "--cleanup-apply", ..])
             return await MaintainAsync(args);
         if (args is ["--validate", ..])
         {
             var builder = CreateBuilder(args[1..]);
-            if (Load(builder, out _, out _) is not { } graph)
+            if (Load(builder, args[1..], out _, out _, out _) is not { } graph)
                 return 1;
+            foreach (var portal in graph.Portals.Values.DistinctBy(p => p.Id).Where(p => p.OAuth != null))
+                Console.WriteLine($"{portal.Id} Entra return: {portal.EntraReturn}");
             // Offline validation cannot infer the issuer's advertised response capability.
             foreach (var (portal, backend) in graph.Portals.Values.Where(p => p.OAuth != null)
                 .SelectMany(p => p.Backends.Select(b => (Portal: p, Backend: b)))
@@ -34,7 +49,10 @@ public static class Program
                 if (backend.Auth is not BackendAuthentication.OAuth auth)
                     continue;
                 Console.WriteLine($"{backend.Id} with advertised response iss: {BackendReturn.Redirect(portal, auth.Issuer, true)}");
-                Console.WriteLine($"{backend.Id} otherwise: {BackendReturn.Redirect(portal, auth.Issuer, false)}");
+                if (auth.DiscoverIssuer)
+                    Console.WriteLine($"{backend.Id} otherwise: issuer-specific path determined during discovery");
+                else
+                    Console.WriteLine($"{backend.Id} otherwise: {BackendReturn.Redirect(portal, auth.Issuer, false)}");
             }
             Console.WriteLine($"Graph {graph.Fingerprint}");
             Console.WriteLine($"{Product.Name} configuration valid");
@@ -59,9 +77,11 @@ public static class Program
         Console.CancelKeyPress += Cancel;
         try
         {
-            var builder = CreateBuilder(args[(preview ? 2 : 3)..]);
-            var directory = builder.Configuration["SecretDirectory"] ?? "/run/secrets";
-            var graph = ConfigurationLoader.Load(builder.Configuration["ConfigDirectory"] ?? "config", directory);
+            var options = args[(preview ? 2 : 3)..];
+            var builder = CreateBuilder(options);
+            var settings = HostSettings.Read(builder.Environment.EnvironmentName, options);
+            var graph = settings.Load();
+            var directory = settings.Secrets;
             var result = await MaintainDatabaseAsync(graph, directory, args[1], preview ? null : args[2], stop.Token);
             foreach (var (name, count) in result.Counts)
                 Console.WriteLine($"{name} {count}");
@@ -95,7 +115,7 @@ public static class Program
 
     private static WebApplicationBuilder CreateBuilder(string[] args)
     {
-        var builder = WebApplication.CreateBuilder(args);
+        var builder = WebApplication.CreateBuilder([.. args, "--hostBuilder:reloadConfigOnChange=false"]);
         // Framework request logging can expose query strings and other caller-supplied data.
         builder.Logging.ClearProviders();
         builder.WebHost.ConfigureKestrel(server => server.Limits.MaxRequestBodySize = Admission.BodyLimit);
@@ -105,15 +125,16 @@ public static class Program
         return builder;
     }
 
-    private static PortalConfiguration? Load(WebApplicationBuilder builder, out string? failure,
+    private static PortalConfiguration? Load(WebApplicationBuilder builder, string[] args, out HostSettings? settings, out string? failure,
         out OAuthCredentials? credentials)
     {
         credentials = null;
+        settings = null;
         try
         {
-            var configuration = builder.Configuration;
-            var directory = configuration["SecretDirectory"] ?? "/run/secrets";
-            var graph = ConfigurationLoader.Load(configuration["ConfigDirectory"] ?? "config", directory);
+            settings = HostSettings.Read(builder.Environment.EnvironmentName, args);
+            var directory = settings.Secrets;
+            var graph = settings.Load();
             if (graph.Portals.Values.Any(p => p.OAuth is not null))
                 credentials = OAuthCredentials.Load(directory);
             foreach (var warning in graph.Warnings)
@@ -137,8 +158,8 @@ public static class Program
         var builder = CreateBuilder(args);
         if (time != null)
             builder.Services.AddSingleton(time);
-        builder.Services.AddSingleton(_ => new PortalTelemetry(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]));
-        var graph = Load(builder, out var failure, out var credentials);
+        var graph = Load(builder, args, out var settings, out var failure, out var credentials);
+        builder.Services.AddSingleton(_ => new PortalTelemetry(settings?.Collector, settings?.Disabled ?? true));
         if (graph is not null)
         {
             builder.Services.AddSingleton(graph);

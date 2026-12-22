@@ -15,7 +15,7 @@ using ModelContextProtocol.Protocol;
 namespace MCPGateway.Gateway;
 
 internal sealed class ToolOperation(HttpContext http, PortalDefinition portal, BackendDefinition backend,
-    string name, CallToolRequestParams original, JsonRpcRequest request, TimeProvider time)
+    string name, CallToolRequestParams original, JsonRpcRequest request, TimeProvider time, DateTimeOffset started)
 {
     private sealed record Step(DateTimeOffset Deadline, long Bytes, int Rounds, int Inputs,
         byte[] Key, byte[] Credentials, string? State, string RequestId, Dictionary<string, FormPrompt> Prompts);
@@ -25,8 +25,10 @@ internal sealed class ToolOperation(HttpContext http, PortalDefinition portal, B
     private readonly IContinuationStore? store = http.RequestServices.GetService<IContinuationStore>();
     private readonly string requestId = Convert.ToHexString(SHA256.HashData(
         JsonSerializer.SerializeToUtf8Bytes(request.Id, McpJsonUtilities.DefaultOptions)));
-    private readonly DateTimeOffset initialDeadline = time.GetUtcNow() + ToolGateway.Timeout(backend);
+    private readonly DateTimeOffset initialDeadline = started + ToolGateway.Timeout(backend);
     private Step? step;
+
+    internal bool Selected(BackendDefinition mapping) => original.Name == mapping.Prefix + "__" + name;
 
     internal bool Discovered { get; set; }
     internal bool Resuming => original.RequestState != null || original.InputResponses != null;
@@ -69,29 +71,29 @@ internal sealed class ToolOperation(HttpContext http, PortalDefinition portal, B
         return members;
     }
 
-    // Arm the budget before selecting credentials. A form response can move replicas,
-    // so recover its original deadline before waiting for a grant on the new request.
+    // All candidate selections share the original start time. A protected
+    // continuation can only shorten the budget for the new request.
+    internal void Arm(CancellationTokenSource timer)
+    {
+        var remaining = (step?.Deadline ?? initialDeadline) - time.GetUtcNow();
+        if (remaining <= TimeSpan.Zero)
+        {
+            timer.Cancel();
+            throw new OperationCanceledException(timer.Token);
+        }
+        timer.CancelAfter(remaining);
+    }
+
     internal async Task BeginRoundAsync(CancellationTokenSource timer)
     {
-        void Arm(DateTimeOffset deadline)
-        {
-            var remaining = deadline - time.GetUtcNow();
-            if (remaining <= TimeSpan.Zero)
-            {
-                timer.Cancel();
-                throw new OperationCanceledException(timer.Token);
-            }
-            timer.CancelAfter(remaining);
-        }
-
-        Arm(step?.Deadline ?? initialDeadline);
+        Arm(timer);
         if (step != null || !Resuming)
             return;
         if (!Forms || original.RequestState == null || original.InputResponses == null)
             throw new InvalidDataException();
         var bytes = await store!.TakeAsync(Binding(), original.RequestState, timer.Token);
         step = JsonSerializer.Deserialize<Step>(bytes)!;
-        Arm(step.Deadline);
+        Arm(timer);
         // Only a protected step saved after successful discovery and dispatch reaches here.
         Discovered = true;
         if (step.RequestId == requestId || step.Prompts.Count != original.InputResponses.Count)
@@ -160,7 +162,7 @@ internal sealed class ToolOperation(HttpContext http, PortalDefinition portal, B
         var prompts = new Dictionary<string, InputRequest>();
         foreach (var (key, value) in inputs)
         {
-            var (prompt, input) = FormPrompt.Parse(backend.Code, key, value);
+            var (prompt, input) = FormPrompt.Parse(original.Name[..^(name.Length + 2)], key, value);
             var publicKey = Guid.NewGuid().ToString("N");
             step.Prompts.Add(publicKey, prompt);
             prompts.Add(publicKey, input);

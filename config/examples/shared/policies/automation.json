@@ -1,0 +1,12 @@
+{
+  "kind": "workload",
+  "tenants": [
+    "$corporate"
+  ],
+  "clientIds": [
+    "$engineering-agent"
+  ],
+  "anyRole": [
+    "MCP.Invoke"
+  ]
+}

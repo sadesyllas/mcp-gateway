@@ -12,14 +12,9 @@ public sealed partial class OAuthTests
     public async Task NamedConnectionsShareCredentialsOnlyAfterConsentAndRotateOnceAcrossPortals()
     {
         SharedBackends();
-        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = JsonNode.Parse("""
-            ["search", {"backend":"search","connection":"work","prefix":"team","allow":["search"]}]
-            """));
-        graph.Edit("portals/west", p => p["backends"] = JsonNode.Parse("""
-            [{"backend":"search","connection":"default","prefix":"west","allow":["read"]},
-            {"backend":"search","connection":"work","prefix":"office","allow":["read"]}]
-            """));
-        graph.Edit("backends/search", p => p["settings"]!["storageTtl"] = "00:20:00");
+        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = JsonNode.Parse("""[{"name":"search"},{"name":"search","connection":"work","tools":{"allow":["search"]}}]"""));
+        graph.Edit("portals/west", p => p["backends"] = JsonNode.Parse("""[{"name":"search","connection":"default","tools":{"allow":["read"]}},{"name":"search","connection":"work","tools":{"allow":["read"]}}]"""));
+        graph.Edit("backends/search", p => p["backendSession"]!["storageTtl"] = "20m");
         var clock = new RefreshClock();
         using var oauth = new IndependentProvider
         {
@@ -120,19 +115,19 @@ public sealed partial class OAuthTests
         oauth.Stall = null;
 
         var eastern = await Login(Origin, "connect", "connect");
-        await Tools(a, eastern, "find__read", "find__search", "team__search");
+        await Tools(a, eastern, "find__read", "find__search", "work_find__search");
         await Bearer(a, eastern, "find__search", $"seeded-{Host}-default");
-        await Bearer(b, eastern, "team__search", $"seeded-{Host}-work");
+        await Bearer(b, eastern, "work_find__search", $"seeded-{Host}-work");
         var western = await Login(West, "skip", "skip");
         await Tools(west, western);
-        Assert.NotNull((await Call(west, western, name: "west__read"))["error"]);
+        Assert.NotNull((await Call(west, western, name: "find__read"))["error"]);
         await Login(West, "approve", "approve");
         Assert.Equal(3, oauth.Exchanges);
         Assert.Equal(1, oauth.Registrations);
         Assert.Equal(2L, await Sql("SELECT count(*) FROM backend_auth.named_grants"));
-        await Tools(west, western, "office__read", "west__read");
-        await Bearer(west, western, "office__read", $"seeded-{Host}-work");
-        Assert.NotNull((await Call(west, western, name: "office__search"))["error"]);
+        await Tools(west, western, "find__read", "work_find__read");
+        await Bearer(west, western, "work_find__read", $"seeded-{Host}-work");
+        Assert.NotNull((await Call(west, western, name: "work_find__search"))["error"]);
 
         var before = (await SearchGrant(left).ReadAsync(Ct))!;
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -144,7 +139,7 @@ public sealed partial class OAuthTests
             return Refreshed();
         };
         clock.Advance(31);
-        var rotate = Call(west, western, name: "west__read");
+        var rotate = Call(west, western, name: "find__read");
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(4), Ct);
         var waiter = Call(a, eastern);
         release.SetResult();
@@ -155,12 +150,12 @@ public sealed partial class OAuthTests
         Assert.Equal(before.Deadline, after.Deadline);
         Assert.Equal(before.StoredUntil.AddSeconds(31), after.StoredUntil);
         Assert.Equal(Rotated, after.Refresh(clock.GetUtcNow()));
-        await Bearer(west, western, "west__read", NextBearer);
+        await Bearer(west, western, "find__read", NextBearer);
 
         var stale = await context.NewPageAsync();
         await Begin(stale, West);
         prompt = true;
-        var step = (await Call(west, western, name: "west__read"))["result"];
+        var step = (await Call(west, western, name: "find__read"))["result"];
         Assert.NotNull(step?["requestState"]);
         prompt = false;
         await page.GotoAsync(West + "connections");
@@ -173,22 +168,22 @@ public sealed partial class OAuthTests
         Assert.DoesNotContain(Host, scope);
         Assert.Contains("west.example.org", scope);
         await portal.ClickAsync();
-        await Tools(west, western, "office__read");
+        await Tools(west, western, "work_find__read");
         await Bearer(a, eastern, "find__read", NextBearer);
         await stale.Locator("button[value=keep]").ClickAsync();
         await stale.GetByText("Restart login", new() { Exact = false }).WaitForAsync();
         await Login(West, "approve", "keep");
         var count = target.Calls.Count();
-        Assert.NotNull((await Call(west, western, step, 2, name: "west__read"))["error"]);
+        Assert.NotNull((await Call(west, western, step, 2, name: "find__read"))["error"]);
         Assert.Equal(count, target.Calls.Count());
-        await Bearer(west, western, "west__read", NextBearer);
+        await Bearer(west, western, "find__read", NextBearer);
 
         await Begin(stale, Origin);
         await Login(West, "replace", "keep");
         await stale.Locator("button[value=keep]").ClickAsync();
         await stale.GetByText("Restart login", new() { Exact = false }).WaitForAsync();
-        await Tools(a, eastern, "team__search");
-        await Bearer(west, western, "west__read", "seeded-west.example.org-default");
+        await Tools(a, eastern, "work_find__search");
+        await Bearer(west, western, "find__read", "seeded-west.example.org-default");
         await page.GotoAsync(Origin + "connections");
         var card = DashboardCard(page, "search/default");
         Assert.Contains("Approved clients on this portal 0", await card.InnerTextAsync());
@@ -197,9 +192,9 @@ public sealed partial class OAuthTests
         await remove.ClickAsync();
         await page.GetByText("Provider revocation unavailable", new() { Exact = false }).WaitForAsync();
         Assert.Single(oauth.Revoked);
-        await Tools(west, western, "office__read");
-        await Tools(b, eastern, "team__search");
-        await Bearer(west, western, "office__read", $"seeded-{Host}-work");
+        await Tools(west, western, "work_find__read");
+        await Tools(b, eastern, "work_find__search");
+        await Bearer(west, western, "work_find__read", $"seeded-{Host}-work");
         Assert.Equal(4, oauth.Exchanges);
         Assert.Equal(1, oauth.Registrations);
     }

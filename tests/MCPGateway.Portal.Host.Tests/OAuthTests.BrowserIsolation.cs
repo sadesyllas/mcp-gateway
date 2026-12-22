@@ -21,10 +21,8 @@ public sealed partial class OAuthTests
     private void IsolationGraph()
     {
         SharedBackends();
-        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = JsonNode.Parse("""
-            ["search", {"backend":"search","connection":"work","prefix":"team"}]
-            """));
-        graph.Edit("portals/west", p => p["backends"] = JsonNode.Parse("""[{"backend":"search","connection":"work"}]"""));
+        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = JsonNode.Parse("""[{"name":"search"},{"name":"search","connection":"work"}]"""));
+        graph.Edit("portals/west", p => p["backends"] = JsonNode.Parse("""[{"name":"search","connection":"work"}]"""));
     }
 
     private async Task ConfirmGrantWaitAsync()

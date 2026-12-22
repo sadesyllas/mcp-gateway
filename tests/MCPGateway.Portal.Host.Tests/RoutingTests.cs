@@ -55,7 +55,7 @@ public sealed class RoutingTests : IDisposable
     [Fact]
     public async Task TrustedEdgeTerminatesTlsAndPreservesCanonicalIdentity()
     {
-        graph.Edit("defaults", f => f["trustedProxies"] = new System.Text.Json.Nodes.JsonArray("127.0.0.1"));
+        graph.Proxies = ["127.0.0.1"];
         await using var app = CreateHost();
         await app.StartAsync(Cancellation);
         using var client = Client(app);
@@ -95,7 +95,7 @@ public sealed class RoutingTests : IDisposable
     [InlineData("X-Forwarded-Proto", 400)]
     public async Task EmptyDuplicateHeaderLinesCannotSelectAPortal(string duplicate, int status)
     {
-        graph.Edit("defaults", f => f["trustedProxies"] = new System.Text.Json.Nodes.JsonArray("127.0.0.1"));
+        graph.Proxies = ["127.0.0.1"];
         await using var app = CreateHost();
         await app.StartAsync(Cancellation);
 
@@ -146,12 +146,12 @@ public sealed class RoutingTests : IDisposable
         {
             await app.StartAsync(Cancellation);
             using var client = Client(app);
-            graph.Edit("portals/east", f => f["policy"] = "seeded-policy");
+            graph.Edit("portals/east", f => f["policies"]![0] = "seeded-policy");
             Assert.Equal("MCPGateway ready", await client.GetStringAsync("/health/ready", Cancellation));
             await app.StopAsync(Cancellation);
         }
 
-        await AssertUnavailable("portals[0].policy");
+        await AssertUnavailable("portals[0].policies");
     }
 
     [Theory]

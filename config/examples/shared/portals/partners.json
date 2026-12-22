@@ -1,0 +1,33 @@
+{
+  "origin": "https://partners.example.org",
+  "entra": "corporate",
+  "policies": [
+    "partners"
+  ],
+  "oauth": true,
+  "clients": {
+    "allowRegistration": false,
+    "registered": [
+      "codex"
+    ]
+  },
+  "backends": [
+    {
+      "name": "cloudflare",
+      "connection": "default",
+      "tools": {
+        "allow": [
+          "docs"
+        ]
+      }
+    },
+    {
+      "name": "issues",
+      "tools": {
+        "allow": [
+          "get_issue"
+        ]
+      }
+    }
+  ]
+}

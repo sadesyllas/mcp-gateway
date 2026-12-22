@@ -28,10 +28,9 @@ public sealed class PortalTelemetry : IDisposable
     private readonly UpDownCounter<long> active;
 
     /// <summary>A missing or malformed OTLP base address leaves only local console logging enabled.</summary>
-    public PortalTelemetry(string? endpoint)
+    public PortalTelemetry(string? endpoint, bool disabled = false)
     {
         // The SDK's disable switch also applies to the separate Serilog OTLP path.
-        var disabled = bool.TryParse(Environment.GetEnvironmentVariable("OTEL_SDK_DISABLED"), out var value) && value;
         var dropped = meter.CreateCounter<long>("portal.telemetry.dropped");
         duration = meter.CreateHistogram<double>("portal.operation.duration", "s");
         cleanupBatch = meter.CreateHistogram<long>("portal.grants.removed");

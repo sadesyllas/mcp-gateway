@@ -59,7 +59,7 @@ internal static class ToolCatalog
                 }
                 tools.Add(name, new Tool
                 {
-                    Name = backend.Code + "__" + name,
+                    Name = backend.Prefix + "__" + name,
                     Title = tool.Title,
                     Description = tool.Description,
                     InputSchema = tool.InputSchema,

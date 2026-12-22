@@ -10,7 +10,7 @@ public sealed partial class OAuthTests
     private void CloudflareGraph(bool offline)
     {
         File.Copy(Path.Combine(graph.Root, "cloudflare/cloudflare.json"), Path.Combine(graph.Root, "backends/cloudflare.json"));
-        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = new JsonArray("cloudflare"));
+        graph.Edit("portals/cloudflare-mcp", p => p["backends"] = ExampleGraph.Mappings("cloudflare"));
         if (!offline)
             graph.Edit("backends/cloudflare", b => b["auth"]!["scopes"] = new JsonArray("user:read", "account:read"));
     }
@@ -27,11 +27,17 @@ public sealed partial class OAuthTests
             "jwt" => "eyJhbGciOiJSUzI1NiJ9.eyJ2ZXIiOiIyLjAifQ.seeded-signature",
             _ => "seeded-opaque/+~@%$!?&=="
         };
-        graph.Edit("defaults", d => d["settings"]!["allowAll"] = true);
+        graph.Edit("defaults", d => d["tools"]!["allow"] = new JsonArray("*"));
         CloudflareGraph(offline);
+        if (offline)
+            graph.Edit("backends/cloudflare", b =>
+            {
+                b["auth"]!.AsObject().Remove("issuer");
+                b["auth"]!.AsObject().Remove("registration");
+            });
         await using var receiver = new OtlpReceiver();
         await receiver.StartAsync();
-        using var oauth = new IndependentProvider { Cloudflare = true, Offline = offline, Access = access };
+        using var oauth = new IndependentProvider { Cloudflare = true, Offline = offline, IssuerPath = offline ? "/tenant" : "", Access = access };
         await using var target = new WireBackend
         {
             Tools = WireBackend.ToolData("search", "whoami", "docs", "execute", "future", "Whoami"),

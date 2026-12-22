@@ -11,7 +11,26 @@ internal sealed class ExampleGraph : IDisposable
     internal string Root { get; } = Directory.CreateTempSubdirectory().FullName;
     internal string Secrets => Path.Combine(Root, "secrets");
     internal string Token => Path.Combine(Secrets, "search_token");
-    internal string[] Arguments => ["--ConfigDirectory", Root, "--SecretDirectory", Secrets];
+    internal string[] Proxies { get; set; } = [];
+    internal string Pruning { get; set; } = "14d";
+    internal string[] Arguments => ["--ConfigDirectory", Root, "--SecretDirectory", Secrets,
+        "--OpenIddict:MinimumPruningAge", Pruning, .. Proxies.Select((value, i) => $"--TrustedProxies:{i}={value}")];
+
+    internal static JsonArray Mappings(params string[] ids) =>
+        new(ids.Select(id => new JsonObject { ["name"] = id }).ToArray());
+
+    internal void Write(string file, JsonNode node)
+    {
+        var path = Path.Combine(Root, file + ".json");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, node.ToJsonString());
+    }
+
+    internal void Local()
+    {
+        foreach (var name in new[] { "entra/local", "clients/cli" })
+            Write(name, JsonNode.Parse(File.ReadAllText(Path.Combine(Root, "local", name + ".json")))!);
+    }
 
     internal string? Published { get; set; }
     internal List<(WebApplication App, CancellationToken Stopping)> Hosts { get; } = [];
@@ -29,12 +48,15 @@ internal sealed class ExampleGraph : IDisposable
         File.WriteAllText(Token, "Bearer seeded-credential\n");
     }
 
-    internal PortalConfiguration Load() => ConfigurationLoader.Load(Root, Secrets);
+    internal PortalConfiguration Load() => ConfigurationLoader.Load(Root, Secrets, Proxies, Pruning);
 
     internal void Edit(string file, Action<JsonNode> edit)
     {
         var path = Path.Combine(Root, file + ".json");
         var node = JsonNode.Parse(File.ReadAllText(path))!;
+        if (file.StartsWith("backends/", StringComparison.Ordinal))
+            foreach (var group in new[] { "limits", "backendSession", "tools", "continuations" })
+                node[group] ??= new JsonObject();
         edit(node);
         File.WriteAllText(path, node.ToJsonString());
     }
@@ -45,7 +67,7 @@ internal sealed class ExampleGraph : IDisposable
     {
         Edit("portals/internal", p => p["backends"]![0]!.AsObject().Remove("connection"));
         Edit("backends/issues", f => f["auth"] = auth ?? JsonNode.Parse("""
-            {"mode":"fixedHeaders","headers":[{"name":"Authorization","secret":"search_token"}]}
+            {"mode":"headers","headers":[{"name":"Authorization","secretFile":"search_token"}]}
             """));
     }
 
