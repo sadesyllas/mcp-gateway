@@ -66,7 +66,7 @@ internal sealed partial class PostgresGrant
                         row.Payload = Encode(protector, "grant", record);
                 }
                 var stale = clients.Where(p => !target.Approved(p.Value.Revision, p.Value.Client) ||
-                    retired.Contains(p.Value.Revision)).ToArray();
+                    target.PrefixChanged(p.Value.Revision, name) || retired.Contains(p.Value.Revision)).ToArray();
                 if (stale.Length == 0)
                     continue;
                 permissions += stale.Length;

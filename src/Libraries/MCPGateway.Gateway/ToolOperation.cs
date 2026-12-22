@@ -52,7 +52,17 @@ internal sealed class ToolOperation(HttpContext http, PortalDefinition portal, B
         caller.ApiAudience,
         caller.EntraApplicationId,
         caller.ClientKey,
-        Backend = new { backend.Id, backend.Connection, backend.Code, backend.Endpoint, backend.AllowPrivate, backend.Options, Auth = (object)backend.Auth },
+        Backend = new
+        {
+            backend.Id,
+            backend.Connection,
+            // The assignment key alone cannot distinguish selected public names.
+            Code = backend.Choice == null ? backend.Code : original.Name[..^(name.Length + 2)],
+            backend.Endpoint,
+            backend.AllowPrivate,
+            backend.Options,
+            Auth = (object)backend.Auth
+        },
         name,
         Arguments = Ordered(JsonSerializer.SerializeToElement(original.Arguments))
     })));

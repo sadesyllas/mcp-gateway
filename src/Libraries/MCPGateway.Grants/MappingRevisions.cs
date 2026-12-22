@@ -16,6 +16,10 @@ internal sealed class MappingRevisions(PortalConfiguration graph) : IMappingRevi
     private readonly Dictionary<string, Guid> next = [];
     private readonly HashSet<(Guid Revision, string Client)> approvals = [];
     private readonly HashSet<Guid> direct = [];
+    private readonly HashSet<Guid> fixedPrefixChoices = [];
+
+    internal bool PrefixChanged(Guid revision, string? name) =>
+        name != "default" && fixedPrefixChoices.Contains(revision);
     private readonly Dictionary<Guid, string> oldSlots = [];
 
     private readonly Dictionary<string, string> fixedNames = [];
@@ -217,8 +221,19 @@ internal sealed class MappingRevisions(PortalConfiguration graph) : IMappingRevi
                     Retain("slot:" + slot);
                     prefix = "grant:" + slot + ":";
                 }
-                var revision = Retain(prefix + AssignmentKey(graph, portal, backend, false),
-                    upgrade ? AssignmentKey(graph, portal, backend, true) : null);
+                var key = AssignmentKey(graph, portal, backend, false);
+                Guid revision;
+                // Old choices advertised the same code for every selected name.
+                // Keep the assignment (and thus the preference) but require a
+                // publication to retire clients whose actual prefix changed.
+                if (backend.Choice != null && previous.TryGetValue("mapping:" + key, out revision))
+                {
+                    fixedPrefixChoices.Add(revision);
+                    next.Add("selectable:" + key, revision);
+                }
+                else
+                    revision = Retain((backend.Choice == null ? prefix : "selectable:") + key,
+                        upgrade ? AssignmentKey(graph, portal, backend, true) : null);
                 assignments.Add((portal.Id, backend.Id, backend.Connection), revision);
                 if (backend.Choice != null)
                     choices.Add(revision, (TrustBinding(graph, portal, backend, (BackendAuthentication.OAuth)backend.Auth), portal, backend));
@@ -252,7 +267,7 @@ internal sealed class MappingRevisions(PortalConfiguration graph) : IMappingRevi
                 Reserved = Reserved(graph, b.Id)
             }).ToArray();
             if (policies.Length > 0)
-                portalKey = "portal:" + Digest(new { portalKey, policies });
+                portalKey = "selection-wizard:" + Digest(new { portalKey, policies });
             portals.Add(portal.Id, Retain(portalKey, portalKey).ToString("N"));
         }
         if (current.Accepted == null)

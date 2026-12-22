@@ -120,12 +120,22 @@ After the final assignment of a given backend and name is removed, all its
 owners must reconnect. Restoring an old configuration allocates fresh
 revisions for retired bindings. It cannot restore access.
 
+Before moving from a single configured prefix per selectable mapping to
+derived prefixes, publish offline even when the JSON change looks equivalent.
+The cutover retires pending wizard work on those portals. An unchanged
+`default` selection keeps its approval. A `work` selection that previously
+exposed `issue__get_issue` now exposes `work_issue__get_issue`. Its saved
+preference and compatible grant keep their deadlines. Every affected client
+must approve again and old continuation handles cannot resume. Do not mix
+old and new hosts. Publish a rollback as another change with compatible
+binaries. It cannot revive a retired permission.
+
 ### Publish a change
 
 1. Validate an immutable, complete **intended** graph independently of the
    deployment mount. Check every expected portal, client, policy, backend
    and secret version. Save the `Graph` value as `expected`. This fingerprint
-   covers the named JSON documents, normalized proxy addresses and host
+   covers the named JSON documents, effective proxy mode and normalized addresses, and host
    pruning age, including settings outside the protected bindings. It excludes mounted credentials. Never derive it
    from a suspected partial mount. Use the same binary for all steps.
 2. Close ingress, drain requests, stop all replicas and jobs, disable
