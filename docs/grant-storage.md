@@ -173,6 +173,16 @@ marker manually or restore an older database for rollback. To revert
 configuration, complete the cutover and publish the previous graph as a
 new change. Follow [recovery](#recovery) on possible data loss.
 
+For grants that record the owner's tenant, publication checks both fixed
+and selectable mappings for a compatible backend, connection name and
+delegated tenant. A workload rule cannot keep a user's grant alive.
+For example, if X drops `alpha/default` and only west retains it, serving
+tenant B alone, tenant A's users must reconnect when X restores the
+mapping. Tenant B's unchanged approvals and deadlines survive. If west
+also serves tenant A, its users can reuse their grants on X after fresh
+consent. For older grants without a recorded tenant, publication cannot
+infer tenant exclusion and keeps compatible slots.
+
 Older grants may lack name tags. Continuous permission revisions or a
 successful owner lookup under the original bindings can establish ownership
 without saving user-entered names in clear text. If an unresolved legacy grant could be

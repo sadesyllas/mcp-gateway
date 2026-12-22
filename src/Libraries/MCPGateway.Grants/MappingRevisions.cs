@@ -19,6 +19,7 @@ internal sealed class MappingRevisions(PortalConfiguration graph) : IMappingRevi
     private readonly Dictionary<Guid, string> oldSlots = [];
 
     private readonly Dictionary<string, string> fixedNames = [];
+    private readonly HashSet<(string Slot, Guid Tenant)> fixedTenants = [];
     private readonly Dictionary<Guid, (string Binding, PortalDefinition Portal, BackendDefinition Mapping)> choices = [];
 
     internal bool Eligible(Guid revision, string binding, string name) =>
@@ -28,9 +29,19 @@ internal sealed class MappingRevisions(PortalConfiguration graph) : IMappingRevi
         mapping.Choice == null ? mapping.Connection == name :
         mapping.Choice.Permits(name) && !portal.Backends.Any(b => b.Id == mapping.Id && b.Choice == null && b.Connection == name);
 
-    internal bool Reachable(string binding, string name, Guid? tenant) =>
-        Retains(Slot(binding, name)) || choices.Keys.Any(id => Eligible(id, binding, name) &&
-            (tenant == null || choices[id].Portal.Policy.AnyOf.Any(rule => !rule.IsApplication && rule.Tenants.Contains(tenant.Value))));
+    private static IEnumerable<Guid> DelegatedTenants(PortalDefinition portal) =>
+        portal.Policy.AnyOf.Where(rule => !rule.IsApplication).SelectMany(rule => rule.Tenants);
+
+    internal bool Reachable(string binding, string name, Guid? tenant)
+    {
+        // A shared slot can outlive the last portal serving this owner.
+        // Legacy grants without a recorded tenant keep the conservative slot check.
+        var slot = Slot(binding, name);
+        if (tenant == null ? Retains(slot) : fixedTenants.Contains((slot, tenant.Value)))
+            return true;
+        return choices.Any(pair => Eligible(pair.Key, binding, name) &&
+            (tenant == null || DelegatedTenants(pair.Value.Portal).Contains(tenant.Value)));
+    }
 
     internal static string[] Reserved(PortalConfiguration graph, string backendId) =>
         graph.Portals.Values.SelectMany(p => p.Backends).Where(b => b.Id == backendId && b.Choice == null)
@@ -194,6 +205,8 @@ internal sealed class MappingRevisions(PortalConfiguration graph) : IMappingRevi
                 {
                     var slot = Slot(TrustBinding(graph, portal, backend, auth), backend.Connection);
                     fixedNames["slot:" + slot] = backend.Connection;
+                    foreach (var tenant in DelegatedTenants(portal))
+                        fixedTenants.Add((slot, tenant));
                     Retain("slot:" + slot);
                     prefix = "grant:" + slot + ":";
                 }

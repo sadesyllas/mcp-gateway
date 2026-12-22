@@ -11,6 +11,86 @@ namespace MCPGateway.Portal.Host.Tests;
 
 public sealed partial class OAuthTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RedeploymentRetainsFixedGrantsOnlyForEligibleOwnerTenants(bool westAlsoServesA)
+    {
+        const string x = "cloudflare-mcp";
+        const string tenantA = "33333333-3333-4333-8333-333333333333";
+        SharedGraph();
+        MapSearch("""["alpha"]""");
+        // Engineering permits tenant A for workloads only. Both tenants use
+        // the same object ID and application ID in this delegated-user test.
+        File.Copy(Path.Combine(graph.Root, "policies/engineering.json"), Path.Combine(graph.Root, "policies/both.json"));
+        graph.Edit("policies/both", p =>
+        {
+            p["id"] = "both";
+            p["anyOf"]![0]!["tenants"]!.AsArray().Add(tenantA);
+        });
+        graph.Edit("portals/" + x, p => p["policy"] = "both");
+        if (westAlsoServesA)
+            graph.Edit("portals/west", p => p["policy"] = "both");
+        var b = SearchCaller(null);
+        var a = b with { Identity = b.Identity with { TenantId = Guid.Parse(tenantA) } };
+        var token = provider.DirectToken(Proxy);
+        await using var target = new WireBackend();
+        await target.StartAsync();
+        GrantSnapshot liveA, liveB;
+        await using (var app = await StartAsync(graph, provider))
+        {
+            var store = app.Services.GetRequiredService<IGrantStore>();
+            var grantA = store.Open(x, "alpha", a);
+            var grantB = store.Open("west", "alpha", b);
+            await Replace(grantA);
+            await Replace(grantB);
+            liveA = (await grantA.ReadAsync(Ct))!;
+            liveB = (await grantB.ReadAsync(Ct))!;
+            Assert.True(liveA.Approved && liveB.Approved);
+        }
+
+        foreach (var rollback in new[] { false, true })
+        {
+            MapSearch(rollback ? """["alpha"]""" : "[]");
+            var config = graph.Load();
+            var preview = await Program.MaintainDatabaseAsync(config, graph.Secrets, config.Fingerprint, null, Ct);
+            Assert.Equal(rollback || westAlsoServesA ? 0L : 1L, preview.Counts["retiredGrants"]);
+            Assert.Equal(rollback ? 0L : 1L, preview.Counts["removedPermissions"]);
+            const string rows = "SELECT count(*) FROM backend_auth.named_grants";
+            Assert.Equal(rollback && !westAlsoServesA ? 1L : 2L, await Sql(rows));
+            var applied = await Program.MaintainDatabaseAsync(config, graph.Secrets, config.Fingerprint, preview.Receipt, Ct);
+            Assert.Equal(preview.Counts, applied.Counts);
+            graph.Published = config.Fingerprint;
+            Assert.Equal(westAlsoServesA ? 2L : 1L, await Sql(rows));
+            await using var left = await StartAsync(graph, provider);
+            await using var right = await StartAsync(graph, provider);
+            var store = left.Services.GetRequiredService<IGrantStore>();
+            var kept = (await store.Open("west", "alpha", b).ReadAsync(Ct))!;
+            Assert.True(kept.Approved);
+            Assert.Equal((liveB.Generation, liveB.Approval, liveB.Deadline, liveB.StoredUntil),
+                (kept.Generation, kept.Approval, kept.Deadline, kept.StoredUntil));
+            target.Attach(right, "alpha");
+            target.Messages.Clear();
+            using var west = Http(right);
+            west.DefaultRequestHeaders.Host = "west.example.org";
+            Assert.NotNull((await Call(west, token, name: "a__search"))["result"]);
+            Assert.Equal("Bearer seeded-same-token", Assert.Single(target.Calls).Headers["Authorization"]);
+            if (!rollback)
+                continue;
+            var restored = store.Open(x, "alpha", a);
+            var grant = await restored.ReadAsync(Ct);
+            if (westAlsoServesA)
+            {
+                Assert.False(grant!.Approved);
+                Assert.Equal((liveA.Generation, liveA.Deadline, liveA.StoredUntil),
+                    (grant.Generation, grant.Deadline, grant.StoredUntil));
+            }
+            else
+                Assert.Null(grant);
+            Assert.Equal(westAlsoServesA, await restored.ApproveAsync(liveA.Generation, Ct));
+        }
+    }
+
     [Fact]
     public async Task RedeploymentRetainsSessionsAndSharedCredentialsButNeverInfersConsent()
     {
