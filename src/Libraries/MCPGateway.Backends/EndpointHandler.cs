@@ -9,7 +9,7 @@ namespace MCPGateway.Backends;
 // This outer handler belongs to one operation. The pooled inner handler never
 // holds credential defaults, cookies, redirect state or a retry policy.
 internal sealed class EndpointHandler(BackendDefinition backend, Dictionary<string, string> fields, HttpMessageHandler inner,
-    CancellationToken deadline, BackendAccess? access)
+    CancellationToken deadline, BackendAccess? access, ToolHooks? hooks)
     : DelegatingHandler(inner)
 {
     private bool failed;
@@ -17,6 +17,8 @@ internal sealed class EndpointHandler(BackendDefinition backend, Dictionary<stri
     private int dispatchPosts;
     internal Func<CancellationToken, Task>? Reauthorize { get; set; }
     private bool Dispatching => Reauthorize != null;
+    internal ToolHooks? Hooks { get; } = hooks;
+    internal bool Correlated { get; private set; }
     internal bool Forms { get; set; }
     internal JsonObject? Pending { get; private set; }
     internal long Remaining { get => remaining; set => remaining = value; }
@@ -42,21 +44,39 @@ internal sealed class EndpointHandler(BackendDefinition backend, Dictionary<stri
         linked.Token.ThrowIfCancellationRequested();
         var exchange = request.Method == HttpMethod.Post
             ? await WireExchange.PrepareAsync(request, Dispatching, Forms, linked.Token) : null;
-        Guid version = default;
-        if (access != null)
+        async Task<Guid> AuthenticateAsync()
         {
+            if (access == null)
+                return default;
             // Suppress SDK handshake fallback on a failed credential check.
             failed = true;
-            if (request.Headers.Contains("Authorization"))
-                throw new HttpRequestException("Unexpected backend authorization.");
             if (await access.BearerAsync(Reauthorize, linked.Token) is not { } bearer)
             {
                 Reconnect = true;
                 throw new HttpRequestException("Connection unavailable.");
             }
-            version = bearer.Version;
             request.Headers.Authorization = new("Bearer", bearer.Access);
             failed = false;
+            return bearer.Version;
+        }
+
+        if (access != null && request.Headers.Contains("Authorization"))
+        {
+            failed = true;
+            throw new HttpRequestException("Unexpected backend authorization.");
+        }
+        var version = await AuthenticateAsync();
+        if (Dispatching && exchange != null && Hooks != null)
+        {
+            await Hooks.BeforeAsync(exchange, this, linked.Token);
+            if (backend.Hooks!.Before != null)
+            {
+                // Approval, grant generation or the reference token can be
+                // withdrawn by another replica while the hook is outstanding.
+                await Reauthorize!(linked.Token);
+                version = await AuthenticateAsync();
+                linked.Token.ThrowIfCancellationRequested();
+            }
         }
         var response = await base.SendAsync(request, linked.Token);
         try
@@ -73,16 +93,20 @@ internal sealed class EndpointHandler(BackendDefinition backend, Dictionary<stri
                         fields.Any(f => f.Name.Equals("error", StringComparison.OrdinalIgnoreCase) &&
                             f.GetUnescapedValue().Equals("invalid_token", StringComparison.Ordinal))))
                     Reconnect = await access.NeedsReconnectAsync(version, linked.Token);
-                throw new HttpRequestException("Backend request failed.", null, response.StatusCode);
             }
+            var inspectError = Dispatching && backend.Hooks?.After != null;
             if (response.Content.Headers.ContentLength > remaining)
                 throw new InvalidDataException();
-
-            if (exchange is { Notification: false })
+            if ((response.IsSuccessStatusCode || inspectError) && exchange is { Notification: false })
             {
                 using var stream = new LimitedStream(await response.Content.ReadAsStreamAsync(linked.Token), this);
-                Pending = await exchange.ReceiveAsync(response, stream, linked.Token);
+                Pending = await exchange.ReceiveAsync(response, stream, inspectError, linked.Token);
+                Correlated = Dispatching;
             }
+            // The after hook may need a sanitized RPC error, but a failed
+            // HTTP response must never reach the SDK as an accepted result.
+            if (!response.IsSuccessStatusCode)
+                throw new HttpRequestException("Backend request failed.", null, response.StatusCode);
             return response;
         }
         catch

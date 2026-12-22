@@ -119,6 +119,8 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
                 var result = await ExecuteAsync(request, backend, invocation, ct);
                 if (result.Limited)
                     Busy();
+                if (result.HookFailure != null)
+                    throw result.HookFailure;
                 if (result.Input != null)
                     throw result.Input;
                 if (result.HeaderMismatch)
@@ -153,7 +155,7 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
 
     private sealed record Result(ICollection<Tool>? Tools = null, byte[]? Binding = null,
         CallToolResult? Call = null, bool Failed = false, bool HeaderMismatch = false,
-        bool Continue = false, InputRequiredException? Input = null, bool Reconnect = false, bool Limited = false);
+        McpProtocolException? HookFailure = null, bool Continue = false, InputRequiredException? Input = null, bool Reconnect = false, bool Limited = false);
 
     // The timer API has a maximum representable delay, even for a larger configured limit.
     internal static TimeSpan Timeout(BackendDefinition backend) =>
@@ -278,6 +280,8 @@ public sealed class ToolGateway(IHttpContextAccessor contexts, BackendClient cli
                 refused ? Outcome.Forbidden : reconnect ? Outcome.Rejected : Outcome.Unavailable);
             if (cancelled)
                 throw new OperationCanceledException(token);
+            if (session?.HookFailure is { } failure)
+                return new(HookFailure: failure);
             if (reconnect)
                 return new(Reconnect: true);
             if (discovering && !refused)

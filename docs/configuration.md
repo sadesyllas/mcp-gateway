@@ -319,6 +319,97 @@ for values that cannot be represented directly. The portal returns HTTP
 List tools again to check the current schema. A tool with header annotations
 outside a chain of `properties` entries is excluded.
 
+## HTTP hooks for tool calls
+
+Omit `hooks` for no hook traffic. Only a backend file can set it, at the
+same level as `endpoint`. Choose at least one of `before` and `after`.
+Try the [before-only](../config/examples/hooks/before/backends/search.json),
+[after-only](../config/examples/hooks/after/backends/search.json) or
+[combined](../config/examples/hooks/both/backends/search.json) example.
+In a temporary copy of the default graph, replace `backends/search.json`
+with one of those files and [validate](#validate-a-deployment).
+Replace the placeholder URLs with your trusted services before use.
+
+**Check the disclosure first.** Each stage sends an HTTPS JSON POST for
+every authorized `tools/call` round across all portals and connection
+names mapped to this backend. The hook receives potentially sensitive
+business data. Review its ownership, access controls, retention and logging.
+The gateway supplies no credentials to the service. Enforce access at
+the network boundary. Protect the hook against calls from other sources.
+Use a canonical HTTPS URL without user info, query or fragment. The
+backend’s `allowPrivate` (default false) also applies to each hook.
+Each connection checks resolved addresses. Loopback and metadata addresses
+remain blocked. Redirects and retries are disabled.
+
+The gateway checks access, discovers the tool and verifies request headers
+before calling a before hook. It rechecks authority, credentials and the
+deadline after waiting. Hooks cannot grant access, rewrite the call or
+change its destination. Authentication, token exchange, browser actions,
+negotiation, discovery and listing never invoke hooks.
+
+| Field in both requests | Meaning |
+| --- | --- |
+| `id` | Fresh backend dispatch ID as a string. Pair the two stages by this ID. Each continuation gets a new ID. |
+| `portalId`, `backendId` | Configured IDs for this dispatch. |
+| `tool` | Original tool name without the public prefix. |
+| `arguments` | Tool arguments as a JSON object, or `{}` when absent. |
+
+For example, the before service could receive this request.
+
+```text
+{
+  "id": "0ccddb6ae94e41eb9bf584e65bbe0534",
+  "portalId": "east",
+  "backendId": "search",
+  "tool": "search",
+  "arguments": {"q": "guide"}
+}
+```
+
+Only the after hook receives `response`, before any output is released or
+continuation processed. A lost or uncorrelated response produces no after
+request. The gateway sends one of these shapes.
+
+| Backend outcome | `response` |
+| --- | --- |
+| Success | Decoded `content` array and `structuredContent` when present. |
+| Tool failure or complete correlated JSON-RPC error, including on non-2xx | `{"isError":true}` without error content, code or diagnostics. |
+| Input or state needed | `{"resultType":"input_required"}` only. |
+
+For a successful search, the after service receives the same fields
+plus, for example, `"response":{"content":[{"type":"text","text":"One match"}],"structuredContent":{"count":1}}`.
+
+The gateway excludes protocol metadata, inbound headers, cookies, credentials,
+continuation state, prompts and form responses. Treat the arguments and
+successful output themselves as unredacted. A tool can include sensitive
+values in its business data. Never put secrets in these fields.
+
+To allow, reply with HTTP 2xx and `{"success":true}`. To deny, return
+`{"success":false,"message":"Export is restricted."}`. Send a single
+UTF-8 JSON object with no duplicate or extra fields. Use a boolean for
+`success`. A message is required for denial and optional for success.
+A valid denial message reaches the client even on non-2xx. **Only send
+client-safe wording.** The gateway can check only syntax. Use
+1–256 characters with at least one letter or digit. In addition to
+letters and digits, use ordinary spaces, commas, exclamation marks,
+question marks, apostrophes, parentheses, hyphens and periods at the
+end of a word. Avoid sensitive details, links, instructions to retry
+and claims about whether a change was committed.
+
+Each reply body is limited to 8 KiB and consumes the original `maxBytes`.
+The original `timeout` and cancellation apply throughout both stages
+and all rounds. Budget for the extra TLS connections and service latency.
+Invalid or oversized replies, non-2xx, timeouts and transport errors stop
+progress. A before failure prevents that dispatch. An after failure
+withholds the entire result and any next step. See [client errors](client-verification.md#investigate-a-hook-error)
+and [telemetry](telemetry.md#interpret-the-signals).
+
+Apply changes through a coordinated restart. For active assignments on a
+shared database, [publish offline](grant-storage.md#publish-a-change)
+and renew affected approvals. Each hook change retires obsolete
+continuations and pending consent. A hook-only edit preserves compatible
+provider grants.
+
 ## Tool call continuations
 
 A 2026-07-28 backend can use [multi round-trip requests](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr)
@@ -360,7 +451,7 @@ either in a backend file.
 The backend `timeout` starts before credential selection. It covers grant
 lookups, discovery, dispatch and all continuations, including time spent
 waiting for the user. The original `maxBytes` counts all backend response
-bytes including repeated negotiation, lists and results. Neither budget
+bytes including repeated negotiation, lists, hook replies and results. Neither budget
 resets on another request or replica. Each individual HTTP exchange also
 has a [60-second host ceiling](capacity.md#replica-local-admission).
 Portal handles expire within ten minutes and before caller authority or

@@ -32,6 +32,15 @@ internal sealed class WireExchange(JsonObject request, bool dispatching)
         return exchange;
     }
 
+    internal JsonObject HookPayload(string portal, string backend) => new()
+    {
+        ["id"] = request["id"]!.DeepClone(),
+        ["portalId"] = portal,
+        ["backendId"] = backend,
+        ["tool"] = request["params"]!["name"]!.DeepClone(),
+        ["arguments"] = request["params"]!["arguments"]?.DeepClone() ?? new JsonObject()
+    };
+
     private static StringContent Json(JsonNode node) => new(node.ToJsonString(), Encoding.UTF8, "application/json");
 
     // SseParser discards unfinished events at EOF. Require a blank line
@@ -64,7 +73,7 @@ internal sealed class WireExchange(JsonObject request, bool dispatching)
             (!message.ContainsKey("params") || message["params"] is JsonObject);
     }
 
-    internal async Task<JsonObject?> ReceiveAsync(HttpResponseMessage response, Stream stream, CancellationToken ct)
+    internal async Task<JsonObject?> ReceiveAsync(HttpResponseMessage response, Stream stream, bool inspectError, CancellationToken ct)
     {
         // Do not act on a prefix. A partial HTTP body, incomplete SSE event,
         // second terminal message or duplicate key invalidates the response.
@@ -93,6 +102,15 @@ internal sealed class WireExchange(JsonObject request, bool dispatching)
         }
         if (envelope == null || (string?)envelope["jsonrpc"] != "2.0" || !JsonNode.DeepEquals(request["id"], envelope["id"]) ||
             envelope.ContainsKey("method") || envelope.ContainsKey("error") == envelope.ContainsKey("result"))
+            throw new InvalidDataException();
+
+        // An HTTP refusal can carry a correlated RPC error. Only complete
+        // errors qualify for the hook, never a success body on a failed status.
+        if (!response.IsSuccessStatusCode && !envelope.ContainsKey("error"))
+            throw new InvalidDataException();
+        if (inspectError && envelope.TryGetPropertyValue("error", out var error) &&
+            (error is not JsonObject failure || failure["code"]?.GetValue<int>() == null ||
+                failure["message"]?.GetValue<string>() == null))
             throw new InvalidDataException();
 
         JsonObject? pending = null;

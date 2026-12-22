@@ -25,6 +25,17 @@ public sealed class BackendClient(IHttpMessageHandlerFactory handlers, TimeProvi
         services.AddSingleton<BackendClient>();
         foreach (var backend in graph.Portals.Values.SelectMany(p => p.Backends).DistinctBy(b => b.Id))
         {
+            if (backend.Hooks != null)
+                services.AddHttpClient(ToolHooks.Name(backend)).RemoveAllLoggers()
+                    .ConfigurePrimaryHttpMessageHandler(() =>
+                    {
+                        var handler = GuardedTransport.Create(backend.AllowPrivate);
+                        // Avoid implicit stale pooled connection replay and
+                        // recheck the resolved addresses for every decision.
+                        handler.PooledConnectionLifetime = TimeSpan.Zero;
+                        handler.MaxResponseDrainSize = 0;
+                        return handler;
+                    });
             services.AddHttpClient(Name(backend)).RemoveAllLoggers()
                 .ConfigurePrimaryHttpMessageHandler(() => GuardedTransport.Create(backend.AllowPrivate))
                 .AddResilienceHandler("backend", pipeline => pipeline.AddCircuitBreaker(new HttpCircuitBreakerStrategyOptions()));
@@ -38,7 +49,7 @@ public sealed class BackendClient(IHttpMessageHandlerFactory handlers, TimeProvi
         if (backend.Auth is BackendAuthentication.OAuth)
         {
             var access = await BackendAccess.SelectAsync(grants, oauth, portal, backend, caller, time, deadline);
-            return access == null ? null : new Session(backend, [], handlers.CreateHandler(Name(backend)), deadline, access);
+            return access == null ? null : new Session(portal.Id, backend, [], handlers, deadline, access);
         }
         if (backend.Auth is not BackendAuthentication.Headers auth)
             return null;
@@ -63,7 +74,7 @@ public sealed class BackendClient(IHttpMessageHandlerFactory handlers, TimeProvi
             fields.Add(mapping.To, mapping.Prefix + values[0]);
         }
 
-        return new Session(backend, fields, handlers.CreateHandler(Name(backend)), deadline);
+        return new Session(portal.Id, backend, fields, handlers, deadline);
     }
 
     /// <summary>Contains credentials for one operation. Dispose at the end of that request.</summary>
@@ -75,12 +86,13 @@ public sealed class BackendClient(IHttpMessageHandlerFactory handlers, TimeProvi
         private readonly HttpClient http;
         private readonly HttpClientTransport transport;
 
-        internal Session(BackendDefinition backend, Dictionary<string, string> fields, HttpMessageHandler inner,
+        internal Session(string portal, BackendDefinition backend, Dictionary<string, string> fields, IHttpMessageHandlerFactory handlers,
             CancellationToken deadline, BackendAccess? access = null)
         {
             headers = fields;
             approval = access?.Approval;
-            handler = new EndpointHandler(backend, fields, inner, deadline, access);
+            handler = new EndpointHandler(backend, fields, handlers.CreateHandler(Name(backend)), deadline, access,
+                backend.Hooks == null ? null : new ToolHooks(portal, backend, handlers));
             http = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
             transport = new HttpClientTransport(new()
             {
@@ -105,6 +117,9 @@ public sealed class BackendClient(IHttpMessageHandlerFactory handlers, TimeProvi
                 CryptographicOperations.ZeroMemory(bytes);
             }
         }
+
+        /// <summary>Only the public veto or fallback. Transport and provider diagnostics remain private.</summary>
+        public ModelContextProtocol.McpProtocolException? HookFailure => handler.Hooks?.Failure;
 
         /// <summary>True on an HTTP authentication or authorization refusal at the target.</summary>
         public bool Refused => handler.Refused;
@@ -133,7 +148,20 @@ public sealed class BackendClient(IHttpMessageHandlerFactory handlers, TimeProvi
                 throw new InvalidDataException();
             handler.Forms = forms && modern;
             handler.Reauthorize = reauthorize;
-            var value = await client.CallToolAsync(call, ct);
+            CallToolResult value;
+            try
+            {
+                value = await client.CallToolAsync(call, ct);
+            }
+            catch when (handler.Hooks != null && handler.Correlated)
+            {
+                // A correlated JSON-RPC error faults the SDK task. Do not
+                // disclose its message or confuse it with a lost response.
+                await handler.Hooks.AfterAsync(null, handler, ct);
+                throw;
+            }
+            if (handler.Hooks != null)
+                await handler.Hooks.AfterAsync(value, handler, ct);
             if (handler.Pending == null)
                 return (value, null);
             if (!modern)

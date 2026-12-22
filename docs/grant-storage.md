@@ -110,6 +110,10 @@ The database stores opaque revisions for portals, clients, assignments,
 shared connection slots and provider registrations. Changing the ordered
 wizard, its trust or clients retires pending browser work. A prefix, tool
 policy or trust change requires fresh consent on the affected assignment.
+Adding, removing or changing [tool hooks](configuration.md#http-hooks-for-tool-calls)
+changes every assignment of that backend. Publish offline, retire old
+continuations and approvals, and review each affected mapping again.
+The hook-only change preserves the underlying provider grants.
 Removing one client's binding retires its codes, sessions and approvals.
 Other clients and portals can still use their continuously assigned grants.
 After the final assignment of a given backend and name is removed, all its

@@ -66,6 +66,7 @@ test('every shipped example selects exactly its local kind and validates offline
 const probes = [
     ['defaults.json', '{|}', ['callbackOrigin', 'openIddictRetention'], { callbackOrigin: 'https://auth.example.org/path' }],
     ['defaults.json', '{"settings":{|}}', ['timeout', 'maxContinuationRounds'], { settings: { maxPages: 0 } }],
+    ['backends/search.json', '{"hooks":{|}}', ['before', 'after'], { hooks: { before: 'http://example.org' } }],
     ['backends/search.json', '{"auth":{"mode":|}}', ['"fixedHeaders"', '"opaqueHeaderRelay"', '"interactiveOAuth"'], { code: 'bad__code' }],
     ['policies/internal.json', '{"anyOf":[{"kind":|}]}', ['"delegated"', '"application"'], { anyOf: [] }],
     ['portals/east.json', '{"backends":[{|}]}', ['backend', 'connection', 'choice', 'prefix', 'allow', 'deny'], { backends: [{ backend: 'search', prefix: 'bad_' }] }],

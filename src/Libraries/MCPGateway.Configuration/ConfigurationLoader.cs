@@ -32,7 +32,7 @@ public static partial class ConfigurationLoader
         var credentials = new AuthenticationReader(secretDirectory);
         var backends = Definitions(directory, "backends", documents, (root, id) =>
         {
-            root.Object("version", "id", "code", "endpoint", "allowPrivate", "auth", "settings", "maxUserConnections");
+            root.Object("version", "id", "code", "endpoint", "allowPrivate", "auth", "settings", "maxUserConnections", "hooks");
             var code = ToolCode(root["code"]);
             if (!codes.Add(code))
                 throw root["code"].Error("ambiguous tool code");
@@ -46,6 +46,7 @@ public static partial class ConfigurationLoader
                 throw limit.Error("only interactive OAuth backends support creation");
             return new BackendDefinition(id, code, endpoint, allowPrivate, auth, Settings(settings, shared))
             {
+                Hooks = ReadHooks(root["hooks"], allowPrivate),
                 MaxUserConnections = limit.Missing ? null : Positive(limit)
             };
         });
@@ -179,6 +180,17 @@ public static partial class ConfigurationLoader
 
     // Resolve once. Each portal sees only its own effective policy while credentials,
     // transport pools and admission limits continue to belong to the trusted ID.
+    private static BackendDefinition.HookEndpoints? ReadHooks(Field hooks, bool allowPrivate)
+    {
+        if (hooks.Missing)
+            return null;
+        hooks.Object("before", "after");
+        if (hooks["before"].Missing && hooks["after"].Missing)
+            throw hooks.Error("expected at least one hook endpoint");
+        Uri? Endpoint(Field field) => field.Missing ? null : Destination.Https(field, allowPrivate: allowPrivate);
+        return new(Endpoint(hooks["before"]), Endpoint(hooks["after"]));
+    }
+
     private static BackendDefinition MapBackend(Field item, Dictionary<string, BackendDefinition> backends)
     {
         if (item.Element.ValueKind == JsonValueKind.String)

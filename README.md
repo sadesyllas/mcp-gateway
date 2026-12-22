@@ -167,6 +167,18 @@ A mapping can only narrow access. Follow the [rollout steps](docs/grant-storage.
 before upgrading or changing a live portal. Subsequent tool policy
 changes allow fresh approval of a still usable grant without provider login.
 
+## Check tool calls with HTTP hooks
+
+A backend can ask a trusted HTTPS service to approve a request before
+dispatch, release a response afterward, or both. Hooks are off by default.
+[Review the data shared and example configurations](docs/configuration.md#http-hooks-for-tool-calls)
+before enabling them. Each service sees tool arguments and an after hook
+also sees successful output. Every continuation requires fresh decisions.
+
+A blocked response can hide an action that already took effect. Check
+[the error code and backend outcome](docs/client-verification.md#investigate-a-hook-error)
+before doing anything that might repeat it.
+
 ## Start with Docker Compose
 
 For a **Docker-only interactive setup**, follow the [disposable Compose

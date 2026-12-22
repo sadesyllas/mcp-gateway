@@ -262,3 +262,32 @@ test('direct application names are optional, local and keyed by unique applicati
         validate('duplicate GUID', false);
     }
 });
+
+test('hooks are optional and restricted to trusted backend definitions', t => {
+    const { compare, validate, graph } = fixture(t);
+    const file = 'backends/search.json';
+    const target = join(graph, file);
+    const search = json(target);
+    for (const stage of ['before', 'after', 'both'])
+        compare(file, json(join(graph, 'hooks', stage, file)), true);
+    const before = 'https://policy.example.org/check';
+    const hooks = { before };
+    for (const bad of [null, {}, false, { before: null }, { after: 4 }, { before, extra: true },
+        { before: 'http://example.org' }, { after: before + '?secret' }, { before: 'https://user@example.org' }])
+        compare(file, { ...search, hooks: bad }, false);
+    for (const [path, patch] of [['defaults.json', { hooks }], ['portals/east.json', { hooks }],
+        ['portals/east.json', { backends: [{ backend: 'search', hooks }] }], [file, { settings: { hooks } }]])
+        compare(path, { ...json(join(graph, path)), ...patch }, false);
+    for (const stage of ['before', 'after']) {
+        for (const host of ['127.0.0.1', '169.254.169.254', 'metadata.google.internal', '10.0.1.1']) {
+            for (const allowPrivate of [false, true]) {
+                const modified = { ...search, allowPrivate, hooks: { ...hooks, [stage]: 'https://' + host } };
+                writeFileSync(target, JSON.stringify(modified));
+                validate(stage, allowPrivate && host === '10.0.1.1');
+            }
+        }
+        writeFileSync(target, JSON.stringify({ ...search, hooks: { [stage]: before } })
+            .replace('{"' + stage + '":', '{"' + stage + '":"https://other.example.org","' + stage + '":'));
+        validate(stage, false, graph, /duplicate property/);
+    }
+});

@@ -6,6 +6,12 @@ namespace MCPGateway.Configuration;
 public sealed record BackendDefinition(string Id, string Code, Uri Endpoint, bool AllowPrivate,
     BackendAuthentication Auth, BackendDefinition.Settings Options)
 {
+    /// <summary>Optional trusted recipients of tool data. Applies to every mapping of this backend.</summary>
+    public HookEndpoints? Hooks { get; init; }
+
+    /// <summary>At least one HTTPS stage is configured. Neither receives backend credentials.</summary>
+    public sealed record HookEndpoints(Uri? Before, Uri? After);
+
     /// <summary>Explicit mapping policy. A missing policy fixes the configured connection.</summary>
     public ConnectionChoice? Choice { get; init; }
 

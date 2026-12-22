@@ -67,7 +67,7 @@
         "timeout": {
           "$ref": "#/$defs/duration",
           "default": "00:00:30",
-          "description": "Positive [days.]hh:mm:ss[.fffffff] for one operation including discovery, dispatch, continuations and input waits. Built-in limit 30 seconds."
+          "description": "Positive [days.]hh:mm:ss[.fffffff] for one operation including discovery, hooks, dispatch, continuations and input waits. Built-in limit 30 seconds."
         },
         "maxPages": {
           "$ref": "#/$defs/limit",
@@ -77,7 +77,7 @@
         "maxBytes": {
           "$ref": "#/$defs/limit",
           "default": 4194304,
-          "description": "Response bytes per backend across negotiation, discovery, dispatch and continuations, 1–2147483647. Built-in limit 4194304 bytes."
+          "description": "Response bytes per backend across negotiation, discovery, hook replies, dispatch and continuations, 1–2147483647. Built-in limit 4194304 bytes."
         },
         "maxTools": {
           "$ref": "#/$defs/limit",
@@ -316,10 +316,20 @@
           "$ref": "#/$defs/url",
           "description": "Exact canonical HTTPS MCP endpoint without user info, query or fragment."
         },
+        "hooks": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": false,
+          "description": "Optional trusted HTTPS checks for every tools/call dispatch. Omit for no hook traffic. Use at least one stage.",
+          "properties": {
+            "before": {"$ref": "#/$defs/url", "description": "Authorize the original tool and its arguments before dispatch. No default."},
+            "after": {"$ref": "#/$defs/url", "description": "Authorize release of the response or continuation. Receives arguments and tool output. No default."}
+          }
+        },
         "allowPrivate": {
           "type": "boolean",
           "default": false,
-          "description": "Permit a trusted private backend endpoint. Defaults to false. Metadata and loopback addresses remain blocked."
+          "description": "Permit private backend and hook endpoints. Defaults to false. Metadata and loopback addresses remain blocked."
         },
         "auth": {
           "oneOf": [{"$ref": "#/$defs/fixed"}, {"$ref": "#/$defs/relay"}, {"$ref": "#/$defs/oauth"}],

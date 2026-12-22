@@ -118,7 +118,7 @@ internal sealed class MappingRevisions(PortalConfiguration graph) : IMappingRevi
     internal static string AssignmentKey(PortalConfiguration graph, PortalDefinition portal, BackendDefinition backend, bool legacy)
     {
         var proxy = portal.OAuth;
-        return Digest(new
+        var key = Digest(new
         {
             Portal = portal.Id,
             backend.Id,
@@ -140,6 +140,9 @@ internal sealed class MappingRevisions(PortalConfiguration graph) : IMappingRevi
             backend.Options.AllowAll,
             Names = backend.PolicyNames()
         });
+        // A new recipient of tool data changes consent and continuation ownership,
+        // but never sees provider credentials. Keep pre-hook revisions byte-for-byte.
+        return backend.Hooks == null ? key : Digest(new { key, backend.Hooks });
     }
 
     internal async Task PlanAsync(GrantDatabase db, Deployment current, CancellationToken ct)

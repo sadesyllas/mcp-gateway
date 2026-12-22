@@ -70,8 +70,15 @@ caller-supplied IDs as untrusted. They confer no permissions.
 | `BackendOAuth` with `InvalidScope` | Check the requested permission set for extra or duplicate returned scopes. |
 | `BackendDiscovery` with `Rejected` or `Forbidden` | Check required request fields and the configured credential. A backend can refuse discovery independently of portal login. |
 | `BackendDiscovery` or `BackendCall` with `Unavailable` or `Timeout` | Use the configured backend ID to check the service and timeout budget. A timed-out call may already have executed. |
+| `BeforeHook`, `AfterHook` | Check [each configured stage](configuration.md#http-hooks-for-tool-calls) by portal and backend. `Success` allows progress. `Rejected` means a valid denial. Check transport on `Unavailable`, malformed replies, status and size limits on `Error`, and the enclosing call’s timeout or cancellation on `Cancelled`. |
 | `ToolPolicy` with `Rejected` or `Forbidden` | Check original tool names, schema validity, credential eligibility and allowed tools. |
 | `List`, `Call` or `Discovery` with `Rejected` | The MCP exchange returned a protocol error. HTTP can still report success. |
+
+Use the latency histogram separately for `BeforeHook` and `AfterHook`.
+The gateway omits hook URLs, dispatch IDs, payloads and messages from
+these signals. Keep them out of hook service logs too. Follow the
+[withheld response guidance](client-verification.md#investigate-a-hook-error)
+before repeating any action.
 
 The operation counters include OAuth requests and committed portal logouts.
 Use `portal.operations` for throughput and `portal.operation.duration` for the

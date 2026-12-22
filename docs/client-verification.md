@@ -79,6 +79,33 @@ connection. An unavailable tool or rejected continuation gives no assurance
 that a previous request had no effect. Verify the outcome before starting
 a new operation.
 
+## Investigate a hook error
+
+[HTTP hooks](configuration.md#http-hooks-for-tool-calls) can block each
+dispatch independently. When a reply is possible, the MCP error contains
+only a code and a message. The service’s safe denial message replaces the
+fallback below. A failed stage ends the operation without resumable state.
+
+| Code | Fallback | What happened |
+| --- | --- | --- |
+| `-32010` | Tool request blocked. | The gateway stopped before sending this round. Earlier rounds may already have run. |
+| `-32011` | Tool response withheld. | A response arrived. The gateway withheld the result and any continuation. Effects may already be committed. |
+
+**Do not retry automatically.** Correlate [hook telemetry](telemetry.md#interpret-the-signals)
+with the portal, backend and time. Check the trusted service's availability,
+decision policy, reply size and remaining operation budget. Confirm effects
+through the backend’s independent activity history or a read-only status
+check. Escalate an unknown outcome to the backend owner. A successful
+list alone cannot verify hooks.
+
+To verify a rollout, use a controlled read-only tool with synthetic inputs.
+Check one allowed call and one new call per failure scenario. With both
+hooks, expect one before, one dispatch and one after sharing a dispatch ID.
+A denied or unavailable before service must produce no dispatch or after
+request. A denied or unavailable after service must produce exactly one
+dispatch and no result or prompt. Never use a production action to test
+whether a previous request completed.
+
 ## Compatibility and input support
 
 The portal and each backend negotiate independently. With a 2026-07-28
