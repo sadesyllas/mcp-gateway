@@ -257,6 +257,106 @@ public sealed partial class OAuthTests
     }
 
     [Fact]
+    public async Task ChoiceBrowserSwitchByCreatingConfirmsImpactAndRetainsOtherAccounts()
+    {
+        SharedGraph();
+        const string portal = "cloudflare-mcp";
+        graph.Edit("backends/alpha", b => b["maxUserConnections"] = 1);
+        MapSearch("""[{"backend":"alpha","choice":{"id":"workspace","allNames":true,"allowCreate":true}},"beta"]""");
+        using var oauth = new IndependentProvider { Registered = "registered-alpha", Access = "seeded-new-account" };
+        await using var left = await StartAsync(graph, provider);
+        await using var right = await StartAsync(graph, provider);
+        oauth.Attach(left);
+        oauth.Attach(right);
+        using var a = Http(left);
+        using var b = Http(right);
+        await using var ingress = await AlternatingIngress(a, b);
+        await using var endpoints = await BrowserEndpoints(oauth);
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await Browser(playwright, ingress, endpoints);
+        var page = await browser.NewPageAsync(new() { IgnoreHTTPSErrors = true });
+        var store = left.Services.GetRequiredService<IGrantStore>();
+        var user = SearchCaller();
+        var direct = SearchCaller(null);
+        var west = store.Open("west", "alpha", user);
+        var beta = store.Open(portal, "beta", user);
+        await Replace(west);
+        await Replace(beta);
+        var shared = (await west.ReadAsync(Ct))!;
+        var unaffected = (await beta.ReadAsync(Ct))!;
+        Task<ConnectionChoices> Current() => store.ChoicesAsync(portal, "alpha", user, ":workspace", Ct);
+        foreach (var caller in new[] { user, direct })
+        {
+            var choice = (await Current()).Current;
+            Assert.True(await store.Open(portal, "alpha", caller, "default", choice).ApproveAsync(shared.Generation, Ct));
+        }
+        var initial = (await Current()).Current;
+        var previous = store.Open(portal, "alpha", user, "default", initial);
+        var second = store.Open(portal, "alpha", direct, "default", initial);
+        var approval = (await previous.ReadAsync(Ct))!.Approval;
+        var independent = (await second.ReadAsync(Ct))!.Approval;
+        Assert.NotNull(approval);
+        Assert.NotNull(independent);
+
+        await OpenReview(page);
+        await ChooseConnectionAction(page, "choose:default");
+        await Screen(page, "53-current", "Keep access");
+        await ChooseConnectionAction(page, "cancel");
+        Assert.Equal(0, await page.Locator(".summary").CountAsync());
+
+        foreach (var deny in new[] { true, false })
+        {
+            await OpenReview(page);
+            await Screen(page, "49-switch-name", "Review default");
+            await page.GetByLabel("New connection name").FillAsync("mynewone");
+            await ChooseConnectionAction(page, "create");
+            await Screen(page, "50-switch-create", "Switch, allow and sign in");
+            var impact = await page.InnerTextAsync(".decision");
+            Assert.Contains("Switch from default", impact);
+            Assert.Contains("oauth:cli", impact);
+            Assert.Contains("entra:", impact);
+            Assert.Contains("independently", impact);
+            Assert.Equal(0, oauth.Exchanges);
+            oauth.Deny = deny;
+            await ChooseConnectionAction(page, "switch-connect");
+            if (deny)
+            {
+                await Screen(page, "52-switch-denied", "Connection declined");
+                Assert.Equal(initial.Stamp, (await Current()).Current.Stamp);
+                Assert.Equal(0, (await Current()).Used);
+                Assert.Equal(approval, (await previous.ReadAsync(Ct))!.Approval);
+                Assert.Equal(independent, (await second.ReadAsync(Ct))!.Approval);
+            }
+            else
+            {
+                await Screen(page, "51-switch-success", "Switched from default");
+                Assert.Equal(1, oauth.Exchanges);
+                Assert.Null(await previous.ReadAsync(Ct));
+                Assert.Null(await second.ReadAsync(Ct));
+            }
+            var summary = await page.InnerTextAsync(".summary");
+            await ChooseConnectionAction(page, "cancel");
+            Assert.Equal(summary, await page.InnerTextAsync(".summary"));
+            Assert.Equal(shared.Approval, (await west.ReadAsync(Ct))!.Approval);
+            Assert.Equal(unaffected.Approval, (await beta.ReadAsync(Ct))!.Approval);
+        }
+
+        var selected = (await Current()).Current;
+        Assert.Equal("mynewone", selected.Name);
+        var active = store.Open(portal, "alpha", user, "mynewone", selected);
+        Assert.Equal("seeded-new-account", (await active.ReadAsync(Ct))!.Access(DateTimeOffset.UtcNow));
+        Assert.False((await store.Open(portal, "alpha", direct, "mynewone", selected).ReadAsync(Ct))!.Approved);
+        await page.GotoAsync(Origin + "connections");
+        await Screen(page, "48-managed", "Selected mynewone");
+        Assert.Equal(["alpha/mynewone", "alpha/default", "beta/default"],
+            await page.Locator(".record .identity > code").AllTextContentsAsync());
+        await page.GetByLabel("Details for alpha/mynewone", new() { Exact = true }).ClickAsync();
+        await page.GetByLabel("Details for alpha/default", new() { Exact = true }).ClickAsync();
+        Assert.Equal(2, await page.Locator("details.inspect[open]").CountAsync());
+        Assert.Contains("west.example.org", await page.InnerTextAsync("main"));
+    }
+
+    [Fact]
     public async Task ChoicePublicationRetiresOnlyUnreachableGrantsAndNeverRestoresAuthority()
     {
         SharedGraph();

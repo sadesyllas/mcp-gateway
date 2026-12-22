@@ -527,9 +527,11 @@ tools, open Connections and confirm the application first.
    grants access to the saved connection. **Allow this client and sign in**
    opens independent provider login. Choose a different account there if
    needed. A new name does not force the provider to change accounts.
-4. **Switch and allow** affects only this mapping. Review the clients that
-   lose approval and pending sign-ins that stop. On success the previous
-   connection stays saved and other clients must approve the new choice.
+4. **Switch and allow** selects a saved account. **Switch, allow and sign in**
+   opens provider login for a new name. Both affect only this mapping.
+   Review the clients that lose approval and pending sign-ins that stop.
+   On success the previous connection stays saved. You must approve
+   the new choice separately for each other client.
    Other mappings, portals and provider accounts stay intact. **Cancel**
    or a declined sign-in leaves previous access unchanged.
 5. Finish reviewing the remaining mappings. List tools again. An expired

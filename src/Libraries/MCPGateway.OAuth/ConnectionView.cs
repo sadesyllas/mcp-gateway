@@ -97,8 +97,10 @@ internal static class ConnectionView
         var manage = CanManage(status);
         var impact = manage ? Impact(status) : "";
         // A shared name keeps the two disclosures exclusive where supported.
-        // Each card has its own unique tool prefix and one protected form.
+        // Selectable cards share a tool prefix. Keep each card independent.
         var group = $"controls-{Encode(backend.Code)}";
+        if (backend.Choice != null)
+            group += "/" + Encode(backend.Connection);
         var confirm = !manage ? "" : $"""
             <details class="detach" name="{group}">
             <summary><span class="start">Disconnect</span><span class="plain"> / </span><span class="stop">Cancel</span>
@@ -238,6 +240,8 @@ internal static class ConnectionView
             var provider = choice.Creating ? "Open provider sign-in to choose an account independently." : "Use the saved account shown above.";
             var prefix = switching ? "switch-" : "";
             var action = choice.Creating ? "connect" : "approve";
+            var label = switching ? (choice.Creating ? "Switch, allow and sign in" : "Switch and allow")
+                : choice.Creating ? "Allow this client and sign in" : "Allow this client";
             return $"""
                 <div class="decision">
                 <h3 class="flow"><bdi>{Client(pending)}</bdi>{Arrow}<bdi>{Key(backend)}</bdi></h3>
@@ -245,7 +249,7 @@ internal static class ConnectionView
                 <p>{effectText} Only this client gets approval. Other portals keep their access.</p>
                 {(pendingClients.Length == 0 ? "" : $"<p>Pending sign-ins cancelled on this mapping · {pendingClients}</p>")}
                 <p>{provider} Nothing changes if you cancel or sign-in fails.</p>
-                <div class="actions"><button name="action" value="{prefix}{action}">{(switching ? "Switch and allow" : "Allow this client")}{(choice.Creating ? " and sign in" : "")}</button></div>
+                <div class="actions"><button name="action" value="{prefix}{action}">{label}</button></div>
                 </div>
                 """;
         }

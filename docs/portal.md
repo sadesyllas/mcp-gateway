@@ -71,10 +71,11 @@ session leaves saved connections and approvals in place.
 | Allow and replace | After successful provider sign-in, replace the connection everywhere. Only this client on this portal has approval for the new connection. |
 | Allow this client and sign in | Sign in separately for the new name. Success saves the selection for this mapping and approves the requesting client. |
 | Switch and allow | Change this mapping to the reviewed account and retire its previous approvals and pending sign-ins. Other clients need fresh approval. |
+| Switch, allow and sign in | Sign in separately for a new name. Success switches the mapping and approves this client. Denial keeps the previous account and approvals. |
 
 ## Screen inventory
 
-The 47 numbered examples and four additional views show variations of five designs. Each user
+The 53 numbered examples and four additional views show variations of five designs. Each user
 sees only the steps and outcomes that apply to their visit. External
 provider prompts and the client's return page belong to those applications.
 
@@ -91,6 +92,8 @@ provider prompts and the client's return page belong to those applications.
 | Authorization wizard | Choose a saved account or review a new name. Compare provider success, denial, direct approval at capacity, switch confirmation and the separate choice for the second backend. | 36, 38–46 |
 | Recovery | Restart after an unavailable or reserved name. | 37 |
 | Authorization summary | Finish a direct review with one approved and one skipped connection. | 47 |
+| Connections dashboard | Compare the selected name and retained accounts for one mapping. Open each account’s details independently. | 48 |
+| Authorization wizard | Review the current selection, enter another name, check the affected clients and sign in. Compare success with denial, or keep the current account. | 49–53 |
 
 The dashboard confirmation stays below the page title and above the
 sessions and application choices. Read the named status and the clients
@@ -215,6 +218,14 @@ separate simulated events for client and provider activity.
   **Cancel**. The cancellation summary must show the completed switch
   or approval for `alpha` exactly once. It must show no decision for
   `beta`. Cancel before approving anything to check the empty summary.
+- On 49, review `default` to see the current approval on 53. Restart
+  at 49, type `mynewone` and review the two clients on 50 before choosing
+  **Switch, allow and sign in**. On 51, cancel the remaining review
+  and choose **Manage connections**. Check **Selected mynewone** on 48.
+  Expand **Details** for both `alpha` accounts. The previous `default`
+  stays available with its other portal’s approval. The new name has
+  just one approval here. Repeat with the separate provider denial
+  control on 50. Screen 52 confirms that no permissions changed.
 
 Inspect 22 for the static callback
 exception. Use the actual controls with test accounts or a sandboxed
