@@ -1,11 +1,11 @@
 # REVIEW — open and resolved findings
 
-> **Open findings** [M15b, R77–R81](#m15b--user-managed-named-connections).
-> The forty-four resolved findings remain under [D040](DECISIONS.md), including [R58](#m11f--browser-transaction-isolation), closed as an accepted limitation.
+> **Open findings** None.
+> The forty-nine resolved findings remain under [D040](DECISIONS.md), including [R58](#m11f--browser-transaction-isolation), closed as an accepted limitation.
 
-**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `a7bd022`, M11g through `45f68be`, M12 through `3326617`, M13 through `6776494`, M14 through `46c8679`, M15 through `4dcf9a0`, M15a through `5154be3`, M15b through `4d55b6a`
+**Review scope:** M10 through `e488e4d`, M11 through `65d9786`, M11a through `a25c1a6`, M11b through `f70e0ba`, M11c through `390348e`, M11d through `a3524f7`, M11d1 through `72e8e7f`, M11e through `7463296`, M11f through `a7bd022`, M11g through `45f68be`, M12 through `3326617`, M13 through `6776494`, M14 through `46c8679`, M15 through `4dcf9a0`, M15a through `5154be3`, M15b through `07464e8`
 **Reviewer:** Codex
-**Date:** 2026-12-21
+**Date:** 2026-12-22
 
 ## M10 — Refresh and recovery
 
@@ -391,42 +391,44 @@
 
 ## M15b — User-managed named connections
 
+Reviewed the implementation, tests, guides and local walkthrough through `07464e8`. The verification record in that revision of `MILESTONES.md` reports 598/598 tests and packaged HTTPS passing. This re-review used offline checks and did not repeat service or browser runs.
+
 ### R77 — Unrelated approvals wait on the same backend lock
 
 - **Severity:** major
-- **Where:** `src/Libraries/MCPGateway.Grants/PostgresGrant.cs:290–300,464–477`, `PostgresGrant.Choices.cs:14,99–103`, [concurrent browser actions](docs/grant-storage.md#concurrent-browser-actions)
-- **Problem:** Every selectable approval takes an exclusive owner/backend lock before waiting for its named grant. When one approval waits on a busy row, a second approval on another portal for a different already-selected name queues behind it. Neither changes the quota or selection. This contradicts the [independence requirement](SPEC.md#concurrent-browser-operations) and the guide's single-connection locking claim.
-- **Resolution:** Scope coordination to the conflicting work and document the actual lock order for creation and switching. With two replicas and one owner, show that the second independent approval completes while the first is stalled. Retain the single-winner tests for competing names, slots and switches.
-- **Status:** open
+- **Where:** `src/Libraries/MCPGateway.Grants/PostgresGrant.cs:464–479`, `PostgresGrant.Choices.cs:75–123`, [concurrent browser actions](docs/grant-storage.md#concurrent-browser-actions)
+- **Problem:** A blocked approval held the owner's backend-wide quota lock, delaying approval of another selected name on a different portal.
+- **Resolution:** Checked that only creation takes the quota lock, after the target is locked. A change of selection coordinates on its mapping. The [two-replica regression](tests/MCPGateway.Portal.Host.Tests/OAuthTests.Choices.cs#L13) requires the unrelated approval to complete before releasing the first. [Conflict tests](tests/MCPGateway.Portal.Host.Tests/GrantTests.Choices.cs) still require one winner.
+- **Status:** resolved
 
 ### R78 — The populated fixed-connection upgrade lacks verification
 
 - **Severity:** major
-- **Where:** `tests/MCPGateway.Portal.Host.Tests/OAuthTests.Choices.cs:224–318`, `OAuthTests.Cleanup.cs:365–430`, `GrantTests.cs:95–127`, [upgrade procedure](docs/grant-storage.md#upgrade-for-user-managed-connections)
-- **Problem:** The choice publication test creates its grants on the new schema. The older retention test writes current-format grants and removes only retention fields. The earlier migration test retires its legacy grants. None establishes that the new `UserChoices` migration and name discovery preserve existing fixed approvals on a populated pre-M15b store. The interrupted publication test runs after schema upgrade.
-- **Resolution:** Verify a populated pre-M15b PostgreSQL upgrade with the original graph and prior record shape. Cover interruption and resumption, implicit and explicit names, unchanged approvals, filters and deadlines. Then publish a selectable mapping and verify discovery and fresh consent for a still-eligible account after its last fixed assignment is removed.
-- **Status:** open
+- **Where:** [Upgrade test](tests/MCPGateway.Portal.Host.Tests/OAuthTests.ChoiceUpgrade.cs), [upgrade procedure](docs/grant-storage.md#upgrade-for-user-managed-connections)
+- **Problem:** No test covered upgrading a populated pre-M15b store or discovering an eligible grant after its last fixed assignment disappeared.
+- **Resolution:** Compared the fixture with the `186c91e` record shape. The test starts from populated `Retention`, interrupts `UserChoices`, checks rollback and resumes on the same graph. It verifies implicit and explicit names, approvals, filters and deadlines, then requires fresh consent to reuse the detached name.
+- **Status:** resolved
 
 ### R79 — The documented local upgrade stops before reaching the new migration
 
 - **Severity:** major
 - **Where:** [README](README.md#mcpgateway), [rollback preparation](docs/local-https.md#prepare-a-compatible-rollback), [storage upgrade](docs/grant-storage.md#upgrade-for-user-managed-connections)
-- **Problem:** The README sends existing installations to a source comparison with `b48bf8e`. The documented comparison succeeds at `186c91e` and exits 1 at `4d55b6a`. The guide correctly says to stop on a difference, but gives no usable sequence for getting from the former addresses to the current storage version. The old rollback host predates `UserChoices`.
-- **Resolution:** Explain which compatible revisions to use for the address transition and when to apply the new migration on the unchanged graph. Verify the documented comparisons and the order for retained installations. Keep the historical rollback pin limited to the compatible stage and preserve the prohibition on downgrading an upgraded primary.
-- **Status:** open
+- **Problem:** The earlier rollback comparison failed against current source. Operators had no documented route from former addresses to the new schema.
+- **Resolution:** Ran the documented Git comparison. The host and build inputs match between `b48bf8e` and `186c91e`. The guide confines these pins to the address change on `Retention`, then uses the current host with the unchanged graph for `UserChoices` and prohibits downgrade.
+- **Status:** resolved
 
 ### R80 — Walkthrough cancellation omits the completed change
 
 - **Severity:** major
-- **Where:** Local `portal-tour/journey.html:132–147,400–470`, `src/Libraries/MCPGateway.OAuth/BackendWizard.cs:258–262,565–573`
-- **Problem:** In the local walkthrough logic, switching at 41 opens 42 with an empty decision list. Direct approval at 45 opens 46 with the same problem. Cancelling the beta step in either case gives screen 12 without the alpha result. The portal includes completed changes in its cancellation summary. The example hides which access survived.
-- **Resolution:** Keep the decisions through each transition. At both widths verify 41 → 42 → Cancel and 40 → 45 → 46 → Cancel show the completed switch or approval exactly once and no change to beta. Check that cancelling before consent shows no completed change.
-- **Status:** open
+- **Where:** Local `portal-tour/journey.html` functions `display` and `namedStep`, [interactive examples](docs/portal.md#screen-inventory)
+- **Problem:** Cancelling beta after switching or approving alpha omitted the completed decision from screen 12.
+- **Resolution:** Exercised the walkthrough JavaScript with a mock DOM in desktop and mobile modes. Cancelling at 41 → 42 or 40 → 45 → 46 retains exactly one alpha result and no beta change. Cancelling before consent shows no result.
+- **Status:** resolved
 
 ### R81 — The walkthrough omits management and switching to a new name
 
 - **Severity:** minor
-- **Where:** `src/Libraries/MCPGateway.OAuth/BackendWizard.Choices.cs:15–30`, `ConnectionView.cs:228–249`, `tests/MCPGateway.Portal.Host.Tests/OAuthTests.Choices.cs:117–219`, [screen inventory](docs/portal.md#screen-inventory), local `portal-tour`
-- **Problem:** The 51 pairs cover first creation and switching to a saved account. None shows the selectable management dashboard with selected and unselected names or the distinct confirmation to switch by creating a new name. The browser test goes directly from the dashboard to direct review and exercises only saved-account switches.
-- **Resolution:** Include both states in the desktop and mobile captures, inventory and examples. Verify the selected name and retained accounts on the dashboard, the displayed impact before independent sign-in, and the resulting choices and approvals after success and denial.
-- **Status:** open
+- **Where:** [Browser test](tests/MCPGateway.Portal.Host.Tests/OAuthTests.Choices.cs#L260), [screen inventory](docs/portal.md#screen-inventory), local `portal-tour`
+- **Problem:** The gallery lacked the management view of selected and retained names and the separate confirmation for switching by creating a new name.
+- **Resolution:** Inspected both widths of screens 48–53 and checked the walkthrough's switch and denial transitions. The browser test checks impact before sign-in, preservation on denial, fresh approval on success, unaffected access on the other portal and backend, and independent details for retained names.
+- **Status:** resolved
