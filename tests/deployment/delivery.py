@@ -44,8 +44,9 @@ def portal(*args, **kwargs):
     return compose("run", "--rm", "--no-deps", "-T", "portal", *args, **kwargs)
 
 
-def fingerprint():
-    return re.search(r"^Graph ([A-F0-9]{64})$", portal("--validate"), re.M)[1]
+def fingerprint(directory=None):
+    args = ["--ConfigDirectory", directory] if directory else []
+    return re.search(r"^Graph ([A-F0-9]{64})$", portal("--validate", *args), re.M)[1]
 
 
 def publish(graph):
@@ -143,6 +144,48 @@ for root in (Path('/graph'), Path('/files')):
     print("Exact forwarding peer, scheme, origin and callback separation passed.", flush=True)
 
 
+def mapping_roundtrip(files):
+    # Stage the intended OpenShift graph outside the active definition directories.
+    # A missing mapping can still be valid JSON, so compare both fingerprints before apply.
+    root = "/etc/mcpgateway/graph"
+    original = json.loads(files["portals/cloudflare-mcp.json"])
+    initial = fingerprint()
+    generation = sql("SELECT generation FROM backend_auth.deployment")
+    mappings = sql("SELECT count(*) FROM backend_auth.named_mappings")
+    label = {"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa": {"displayName": "Engineering desktop"}}
+    for portal_file, publish_change in [
+        ({**original, "directApplications": label}, False),
+        ({**original, "backends": []}, True),
+        (original, True)
+    ]:
+        intended = {**files, "portals/cloudflare-mcp.json": json.dumps(portal_file)}
+        fixture(f"""for name, text in {intended!r}.items():
+    path = Path('/graph/intended', name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)""")
+        expected = fingerprint(root + "/intended")
+        if publish_change:
+            portal("--cleanup-preview", expected, fail=True)
+        fixture(f"Path('/graph/portals/cloudflare-mcp.json').write_text({json.dumps(portal_file)!r})")
+        assert fingerprint() == expected
+        if publish_change:
+            counts = publish(expected)
+            # The previous HTTPS probe left one uncompleted /authorize handoff.
+            assert counts["obsoleteInteractions"] == "1"
+            assert all(value == "0" for key, value in counts.items() if key != "obsoleteInteractions"), counts
+            again = publish(expected)
+            assert all(value == "0" for value in again.values()), again
+        start()
+        assert (sql("SELECT generation FROM backend_auth.deployment") == generation) == (not publish_change)
+        assert (sql("SELECT count(*) FROM backend_auth.named_mappings") == mappings) == bool(portal_file["backends"])
+        compose("run", "--rm", "-T", "--no-deps", "probe")
+        start(2)
+        compose("stop", "portal")
+        generation = sql("SELECT generation FROM backend_auth.deployment")
+    assert fingerprint() == initial
+    print("Label restart, mapping removal, reapplication and rollback on retained volumes passed.", flush=True)
+
+
 def retire():
     # Add a second interactive portal, then remove it while the first stays assigned.
     fixture("""p = Path('/graph/portals/cloudflare-mcp.json')
@@ -232,6 +275,7 @@ def exercise():
     assert keys
     portal("--cleanup-preview", fingerprint(), fail=True)
     role_change()
+    mapping_roundtrip(files)
     fixture("Path('/files/entra_proxy_secret').rename('/files/absent')")
     portal("--validate", fail=True)
     compose("up", "-d", "--no-deps", "portal")

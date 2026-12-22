@@ -128,7 +128,7 @@ for each connection. Opening review grants nothing. Relist tools afterward.
 
 This section appears only on interactive portals with OAuth backends.
 Session controls and allowed header tools work without it. A name change
-needs a restart. Follow the [deployment procedure](docs/deployment.md#change-a-deployment)
+needs a restart. Follow the [deployment checks](docs/deployment.md#verify-access-after-a-change)
 before changing mappings or registrations.
 
 ## Choose a saved account

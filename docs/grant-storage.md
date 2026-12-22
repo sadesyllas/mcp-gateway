@@ -182,6 +182,24 @@ of approvals. Legacy sessions require a continuous client binding. Untagged
 one-use state loses authority through the original revision checks and is
 swept on expiry. Cancellation records survive until their deadlines.
 
+### Check direct requests and approvals after publication
+
+A direct request is a protected, one-use `Interactions` row tied to the
+user, calling application and portal wizard revision. Labels do not enter
+that revision. A label-only restart preserves the handle and its original
+deadline. Check the label again at review time. Adding, removing or
+reordering mappings changes the wizard revision. Check
+`obsoleteInteractions` and `obsoleteLogins`, including pending requests
+and reservations. Old handles and forms must fail on both replicas.
+
+Check `removedPermissions`, `removedSelections` and `retiredGrants`
+separately. A connection can retain its original generation and deadline
+after one portal loses access. Verify actual calls on every affected portal
+using the [deployment checks](deployment.md#verify-access-after-a-change).
+Removing a portal's last OAuth **backend mapping** leaves its portal
+sessions usable. Disabling the last interactive **portal** requires the
+separate procedure below.
+
 ### Disable the last interactive portal
 
 Before switching to direct-only traffic, run **both** offline steps using

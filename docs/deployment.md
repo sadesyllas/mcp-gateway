@@ -316,6 +316,42 @@ directly. Confirm suspended clients must reconnect where intended. Verify
 shared sign-in, discovery and a permitted read through each replica before
 opening the gate. If any check fails, keep it closed.
 
+## Verify access after a change
+
+Validate the complete intended graph independently. Compare the release
+and mounted `Graph` values before starting a replica or applying cleanup.
+An omitted file can still leave valid JSON. Check the primary identity,
+key ring and both migration histories. Keep traffic closed for binding
+changes and follow [Change a deployment](#change-a-deployment).
+Use the following expectations to verify one ready replica before scaling
+out. Repeat on the second replica before reopening ingress.
+
+| Edit | Expected result |
+|---|---|
+| Unchanged restart, equivalent fixed mapping shorthand, or [application label](configuration.md#direct-application-names) only | Restart without cleanup. Even if the file fingerprint changes, authorization revisions, approvals, pending reviews and deadlines stay the same. |
+| Add or reorder mappings | Publish offline. Start discovery and review again. Unchanged approvals and selections survive. New OAuth mappings need separate consent from each direct application and proxy client. |
+| Change prefix, effective tool rules or choice eligibility | Publish offline. Relist from page one. Verify old cursors and affected continuations fail. Renew approval for changed access. An ineligible selection must clear without fallback. |
+| Remove a proxy client or change the portal origin or proxy application | Publish offline. Verify affected codes and references fail and unchanged client bindings still work. Reinstating an ID must never restore retired approvals or sessions. |
+| Change a shared backend destination or incompatible provider registration | Publish offline. Check every dependent portal for loss of old credentials and approvals before reconnecting. No request should use old credentials at the new destination. |
+
+For a [reproducible controlled test](../tests/MCPGateway.Portal.Host.Tests/OAuthTests.Redeployment.cs),
+start with header tools on X and an approved `alpha/default` on west.
+Add alpha to X, approve independently and add a selectable beta on X.
+Create `beta/personal`. After reordering, remove alpha from X and then
+beta, leaving header tools only. Sign-out still works and discovery no
+longer creates direct requests on X. Restore both mappings through a new
+publication. X must approve alpha again and reconnect beta. West retains
+alpha throughout. Test direct, proxy and workload calls before relisting
+and compare actual tools and outbound credentials against approved scopes
+using synthetic fixtures. Never log live credentials.
+
+The [Docker delivery check](../tests/deployment/delivery.py) uses a retained
+disposable volume to compare mounted and intended graphs, restart after a
+label edit, remove and restore mappings, verify a fresh preview and repeat
+publication. Its HTTPS probe stops before external sign-in. OpenShift checks
+validate rendered resources and maintenance Jobs offline. Verify actual
+ingress and access separately on your cluster.
+
 ## Change a deployment
 
 1. Preserve a protected backup. Independently validate the complete target
