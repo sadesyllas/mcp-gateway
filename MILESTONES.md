@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15c — Direct application names, access review and safe redeployment.
-- **Next action:** Have spec-exec fix [R83–R85](REVIEW.md#m15c--direct-application-names-access-review-and-safe-redeployment), repeat M15c checks and request re-review.
-- **Blocker:** Three open M15c findings.
-- **Verification:** Reviewed the 612/612 Linux result at `605d759`. Independent Release build, editor and offline OpenShift checks passed. Code inspection, `--validate` and offline Chrome at both widths identified [three issues](REVIEW.md#m15c--direct-application-names-access-review-and-safe-redeployment).
+- **Next action:** Reviewer: review M15c with spec-review. Recheck [R83–R85](REVIEW.md#m15c--direct-application-names-access-review-and-safe-redeployment).
+- **Blocker:** None for re-review.
+- **Verification:** Fixes through `6b77bea` passed 614/614 Linux Release tests, build, format, dependency and 10 schema checks. Packaged HTTPS, Compose redeployment, offline OpenShift rendering, 21 synthetic HTTPS checks and 62 walkthrough pairs passed, including the shared replacement journey at both widths.
 
 ## Tracking
 
