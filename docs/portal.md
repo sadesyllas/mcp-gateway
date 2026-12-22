@@ -225,8 +225,11 @@ separate simulated events for client and provider activity.
   revoke**. Compare 21b with pending sign-ins on two portals. Skip keeps
   both attempts. A successful first sign-in ends both.
 - From 30, replace, finish, redeem the code and select the new direct
-  request. Check `search/default`, the `find__` prefix, the search endpoint,
-  `issues.read` scope and the read and search tools throughout review.
+  request. Check **Engineering desktop** and the full GUID in the selector
+  and after choosing **Review access**. Verify `search/default`, the
+  `find__` prefix, the search endpoint, `issues.read` scope and the read
+  and search tools. Choose **Skip** and check the same name and GUID
+  on **Review complete**.
 - Complete direct review, then choose **Manage connections**. Confirm that
   the consumed selection is absent. List tools again in the application
   and choose **reopen Connections** to see a new request.
