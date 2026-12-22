@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15b.1 — Connection management UX simplification.
-- **Next action:** Have spec-exec fix [R82](REVIEW.md#m15b1--connection-management-ux-simplification) and request re-review. Pause before M15c until the user resumes.
-- **Blocker:** [R82](REVIEW.md#m15b1--connection-management-ux-simplification) remains open.
-- **Verification:** Offline Chrome reproduced R82 at 1280 and 390 pixels. All 62 gallery pairs loaded and both dialog types passed dismissal and fallback checks.
+- **Next action:** Reviewer: review M15b.1 with spec-review and verify [R82](REVIEW.md#m15b1--connection-management-ux-simplification). Pause before M15c until the user resumes.
+- **Blocker:** R82 awaits independent verification.
+- **Verification:** Offline Chrome passed both removal paths, custom names and all 62 gallery pairs at 1280 and 390 pixels. Service and test inputs are unchanged since `ed79e79` (604/604 Release and packaged HTTPS passed).
 
 ## Tracking
 

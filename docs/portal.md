@@ -240,6 +240,19 @@ separate simulated events for client and provider activity.
   stays available with its other portal’s approval. The new name has
   just one approval here. Repeat with the separate provider denial
   control on 50. Screen 52 confirms that no permissions changed.
+- Repeat 49 → 50 → 51 with `projectY`. Cancel and open **Manage
+  connections**. Check that the selection, guidance and dialogs on 48
+  all name `projectY`.
+- Start at 48 and confirm **Disconnect everywhere** for `alpha/mynewone`.
+  Choose **List tools in app**, then **reopen Connections**. Select the
+  application and choose **Confirm selection**. Check that `mynewone`
+  is absent, no name is selected and the slot is free.
+- Restart at 48 and repeat with **Remove portal access**. The next
+  review should show `mynewone` selected and the slot full. Choose
+  **Review mynewone** and check both removal dialogs on 45. Neither
+  should list `oauth:cli` as approved. After each removal, check that
+  `alpha/default` on `west.example.org` and `beta/default` here still
+  have their own approvals.
 
 Inspect 22 for the static callback
 exception. Use the actual controls with test accounts or a sandboxed
