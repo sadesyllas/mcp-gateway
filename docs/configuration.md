@@ -309,7 +309,7 @@ requesting those scopes could satisfy a delegated alternative.
 To help users check a request, add `directApplications` to a portal file.
 See [east](../config/examples/portals/east.json) for the syntax. For each
 calling Entra **application (client) ID** in the verified `azp` claim, use
-its hyphenated GUID as the key. Its value has one required field,
+its hyphenated GUID or a typed application alias as the key. Its value has one required field,
 `displayName`, a nonblank string without control characters. The loader
 rejects zero, malformed and duplicate GUIDs, including case variants.
 Use hexadecimal digits in groups of 8, 4, 4, 4 and 12. Uppercase and

@@ -368,3 +368,45 @@ test('typed references, secret sources, overrides and legacy fields fail closed'
     writeFileSync(join(shared, 'hooks/named.json'), '{}');
     validate('premature named hook', false, shared, /named hooks/);
 });
+
+test('assembled mappings reject derived collisions and auth profiles reject changes of trust', t => {
+    const {graph, validate} = fixture(t);
+    const east = json(join(graph, 'portals/east.json'));
+    const search = json(join(graph, 'backends/search.json'));
+    const issues = json(join(graph, 'backends/issues.json'));
+    const put = (path, value) => writeFileSync(join(graph, path + '.json'), JSON.stringify(value));
+
+    put('portals/east', {...east, backends:[{name:'search'}, {name:'issues', connection:'work'}]});
+    put('backends/search', {...search, code:'work_issue'});
+    validate('derived collision', false);
+    put('backends/search', {...search, code:'WORK_issue'});
+    validate('case-equivalent collision', false);
+    put('backends/search', {...search, code:'work_issue_site'});
+    validate('whole prefix with underscores', true);
+    for (const connection of ['bad__name', 'bad_', 'w'.repeat(64)]) {
+        put('backends/issues', {...issues, code:'i'.repeat(64)});
+        put('portals/east', {...east, backends:[{name:'issues', connection}]});
+        validate('reserved delimiters and combined maximum', false);
+    }
+    put('backends/issues', issues);
+    put('portals/east', east);
+    mkdirSync(join(graph, 'auth'));
+    put('auth/common', search.auth);
+    put('backends/search', {...search, auth:{use:'common'}});
+    validate('equivalent profile use', true);
+    for (const patch of [{headers:[{name:'x-WORKSPACE', value:'other'}]}, {scopes:['read']},
+        {clientId:'other'}, {issuer:'https://login.example.org'}, {mode:'relay'}]) {
+        put('backends/search', {...search, auth:{use:'common', ...patch}});
+        validate('cannot override profile trust or fixed destination', false);
+    }
+    put('auth/common', {
+        mode:'relay', mappings:[{from:'X-Backend-Token', to:'Authorization',prefix:'Bearer ',required:true}]
+    });
+    put('backends/search', {...search, auth:{use:'common',headers:[{name:'X-Workspace', value:'public'}]}});
+    validate('relay with independent fixed destination', true);
+    put('backends/search', {...search,auth:{use:'common',headers:[{name:'authorization',secretFile:'search_token'}]}});
+    validate('fixed header collides with relay destination', false);
+    put('backends/search', search);
+    put('auth/common', {use:'common'});
+    validate('unused recursive profile', false);
+});

@@ -12,7 +12,7 @@ public sealed partial class EntraTests
     [Fact]
     public async Task IsolatedWorkloadClients()
     {
-        graph.Edit("portals/east", p => p["backends"] = new JsonArray("search"));
+        graph.Edit("portals/east", p => p["backends"] = ExampleGraph.Mappings("search"));
         await using var target = new WireBackend { Tools = WireBackend.ToolData("search", "blocked") };
         await using var portal = Create("--Kestrel:Certificates:Default:Path", "/tmp/local.pfx",
             "--urls", "https://127.0.0.1:443");
