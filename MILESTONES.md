@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15e — Version 1 configuration core
-- **Next action:** `spec-exec` to implement the [revised M15e scope](#m15e--version-1-configuration-core), reassess Done and Tested, run required checks and hand off to independent `spec-review` for the whole milestone including [R90](REVIEW.md#m15e--version-1-configuration-core).
+- **Next action:** Remove pre-redesign state adoption, cover fresh v1 setup and populated v1 publication, and rerun M15e verification.
 - **Blocker:** None. [D107](DECISIONS.md) resolves B013 by scope.
-- **Verification:** Not run for the revised scope. The table still reflects the previous implementation.
+- **Verification:** Pending for the revised [v1 installation boundary](SPEC.md#final-configuration-schema-and-examples).
 
 ## Tracking
 
@@ -45,7 +45,7 @@
 | M15b.1 | Connection management UX simplification | ✅ | ✅ | ✅ |
 | M15c | Direct application names, access review and safe redeployment | ✅ | ✅ | ✅ |
 | M15d | Optional HTTP hooks for tool calls | ✅ | ✅ | ✅ |
-| M15e | Version 1 configuration core | ✅ | ✅ | ⬜ |
+| M15e | Version 1 configuration core | ⬜ | ⬜ | ⬜ |
 | M15f | Automatic MCP client registration | ⬜ | ⬜ | ⬜ |
 | M15g | OAuth client credentials for backends | ⬜ | ⬜ | ⬜ |
 | M15h | Reusable hooks and upstream authentication combinations | ⬜ | ⬜ | ⬜ |
