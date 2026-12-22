@@ -5,9 +5,9 @@
 ## Current work
 
 - **Milestone:** M15e — Version 1 configuration core
-- **Next action:** spec-exec to implement the clarified `TrustedProxies` default, fix [R90–R94](REVIEW.md#m15e--version-1-configuration-core) and reassess Done and Tested before independent re-review.
+- **Next action:** Implementer to implement the clarified proxy trust contract and fix [R90–R94](REVIEW.md#m15e--version-1-configuration-core).
 - **Blocker:** None for implementation. M15e review remains open.
-- **Verification:** Done and Tested reflect `137f18f` before clarification. Revised checks have not run.
+- **Verification:** Pre-clarification results superseded. Revised checks have not run.
 
 ## Tracking
 
@@ -45,7 +45,7 @@
 | M15b.1 | Connection management UX simplification | ✅ | ✅ | ✅ |
 | M15c | Direct application names, access review and safe redeployment | ✅ | ✅ | ✅ |
 | M15d | Optional HTTP hooks for tool calls | ✅ | ✅ | ✅ |
-| M15e | Version 1 configuration core | ✅ | ✅ | ⬜ |
+| M15e | Version 1 configuration core | ⬜ | ⬜ | ⬜ |
 | M15f | Automatic MCP client registration | ⬜ | ⬜ | ⬜ |
 | M15g | OAuth client credentials for backends | ⬜ | ⬜ | ⬜ |
 | M15h | Reusable hooks and upstream authentication combinations | ⬜ | ⬜ | ⬜ |
