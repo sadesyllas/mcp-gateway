@@ -4,10 +4,10 @@
 
 ## Current work
 
-- **Milestone:** M15c — Direct application names, access review and safe redeployment.
-- **Next action:** Paused at the user's request. Wait for the user to resume before starting M15c with spec-exec.
+- **Milestone:** M15b.1 — Connection management UX simplification.
+- **Next action:** Implementer to update the dashboard and wizard with `spec-exec`. Pause after independent review before M15c.
 - **Blocker:** None.
-- **Verification:** M15b [re-review](REVIEW.md#m15b--user-managed-named-connections) passed at `07464e8`. Offline checks passed for the editor, migration pins, links and walkthrough. Recorded runs passed 598/598 unfiltered tests and packaged HTTPS.
+- **Verification:** M15b [re-review](REVIEW.md#m15b--user-managed-named-connections) passed at `07464e8`. M15b.1 tests have not run.
 
 ## Tracking
 
@@ -42,6 +42,7 @@
 | M15 | Animated portal controls and interaction feedback | ✅ | ✅ | ✅ |
 | M15a | Cloudflare portal and MCPGateway local names | ✅ | ✅ | ✅ |
 | M15b | User-managed named connections | ✅ | ✅ | ✅ |
+| M15b.1 | Connection management UX simplification | ⬜ | ⬜ | ⬜ |
 | M15c | Direct application names, access review and safe redeployment | ⬜ | ⬜ | ⬜ |
 | M15d | Optional HTTP hooks for tool calls | ⬜ | ⬜ | ⬜ |
 | M15e | Final configuration schema and examples | ⬜ | ⬜ | ⬜ |
@@ -432,9 +433,28 @@ Document the sole exception in the README and affected guides. Caller expiry dur
 - Race a switch against changing impact, another switch, logout, withdrawal, refresh, replacement and disconnect. Reject stale forms, callbacks, cursors and continuations, including after switching back. Verify Keep, Skip and same-choice reuse preserve independent approvals. After a switch require fresh consent per client, reject stale access and verify no fallback. Exercise policy tightening, mapping removal, last eligible mapping retirement, cleanup preview, interrupted migration, re-addition, rollback and restore. Verify no retired authority returns.
 - Extend the M15 desktop and mobile gallery with selection, creation, limits, conflicts, switch confirmation and outcomes. Inspect all pairs and interaction examples under M15 accessibility, fallback and privacy checks. Check links, update the inventory and make the walkthrough available to the user.
 
+## M15b.1 — Connection management UX simplification
+
+**Scope.** After M15b review, simplify [connection management](SPEC.md#connection-management) on the dashboard and in the authorization wizard. Update the README, interactive guide, portal screen inventory, tests, local walkthrough and desktop and mobile captures. Keep unrelated UI and backend behavior unchanged.
+
+**Acceptance criteria.**
+
+- Each compact dashboard card identifies the backend, connection name and status. A stable **Manage** disclosure contains details and available actions. Opening or closing it never changes the control's meaning. Preserve independent management of fixed, selected and retained names.
+- In both views, briefly explain **Remove portal access** and **Disconnect everywhere** wherever eligible. Replace the former “Disconnect all clients” wording. Each action opens a dedicated confirmation dialog identifying the connection, affected clients grouped by portal, counts where known, pending sign-ins and unaffected access. Portal removal preserves the saved connection and other portals. Global disconnect covers only this user's named connection across portals and explains provider revocation.
+- Place **Cancel** next to a red confirm button bearing the specific action label. Opening, cancelling and dismissing have no effect on access, pending actions or the authorization journey. Provide accessible names, keyboard operation, visible focus on entry and focus return on dismissal. Keep motion subtle and brief, static under reduced motion. Provide equivalent confirmation and cancellation without scripts or assets.
+- Preserve the existing eligibility, consent, impact checks, one-use forms, confidentiality and outcomes. Keep client withdrawal, replacement, switching, Skip, wizard cancellation and session actions distinct and available in their existing contexts.
+
+**Required tests.**
+
+- With controlled HTTPS providers across two replicas, exercise both actions on the dashboard and in direct and proxy flows. Compare the dialog and outcome with actual approvals, pending work, retained grants and effective access. Include multiple portals and clients, no local approvals, pending first sign-in, fixed and selectable mappings, independent names and provider revocation accepted or unavailable. Verify cancellation and dismissal leave the original interaction usable and cause no submission or provider call.
+- Change approvals or start another sign-in before confirmation and verify stale impact cannot authorize a broader change. Repeat replay, browser binding, expiry and unauthorized result checks. Retest consent, switching and retention, including isolation of other names, owners and portals.
+- Run the unfiltered suite and M15 packaged HTTPS, privacy, accessibility and fallback checks. Exercise keyboard, touch and pointer use, focus, zoom, long identities, reduced motion, disabled JavaScript and failed assets. Regenerate the gallery with `MCPGATEWAY_CAPTURES`. Inspect every desktop and mobile pair, including expanded management and both dialogs. Check links and match the local synthetic walkthrough to real controls, transitions and results at both widths. Make it available to the user.
+
+After M15b.1 passes independent review, pause until the user resumes before starting M15c.
+
 ## M15c — Direct application names, access review and safe redeployment
 
-**Scope.** After M15b review, clarify [direct application requests](SPEC.md#direct-application-requests) on screen 05 and in the subsequent consent flow. Ensure [portal, proxy and backend changes](SPEC.md#configuration-changes-across-deployments) work across restarts and offline publication on a populated installation. Update request handling, version 1 configuration, local schemas, sanitized examples, README, configuration, client, deployment and storage guides, portal guidance and walkthrough. Preserve the earlier walkthrough and dated verification evidence.
+**Scope.** After M15b.1 review and the user's instruction to resume, clarify [direct application requests](SPEC.md#direct-application-requests) on screen 05 and in the subsequent consent flow. Ensure [portal, proxy and backend changes](SPEC.md#configuration-changes-across-deployments) work across restarts and offline publication on a populated installation. Update request handling, version 1 configuration, local schemas, sanitized examples, README, configuration, client, deployment and storage guides, portal guidance and walkthrough. Preserve the earlier walkthrough and dated verification evidence.
 
 **Acceptance criteria.**
 
